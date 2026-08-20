@@ -79,6 +79,9 @@ func (rt *Router) Setup() http.Handler {
 	// 2. Admin Protected API Routes (Requires Session / Admin Token)
 	adminAuth := rt.sessionStore.AuthMiddleware
 
+	// Admin Auth
+	mux.Handle("/api/v1/admin/change-password", adminAuth(http.HandlerFunc(rt.authHandler.ChangePassword)))
+
 	// Admin Categories
 	mux.Handle("/api/v1/admin/category/list", adminAuth(http.HandlerFunc(rt.categoryHandler.ListAdmin)))
 	mux.Handle("/api/v1/category", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -32,9 +32,10 @@ type StorageConfig struct {
 }
 
 type Config struct {
-	Server  ServerConfig  `yaml:"server"`
-	Auth    AuthConfig    `yaml:"auth"`
-	Storage StorageConfig `yaml:"storage"`
+	ConfigPath string        `yaml:"-"`
+	Server     ServerConfig  `yaml:"server"`
+	Auth       AuthConfig    `yaml:"auth"`
+	Storage    StorageConfig `yaml:"storage"`
 }
 
 func DefaultConfig() *Config {
@@ -66,8 +67,21 @@ func DefaultConfig() *Config {
 	}
 }
 
+func (c *Config) Save() error {
+	path := c.ConfigPath
+	if path == "" {
+		path = "config.yaml"
+	}
+	data, err := yaml.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0644)
+}
+
 func LoadConfig(path string) (*Config, error) {
 	cfg := DefaultConfig()
+	cfg.ConfigPath = path
 
 	if path != "" {
 		data, err := os.ReadFile(path)

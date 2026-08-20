@@ -26,6 +26,7 @@
 
       <div class="flex items-center gap-3">
         <button class="btn btn-secondary btn-sm" onclick="toggleTheme()">🌓 主题</button>
+        <button class="btn btn-secondary btn-sm" onclick="openChangePasswordModal()">🔑 修改密码</button>
         <a href="/" class="btn btn-secondary btn-sm" target="_blank">🌐 访问前台</a>
         <button class="btn btn-danger btn-sm" onclick="handleLogout()">🚪 退出登录</button>
       </div>
@@ -423,6 +424,38 @@
     </div>
   </div>
 
+  <!-- Change Password Modal -->
+  <div id="changePasswordModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6" style="max-width: 24rem;">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold">修改管理员密码</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('changePasswordModal')">✕</button>
+      </div>
+
+      <form onsubmit="handleChangePassword(event)" class="flex flex-col gap-4">
+        <div>
+          <label class="form-label">原密码 *</label>
+          <input type="password" id="cpOldPass" class="form-input" required placeholder="请输入当前密码">
+        </div>
+
+        <div>
+          <label class="form-label">新密码 * (不少于5位)</label>
+          <input type="password" id="cpNewPass" class="form-input" required minlength="5" placeholder="请输入新密码">
+        </div>
+
+        <div>
+          <label class="form-label">确认新密码 *</label>
+          <input type="password" id="cpConfirmPass" class="form-input" required minlength="5" placeholder="请再次输入新密码">
+        </div>
+
+        <div class="flex justify-end gap-3 mt-4">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('changePasswordModal')">取消</button>
+          <button type="submit" class="btn btn-primary">确认修改</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     let adminSoftwares = [];
     let adminCategories = [];
@@ -455,6 +488,50 @@
         setTimeout(() => window.location.href = '/login.html', 500);
       } catch (e) {
         window.location.href = '/login.html';
+      }
+    }
+
+    function openChangePasswordModal() {
+      document.getElementById('cpOldPass').value = '';
+      document.getElementById('cpNewPass').value = '';
+      document.getElementById('cpConfirmPass').value = '';
+      document.getElementById('changePasswordModal').style.display = 'flex';
+      document.getElementById('cpOldPass').focus();
+    }
+
+    async function handleChangePassword(e) {
+      e.preventDefault();
+      const oldPass = document.getElementById('cpOldPass').value;
+      const newPass = document.getElementById('cpNewPass').value;
+      const confirmPass = document.getElementById('cpConfirmPass').value;
+
+      if (newPass !== confirmPass) {
+        showToast('两次输入的新密码不一致', 'warning');
+        return;
+      }
+
+      if (newPass === oldPass) {
+        showToast('新密码不能与原密码相同', 'warning');
+        return;
+      }
+
+      try {
+        const res = await fetchAPI('/api/v1/admin/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            old_password: oldPass,
+            new_password: newPass
+          })
+        });
+
+        showToast(res.msg || '密码修改成功，请重新登录', 'success');
+        closeModal('changePasswordModal');
+        setTimeout(() => {
+          window.location.href = '/login.html';
+        }, 1200);
+      } catch (err) {
+        showToast(err.message || '密码修改失败', 'error');
       }
     }
 

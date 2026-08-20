@@ -95,3 +95,50 @@ func (h *AuthHandler) CheckAuth(w http.ResponseWriter, r *http.Request) {
 
 	Unauthorized(w, "未登录或登录已过期")
 }
+
+type ChangePasswordRequest struct {
+	OldPassword string `json:"old_password"`
+	NewPassword string `json:"new_password"`
+}
+
+func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req ChangePasswordRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		BadRequest(w, "无效的请求参数")
+		return
+	}
+
+	if req.OldPassword != h.cfg.Auth.AdminPass {
+		BadRequest(w, "原密码输入错误")
+		return
+	}
+
+	if len(req.NewPassword) < 5 {
+		BadRequest(w, "新密码长度不能少于5位字符")
+		return
+	}
+
+	if req.NewPassword == req.OldPassword {
+		BadRequest(w, "新密码不能与原密码相同")
+		return
+	}
+
+	h.cfg.Auth.AdminPass = req.NewPassword
+	if err := h.cfg.Save(); err != nil {
+		ServerError(w, "保存新密码至配置文件失败: "+err.Error())
+		return
+	}
+
+	// Destroy existing session so user logs in with new password
+	cookie, err := r.Cookie(middleware.SessionCookieName)
+	if err == nil && cookie.Value != "" {
+		h.sessions.DestroySession(cookie.Value)
+	}
+
+	SuccessMsg(w, "密码修改成功，请使用新密码重新登录", nil)
+}
