@@ -1,0 +1,123 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"softweb/internal/config"
+	"softweb/internal/database"
+	"softweb/internal/handler"
+	"softweb/internal/middleware"
+	"softweb/internal/service"
+	"softweb/web"
+)
+
+func main() {
+	configPath := flag.String("config", "config.yaml", "配置文件路径 (可选)")
+	portFlag := flag.Int("port", 0, "自定义启动端口 (覆盖配置文件)")
+	hostFlag := flag.String("host", "", "自定义监听地址 (覆盖配置文件)")
+	flag.Parse()
+
+	log.Println("==========================================================")
+	log.Println("  SoftWeb - 局域网本地软件分发中心 (LAN Distribution Hub)  ")
+	log.Println("==========================================================")
+
+	// 1. Load Configuration
+	cfg, err := config.LoadConfig(*configPath)
+	if err != nil {
+		log.Fatalf("[Config] Failed to load config: %v", err)
+	}
+
+	if *portFlag > 0 {
+		cfg.Server.Port = *portFlag
+	}
+	if *hostFlag != "" {
+		cfg.Server.Host = *hostFlag
+	}
+
+	log.Printf("[Config] Storage root: %s", cfg.Storage.RootDir)
+	log.Printf("[Config] Database path: %s", cfg.Storage.DBPath)
+	log.Printf("[Config] Admin user: %s", cfg.Auth.AdminUser)
+	log.Printf("[Config] Max upload limit: %d MB", cfg.Storage.MaxUploadSizeMB)
+
+	// 2. Initialize Database & Run Auto Migration & Seed Data
+	db, err := database.InitDB(cfg)
+	if err != nil {
+		log.Fatalf("[Database] Failed to initialize SQLite: %v", err)
+	}
+	defer db.Close()
+	log.Println("[Database] SQLite initialized and schema verified successfully.")
+
+	// 3. Initialize Services
+	storageSvc := service.NewStorageService(cfg)
+	categorySvc := service.NewCategoryService(db)
+	softwareSvc := service.NewSoftwareService(db, storageSvc)
+	packageSvc := service.NewPackageService(db, storageSvc, softwareSvc)
+	noticeSvc := service.NewNoticeService(db)
+	statsSvc := service.NewStatsService(db, storageSvc)
+
+	// 4. Initialize Middlewares & Handlers
+	ipFilter := middleware.NewIPFilter(cfg)
+	sessionStore := middleware.NewSessionStore(cfg)
+
+	authHandler := handler.NewAuthHandler(cfg, sessionStore)
+	categoryHandler := handler.NewCategoryHandler(categorySvc)
+	softwareHandler := handler.NewSoftwareHandler(softwareSvc, storageSvc)
+	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, ipFilter)
+	noticeHandler := handler.NewNoticeHandler(noticeSvc)
+	statsHandler := handler.NewStatsHandler(statsSvc)
+
+	// 5. Setup Router & Embedded Static Files
+	router := handler.NewRouter(
+		cfg,
+		ipFilter,
+		sessionStore,
+		authHandler,
+		categoryHandler,
+		softwareHandler,
+		packageHandler,
+		noticeHandler,
+		statsHandler,
+		web.GetSubFS(),
+	)
+
+	serverAddr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
+	srv := &http.Server{
+		Addr:         serverAddr,
+		Handler:      router.Setup(),
+		ReadTimeout:  30 * time.Minute, // Allow large streaming uploads
+		WriteTimeout: 30 * time.Minute, // Allow large streaming downloads
+		IdleTimeout:  120 * time.Second,
+	}
+
+	// 6. Graceful Shutdown listener
+	stopChan := make(chan os.Signal, 1)
+	signal.Notify(stopChan, os.Interrupt, syscall.SIGTERM)
+
+	go func() {
+		log.Printf("[Server] Starting HTTP server on http://%s", serverAddr)
+		log.Printf("[Server] Admin dashboard available at http://%s/admin.html", serverAddr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("[Server] Listen error: %v", err)
+		}
+	}()
+
+	<-stopChan
+	log.Println("[Server] Shutting down gracefully...")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Printf("[Server] Shutdown error: %v", err)
+	}
+
+	log.Println("[Server] Stopped.")
+}

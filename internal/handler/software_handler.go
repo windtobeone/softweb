@@ -1,0 +1,162 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"softweb/internal/model"
+	"softweb/internal/service"
+)
+
+type SoftwareHandler struct {
+	softwareService *service.SoftwareService
+	storageService  *service.StorageService
+}
+
+func NewSoftwareHandler(sw *service.SoftwareService, st *service.StorageService) *SoftwareHandler {
+	return &SoftwareHandler{
+		softwareService: sw,
+		storageService:  st,
+	}
+}
+
+func (h *SoftwareHandler) ListPublic(w http.ResponseWriter, r *http.Request) {
+	keyword := r.URL.Query().Get("keyword")
+	catIDStr := r.URL.Query().Get("category_id")
+	catID, _ := strconv.ParseInt(catIDStr, 10, 64)
+
+	list, err := h.softwareService.List(keyword, catID, true)
+	if err != nil {
+		ServerError(w, err.Error())
+		return
+	}
+	Success(w, list)
+}
+
+func (h *SoftwareHandler) ListAdmin(w http.ResponseWriter, r *http.Request) {
+	keyword := r.URL.Query().Get("keyword")
+	catIDStr := r.URL.Query().Get("category_id")
+	catID, _ := strconv.ParseInt(catIDStr, 10, 64)
+
+	list, err := h.softwareService.List(keyword, catID, false)
+	if err != nil {
+		ServerError(w, err.Error())
+		return
+	}
+	Success(w, list)
+}
+
+func (h *SoftwareHandler) DetailPublic(w http.ResponseWriter, r *http.Request) {
+	idStr := r.URL.Query().Get("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		BadRequest(w, "缺少有效软件ID")
+		return
+	}
+
+	detail, err := h.softwareService.GetByID(id, true) // only active packages
+	if err != nil {
+		NotFound(w, err.Error())
+		return
+	}
+	Success(w, detail)
+}
+
+func (h *SoftwareHandler) DetailAdmin(w http.ResponseWriter, r *http.Request) {
+	idStr := r.URL.Query().Get("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		BadRequest(w, "缺少有效软件ID")
+		return
+	}
+
+	detail, err := h.softwareService.GetByID(id, false) // all packages including beta & deprecated
+	if err != nil {
+		NotFound(w, err.Error())
+		return
+	}
+	Success(w, detail)
+}
+
+func (h *SoftwareHandler) Create(w http.ResponseWriter, r *http.Request) {
+	var sw model.Software
+	if err := json.NewDecoder(r.Body).Decode(&sw); err != nil {
+		BadRequest(w, "无效的请求参数")
+		return
+	}
+	if sw.Name == "" || sw.CategoryID <= 0 {
+		BadRequest(w, "软件名称与所属分类不能为空")
+		return
+	}
+	if sw.Status == 0 {
+		sw.Status = 1
+	}
+
+	created, err := h.softwareService.Create(&sw)
+	if err != nil {
+		ServerError(w, err.Error())
+		return
+	}
+	SuccessMsg(w, "软件创建成功", created)
+}
+
+func (h *SoftwareHandler) Update(w http.ResponseWriter, r *http.Request) {
+	var sw model.Software
+	if err := json.NewDecoder(r.Body).Decode(&sw); err != nil {
+		BadRequest(w, "无效的请求参数")
+		return
+	}
+	if sw.ID <= 0 || sw.Name == "" || sw.CategoryID <= 0 {
+		BadRequest(w, "参数不完整")
+		return
+	}
+
+	if err := h.softwareService.Update(&sw); err != nil {
+		ServerError(w, err.Error())
+		return
+	}
+	SuccessMsg(w, "软件更新成功", nil)
+}
+
+func (h *SoftwareHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	idStr := r.URL.Query().Get("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		BadRequest(w, "无效的软件ID")
+		return
+	}
+
+	deleteFiles := r.URL.Query().Get("delete_files") == "true" || r.URL.Query().Get("delete_files") == "1"
+
+	if err := h.softwareService.Delete(id, deleteFiles); err != nil {
+		ServerError(w, err.Error())
+		return
+	}
+	SuccessMsg(w, "软件删除成功", nil)
+}
+
+func (h *SoftwareHandler) UploadIcon(w http.ResponseWriter, r *http.Request) {
+	// 10MB limit for icon upload
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
+		BadRequest(w, "解析图标文件失败: "+err.Error())
+		return
+	}
+
+	file, header, err := r.FormFile("icon")
+	if err != nil {
+		BadRequest(w, "未检测到上传的图标文件 (字段名: icon)")
+		return
+	}
+	_ = file.Close()
+
+	iconURL, err := h.storageService.SaveUploadedIcon(header)
+	if err != nil {
+		ServerError(w, err.Error())
+		return
+	}
+
+	SuccessMsg(w, "图标上传成功", map[string]string{
+		"url": iconURL,
+	})
+}

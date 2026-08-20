@@ -1,0 +1,41 @@
+# SoftWeb 局域网本地软件分发中心配置文件
+
+server:
+  # 监听端口与地址
+  port: 8080
+  host: "0.0.0.0"
+
+  # 是否信任反向代理头部（前置 Nginx 等反向代理时开启，可获取真实客户端 IP）
+  trust_proxy_headers: false
+
+  # 局域网允许放行的 CIDR 网段列表 (默认 RFC 1918 私有网段及本地回环)
+  allowed_cidrs:
+    - "127.0.0.0/8"
+    - "::1/128"
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+
+auth:
+  # 管理员账号与初始密码
+  admin_user: "admin"
+  admin_pass: "admin123"
+
+  # 自动化脚本调用固定 Token (可选，设置后可通过 Header: X-Admin-Token 调用后台接口)
+  admin_token: ""
+
+  # Session Cookie 加密密钥 (生产建议更改为自定义随机字符串)
+  session_secret: "softweb-secure-session-key-random-secret"
+
+storage:
+  # 软件包本地磁盘存储根路径
+  root_dir: "./storage/local-software-files"
+
+  # SQLite 数据库文件存储路径
+  db_path: "./storage/db/soft.db"
+
+  # 单文件上传最大体积限制 (单位: MB, 默认 4096 = 4GB)
+  max_upload_size_mb: 4096
+
+  # 软件自定义图标存储目录
+  icons_dir: "./storage/icons"

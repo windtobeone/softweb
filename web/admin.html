@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>控制台 - SoftWeb 局域网本地软件分发站</title>
+  <link rel="stylesheet" href="/static/css/tailwind.min.css">
+  <script src="/static/js/app.js"></script>
+</head>
+<body>
+
+  <!-- Top Fixed Navbar -->
+  <header class="navbar">
+    <div class="container py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <a href="/admin.html" class="flex items-center gap-2" style="text-decoration: none; color: inherit;">
+          <div style="background: var(--color-primary); color: white; width: 2.25rem; height: 2.25rem; border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.125rem;">
+            SW
+          </div>
+          <div>
+            <div class="font-bold text-lg leading-tight">SoftWeb 控制台</div>
+            <div class="text-xs text-muted">局域网本地软件与文件管理</div>
+          </div>
+        </a>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <button class="btn btn-secondary btn-sm" onclick="toggleTheme()">🌓 主题</button>
+        <a href="/" class="btn btn-secondary btn-sm" target="_blank">🌐 访问前台</a>
+        <button class="btn btn-danger btn-sm" onclick="handleLogout()">🚪 退出登录</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container py-6 flex-1">
+
+    <!-- Metrics Cards Row -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+      <div class="card p-4">
+        <div class="text-xs text-muted mb-1">📦 软件总数</div>
+        <div class="text-2xl font-bold text-primary" id="statSoftwareCount">-</div>
+      </div>
+      <div class="card p-4">
+        <div class="text-xs text-muted mb-1">💾 版本包总数</div>
+        <div class="text-2xl font-bold text-success" id="statPackageCount">-</div>
+      </div>
+      <div class="card p-4">
+        <div class="text-xs text-muted mb-1">🗂️ 分类总数</div>
+        <div class="text-2xl font-bold" id="statCategoryCount">-</div>
+      </div>
+      <div class="card p-4">
+        <div class="text-xs text-muted mb-1">📥 累计下载量</div>
+        <div class="text-2xl font-bold text-warning" id="statTotalDownloads">-</div>
+      </div>
+      <div class="card p-4">
+        <div class="text-xs text-muted mb-1">📊 磁盘文件总容量</div>
+        <div class="text-2xl font-bold" id="statTotalSize">-</div>
+      </div>
+    </div>
+
+    <!-- Main Navigation Tabs -->
+    <div class="card p-6">
+      <div class="tabs mb-6" id="adminTabs">
+        <button class="tab-btn active" onclick="switchTab('software')">📦 软件管理</button>
+        <button class="tab-btn" onclick="switchTab('packages')">🚀 版本包上传与管理</button>
+        <button class="tab-btn" onclick="switchTab('health')">🔍 本地文件健康体检</button>
+        <button class="tab-btn" onclick="switchTab('categories')">🗂️ 分类管理</button>
+        <button class="tab-btn" onclick="switchTab('notices')">📢 公告管理</button>
+      </div>
+
+      <!-- Tab 1: 软件管理 -->
+      <div id="tab-software" class="tab-content">
+        <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <div class="flex items-center gap-2">
+            <input type="text" id="adminSoftwareSearch" class="form-input" placeholder="搜索软件名称/备注..." style="width: 16rem;" oninput="renderAdminSoftwareTable()">
+          </div>
+          <button class="btn btn-primary" onclick="openSoftwareModal()">+ 新建软件</button>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>图标</th>
+                <th>软件名称</th>
+                <th>所属分类</th>
+                <th>最新版本</th>
+                <th>下载量</th>
+                <th>前台状态</th>
+                <th>最后更新</th>
+                <th style="text-align: right;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="adminSoftwareTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 2: 版本包管理 & 上传 -->
+      <div id="tab-packages" class="tab-content" style="display: none;">
+        <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <div class="flex items-center gap-3">
+            <select id="packageSoftwareFilter" class="form-select" style="width: 14rem;" onchange="loadAdminPackages()">
+              <option value="0">全部软件的版本包</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" onclick="openUploadPackageModal()">⚡ 本地上传安装包 (最大4GB)</button>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>所属软件</th>
+                <th>版本号</th>
+                <th>系统 / 架构</th>
+                <th>文件大小</th>
+                <th>版本类型</th>
+                <th>文件状态</th>
+                <th>SHA256 哈希</th>
+                <th style="text-align: right;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="adminPackageTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 3: 本地文件健康体检 -->
+      <div id="tab-health" class="tab-content" style="display: none;">
+        <div class="p-4 mb-4 rounded" style="background: var(--bg-subtle); border-left: 4px solid var(--color-primary);">
+          <div class="font-bold text-sm mb-1">局域网本地物理文件完整性自检</div>
+          <div class="text-xs text-muted leading-relaxed">
+            系统将实时遍历磁盘存储路径，重新计算所有安装包的 SHA256 哈希值，核验本地文件是否存在、是否遭异常篡改或损坏，并自动同步更新数据字典状态。
+          </div>
+        </div>
+
+        <div class="flex items-center gap-4 mb-6">
+          <button class="btn btn-primary" id="startHealthCheckBtn" onclick="runHealthCheck()">
+            ▶️ 开始全量文件体检
+          </button>
+          <span id="healthCheckStatus" class="text-xs text-muted"></span>
+        </div>
+
+        <div id="healthResultsContainer" class="grid grid-cols-1 md:grid-cols-4 gap-4" style="display: none;">
+          <div class="card p-4">
+            <div class="text-xs text-muted mb-1">扫描文件总数</div>
+            <div class="text-xl font-bold" id="healthTotal">-</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs text-muted mb-1">✅ 正常完整</div>
+            <div class="text-xl font-bold text-success" id="healthNormal">-</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs text-muted mb-1">❌ 物理文件缺失</div>
+            <div class="text-xl font-bold text-danger" id="healthMissing">-</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs text-muted mb-1">⚠️ 哈希损坏/异常</div>
+            <div class="text-xl font-bold text-warning" id="healthCorrupted">-</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 4: 分类管理 -->
+      <div id="tab-categories" class="tab-content" style="display: none;">
+        <div class="flex items-center justify-between mb-4">
+          <div class="text-sm font-semibold">软件分类列表</div>
+          <button class="btn btn-primary" onclick="openCategoryModal()">+ 新建分类</button>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>分类名称</th>
+                <th>排序权重</th>
+                <th>状态</th>
+                <th style="text-align: right;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="adminCategoryTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 5: 公告管理 -->
+      <div id="tab-notices" class="tab-content" style="display: none;">
+        <div class="flex items-center justify-between mb-4">
+          <div class="text-sm font-semibold">内网通知与公告</div>
+          <button class="btn btn-primary" onclick="openNoticeModal()">+ 发布公告</button>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>公告内容</th>
+                <th>前台展示</th>
+                <th>发布时间</th>
+                <th style="text-align: right;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="adminNoticeTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- Software Edit/Create Modal -->
+  <div id="softwareModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold" id="softwareModalTitle">新建软件</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('softwareModal')">✕</button>
+      </div>
+
+      <form onsubmit="saveSoftware(event)" class="flex flex-col gap-4">
+        <input type="hidden" id="swFormId">
+        
+        <div>
+          <label class="form-label">软件名称 *</label>
+          <input type="text" id="swFormName" class="form-input" required placeholder="如：VSCode 编辑器">
+        </div>
+
+        <div>
+          <label class="form-label">所属分类 *</label>
+          <select id="swFormCategory" class="form-select" required></select>
+        </div>
+
+        <div>
+          <label class="form-label">软件图标 (支持本地上传或输入URL)</label>
+          <div class="flex items-center gap-3">
+            <input type="text" id="swFormIcon" class="form-input flex-1" placeholder="/api/v1/icons/... 或留空">
+            <label class="btn btn-secondary btn-sm" style="cursor: pointer;">
+              上传图标
+              <input type="file" id="swFormIconFile" accept="image/*" style="display: none;" onchange="uploadSoftwareIcon(this)">
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="form-label">功能简介</label>
+          <textarea id="swFormDesc" class="form-textarea" rows="3" placeholder="软件主要功能说明..."></textarea>
+        </div>
+
+        <div>
+          <label class="form-label">最新版本号</label>
+          <input type="text" id="swFormLatestVer" class="form-input" placeholder="如：v1.85.0">
+        </div>
+
+        <div>
+          <label class="form-label">内网备注 / 使用注意事项</label>
+          <textarea id="swFormRemark" class="form-textarea" rows="2" placeholder="内网激活说明、依赖环境配置等..."></textarea>
+        </div>
+
+        <div>
+          <label class="form-label">前台展示状态</label>
+          <select id="swFormStatus" class="form-select">
+            <option value="1">1 - 正常展示</option>
+            <option value="0">0 - 前台隐藏</option>
+          </select>
+        </div>
+
+        <div class="flex justify-end gap-3 mt-4">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('softwareModal')">取消</button>
+          <button type="submit" class="btn btn-primary">保存保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Upload Package Modal -->
+  <div id="uploadPackageModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold">本地上传软件包</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('uploadPackageModal')">✕</button>
+      </div>
+
+      <form id="pkgUploadForm" onsubmit="handlePackageUpload(event)" class="flex flex-col gap-4">
+        <div>
+          <label class="form-label">关联软件 *</label>
+          <select id="pkgFormSoftware" class="form-select" required></select>
+        </div>
+
+        <div>
+          <label class="form-label">选择软件包物理文件 * (单文件上限 4GB)</label>
+          <input type="file" id="pkgFormFile" class="form-input" required>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="form-label">版本号 *</label>
+            <input type="text" id="pkgFormVersion" class="form-input" placeholder="如：1.0.0" required>
+          </div>
+          <div>
+            <label class="form-label">适配系统 *</label>
+            <select id="pkgFormOS" class="form-select" required>
+              <option value="Windows">Windows</option>
+              <option value="macOS">macOS</option>
+              <option value="Linux">Linux</option>
+              <option value="All">All 通用</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="form-label">硬件架构 *</label>
+            <select id="pkgFormArch" class="form-select" required>
+              <option value="x64">x64 (64位)</option>
+              <option value="arm64">arm64</option>
+              <option value="x86">x86 (32位)</option>
+              <option value="all">all 通用</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">版本类型 *</label>
+            <select id="pkgFormTagType" class="form-select">
+              <option value="1">1 - 稳定版 (推荐)</option>
+              <option value="2">2 - 测试版 (Beta)</option>
+              <option value="3">3 - 废弃版 (前台隐藏)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="form-label">发布日期</label>
+          <input type="date" id="pkgFormPublishTime" class="form-input">
+        </div>
+
+        <div>
+          <label class="form-label">版本更新日志 (Changelog)</label>
+          <textarea id="pkgFormChangelog" class="form-textarea" rows="3" placeholder="记录本次迭代修改内容..."></textarea>
+        </div>
+
+        <!-- Upload Progress -->
+        <div id="uploadProgressContainer" style="display: none;" class="mt-2">
+          <div class="flex justify-between text-xs text-muted mb-1">
+            <span>正在流式落盘与自动计算 SHA256 哈希...</span>
+            <span id="uploadPercent">0%</span>
+          </div>
+          <div style="height: 6px; background: var(--border-color); border-radius: 9999px; overflow: hidden;">
+            <div id="uploadProgressBar" style="width: 0%; height: 100%; background: var(--color-primary); transition: width 0.1s;"></div>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-3 mt-4">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('uploadPackageModal')">取消</button>
+          <button type="submit" id="submitPkgBtn" class="btn btn-primary">立即开始上传</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Category Modal -->
+  <div id="categoryModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold" id="categoryModalTitle">分类设置</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('categoryModal')">✕</button>
+      </div>
+
+      <form onsubmit="saveCategory(event)" class="flex flex-col gap-4">
+        <input type="hidden" id="catFormId">
+        <div>
+          <label class="form-label">分类名称 *</label>
+          <input type="text" id="catFormName" class="form-input" required placeholder="如：办公工具">
+        </div>
+        <div>
+          <label class="form-label">展示排序权重 (越小越靠前)</label>
+          <input type="number" id="catFormSort" class="form-input" value="0">
+        </div>
+        <div>
+          <label class="form-label">状态</label>
+          <select id="catFormStatus" class="form-select">
+            <option value="1">1 - 启用</option>
+            <option value="0">0 - 禁用</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-3 mt-4">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('categoryModal')">取消</button>
+          <button type="submit" class="btn btn-primary">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Notice Modal -->
+  <div id="noticeModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold" id="noticeModalTitle">公告设置</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('noticeModal')">✕</button>
+      </div>
+
+      <form onsubmit="saveNotice(event)" class="flex flex-col gap-4">
+        <input type="hidden" id="noticeFormId">
+        <div>
+          <label class="form-label">公告内容 *</label>
+          <textarea id="noticeFormContent" class="form-textarea" rows="3" required placeholder="输入内网通知内容..."></textarea>
+        </div>
+        <div>
+          <label class="form-label">展示状态</label>
+          <select id="noticeFormStatus" class="form-select">
+            <option value="1">1 - 前台展示</option>
+            <option value="0">0 - 隐藏</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-3 mt-4">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('noticeModal')">取消</button>
+          <button type="submit" class="btn btn-primary">发布保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let adminSoftwares = [];
+    let adminCategories = [];
+    let adminPackages = [];
+    let adminNotices = [];
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      // Check auth status
+      try {
+        await fetchAPI('/api/v1/auth/me');
+      } catch (e) {
+        window.location.href = '/login.html';
+        return;
+      }
+
+      // Load all admin modules
+      await Promise.all([
+        loadStats(),
+        loadAdminCategories(),
+        loadAdminSoftwares(),
+        loadAdminPackages(),
+        loadAdminNotices()
+      ]);
+    });
+
+    async function handleLogout() {
+      try {
+        await fetchAPI('/api/v1/auth/logout', { method: 'POST' });
+        showToast('已登出', 'success');
+        setTimeout(() => window.location.href = '/login.html', 500);
+      } catch (e) {
+        window.location.href = '/login.html';
+      }
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll('#adminTabs .tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
+
+      event.target.classList.add('active');
+      document.getElementById(`tab-${tabName}`).style.display = 'block';
+
+      if (tabName === 'packages') loadAdminPackages();
+      if (tabName === 'categories') loadAdminCategories();
+      if (tabName === 'notices') loadAdminNotices();
+      if (tabName === 'software') loadAdminSoftwares();
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).style.display = 'none';
+    }
+
+    // --- Stats ---
+    async function loadStats() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/stats');
+        const s = res.data;
+        if (s) {
+          document.getElementById('statSoftwareCount').innerText = s.software_count;
+          document.getElementById('statPackageCount').innerText = s.package_count;
+          document.getElementById('statCategoryCount').innerText = s.category_count;
+          document.getElementById('statTotalDownloads').innerText = s.total_downloads;
+          document.getElementById('statTotalSize').innerText = s.total_size_str;
+        }
+      } catch (err) {
+        console.error('Stats error:', err);
+      }
+    }
+
+    // --- Software Management ---
+    async function loadAdminSoftwares() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/software/list');
+        adminSoftwares = res.data || [];
+        renderAdminSoftwareTable();
+        populateSoftwareSelects();
+      } catch (err) {
+        showToast('加载软件失败: ' + err.message, 'error');
+      }
+    }
+
+    function renderAdminSoftwareTable() {
+      const tbody = document.getElementById('adminSoftwareTableBody');
+      const search = (document.getElementById('adminSoftwareSearch').value || '').trim().toLowerCase();
+      tbody.innerHTML = '';
+
+      const filtered = adminSoftwares.filter(s => !search || s.name.toLowerCase().includes(search) || (s.remark && s.remark.toLowerCase().includes(search)));
+
+      filtered.forEach(sw => {
+        const tr = document.createElement('tr');
+        const iconSrc = sw.icon || '';
+        const iconTag = iconSrc ? 
+          `<img src="${iconSrc}" style="width: 2rem; height: 2rem; border-radius: 0.25rem; object-fit: contain;">` :
+          `<div style="width: 2rem; height: 2rem; border-radius: 0.25rem; background: var(--bg-subtle); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: bold;">${sw.name.substring(0,2)}</div>`;
+
+        tr.innerHTML = `
+          <td>${sw.id}</td>
+          <td>${iconTag}</td>
+          <td><b>${sw.name}</b></td>
+          <td><span class="badge badge-gray">${sw.category_name || '-'}</span></td>
+          <td><span class="badge badge-primary">${sw.latest_ver || '-'}</span></td>
+          <td>${sw.download_count}</td>
+          <td>${sw.status === 1 ? '<span class="badge badge-success">正常展示</span>' : '<span class="badge badge-danger">已隐藏</span>'}</td>
+          <td class="text-xs text-muted">${(sw.update_time || '').substring(0, 10)}</td>
+          <td style="text-align: right;">
+            <div class="flex items-center justify-end gap-2">
+              <button class="btn btn-secondary btn-sm" onclick="editSoftware(${sw.id})">编辑</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteSoftware(${sw.id})">删除</button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function populateSoftwareSelects() {
+      const filterSelect = document.getElementById('packageSoftwareFilter');
+      const formSelect = document.getElementById('pkgFormSoftware');
+
+      filterSelect.innerHTML = '<option value="0">全部软件的版本包</option>';
+      formSelect.innerHTML = '<option value="">请选择软件</option>';
+
+      adminSoftwares.forEach(sw => {
+        filterSelect.innerHTML += `<option value="${sw.id}">${sw.name}</option>`;
+        formSelect.innerHTML += `<option value="${sw.id}">${sw.name}</option>`;
+      });
+    }
+
+    function openSoftwareModal(sw = null) {
+      document.getElementById('softwareModalTitle').innerText = sw ? '编辑软件' : '新建软件';
+      document.getElementById('swFormId').value = sw ? sw.id : '';
+      document.getElementById('swFormName').value = sw ? sw.name : '';
+      document.getElementById('swFormIcon').value = sw ? sw.icon : '';
+      document.getElementById('swFormDesc').value = sw ? sw.desc : '';
+      document.getElementById('swFormLatestVer').value = sw ? sw.latest_ver : '';
+      document.getElementById('swFormRemark').value = sw ? sw.remark : '';
+      document.getElementById('swFormStatus').value = sw ? sw.status : 1;
+
+      // Populate Category select
+      const catSelect = document.getElementById('swFormCategory');
+      catSelect.innerHTML = '';
+      adminCategories.forEach(c => {
+        catSelect.innerHTML += `<option value="${c.id}" ${sw && sw.category_id === c.id ? 'selected' : ''}>${c.name}</option>`;
+      });
+
+      document.getElementById('softwareModal').style.display = 'flex';
+    }
+
+    function editSoftware(id) {
+      const sw = adminSoftwares.find(s => s.id === id);
+      if (sw) openSoftwareModal(sw);
+    }
+
+    async function uploadSoftwareIcon(input) {
+      if (!input.files || !input.files[0]) return;
+      const formData = new FormData();
+      formData.append('icon', input.files[0]);
+
+      try {
+        const res = await fetchAPI('/api/v1/admin/software/upload-icon', {
+          method: 'POST',
+          body: formData
+        });
+        document.getElementById('swFormIcon').value = res.data.url;
+        showToast('图标上传成功', 'success');
+      } catch (err) {
+        showToast('图标上传失败: ' + err.message, 'error');
+      }
+    }
+
+    async function saveSoftware(e) {
+      e.preventDefault();
+      const id = document.getElementById('swFormId').value;
+      const data = {
+        name: document.getElementById('swFormName').value.trim(),
+        category_id: parseInt(document.getElementById('swFormCategory').value),
+        icon: document.getElementById('swFormIcon').value.trim(),
+        desc: document.getElementById('swFormDesc').value.trim(),
+        latest_ver: document.getElementById('swFormLatestVer').value.trim(),
+        remark: document.getElementById('swFormRemark').value.trim(),
+        status: parseInt(document.getElementById('swFormStatus').value)
+      };
+
+      try {
+        if (id) {
+          data.id = parseInt(id);
+          await fetchAPI('/api/v1/software', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          });
+          showToast('软件更新成功', 'success');
+        } else {
+          await fetchAPI('/api/v1/software', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          });
+          showToast('软件创建成功', 'success');
+        }
+        closeModal('softwareModal');
+        await loadAdminSoftwares();
+        await loadStats();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function deleteSoftware(id) {
+      const deleteFiles = confirm('确定要删除该软件吗？\n\n点击【确定】同时删除磁盘物理软件包；点击【取消】中止操作。');
+      if (!deleteFiles) return;
+
+      try {
+        await fetchAPI(`/api/v1/software?id=${id}&delete_files=true`, { method: 'DELETE' });
+        showToast('软件已删除', 'success');
+        await loadAdminSoftwares();
+        await loadAdminPackages();
+        await loadStats();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // --- Package Management & Upload ---
+    async function loadAdminPackages() {
+      const swId = document.getElementById('packageSoftwareFilter').value;
+      try {
+        const res = await fetchAPI(`/api/v1/admin/package/list?software_id=${swId}`);
+        adminPackages = res.data || [];
+        renderAdminPackageTable();
+      } catch (err) {
+        showToast('加载版本包失败: ' + err.message, 'error');
+      }
+    }
+
+    function renderAdminPackageTable() {
+      const tbody = document.getElementById('adminPackageTableBody');
+      tbody.innerHTML = '';
+
+      adminPackages.forEach(pkg => {
+        const tr = document.createElement('tr');
+        const shortSHA = pkg.sha256 ? `${pkg.sha256.substring(0, 8)}...${pkg.sha256.substring(pkg.sha256.length - 6)}` : '-';
+
+        tr.innerHTML = `
+          <td>${pkg.id}</td>
+          <td><b>${pkg.software_name || '软件#'+pkg.software_id}</b></td>
+          <td><b class="text-primary">${pkg.version}</b></td>
+          <td><span class="badge badge-gray">${pkg.os} / ${pkg.arch}</span></td>
+          <td>${pkg.size}</td>
+          <td>${getTagBadge(pkg.tag_type)}</td>
+          <td>${getFileStatusBadge(pkg.file_status)}</td>
+          <td>
+            <button class="btn btn-secondary btn-sm font-mono text-xs" onclick="copySHA256('${pkg.sha256}', this)" title="${pkg.sha256}">
+              📋 ${shortSHA}
+            </button>
+          </td>
+          <td style="text-align: right;">
+            <div class="flex items-center justify-end gap-2">
+              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-secondary btn-sm" title="下载测试">📥</a>
+              <button class="btn btn-secondary btn-sm" onclick="checkSinglePackageFile(${pkg.id})" title="单文件检测">🔍 检测</button>
+              <button class="btn btn-danger btn-sm" onclick="deletePackage(${pkg.id})">删除</button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function openUploadPackageModal() {
+      document.getElementById('pkgFormPublishTime').value = new Date().toISOString().substring(0, 10);
+      document.getElementById('uploadProgressContainer').style.display = 'none';
+      document.getElementById('uploadProgressBar').style.width = '0%';
+      document.getElementById('uploadPercent').innerText = '0%';
+      document.getElementById('submitPkgBtn').disabled = false;
+      document.getElementById('uploadPackageModal').style.display = 'flex';
+    }
+
+    async function handlePackageUpload(e) {
+      e.preventDefault();
+      const fileInput = document.getElementById('pkgFormFile');
+      if (!fileInput.files || !fileInput.files[0]) {
+        showToast('请选择要上传的文件', 'warning');
+        return;
+      }
+
+      const file = fileInput.files[0];
+      const formData = new FormData();
+      formData.append('software_id', document.getElementById('pkgFormSoftware').value);
+      formData.append('file', file);
+      formData.append('version', document.getElementById('pkgFormVersion').value.trim());
+      formData.append('os', document.getElementById('pkgFormOS').value);
+      formData.append('arch', document.getElementById('pkgFormArch').value);
+      formData.append('tag_type', document.getElementById('pkgFormTagType').value);
+      formData.append('publish_time', document.getElementById('pkgFormPublishTime').value);
+      formData.append('changelog', document.getElementById('pkgFormChangelog').value);
+
+      const progressContainer = document.getElementById('uploadProgressContainer');
+      const progressBar = document.getElementById('uploadProgressBar');
+      const progressPercent = document.getElementById('uploadPercent');
+      const submitBtn = document.getElementById('submitPkgBtn');
+
+      progressContainer.style.display = 'block';
+      submitBtn.disabled = true;
+
+      // XHR for real upload progress
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/v1/package/upload', true);
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) {
+          const percent = Math.round((ev.loaded / ev.total) * 100);
+          progressBar.style.width = percent + '%';
+          progressPercent.innerText = percent + '%';
+        }
+      };
+
+      xhr.onload = async () => {
+        submitBtn.disabled = false;
+        try {
+          const res = JSON.parse(xhr.responseText);
+          if (xhr.status >= 200 && xhr.status < 300 && res.code === 200) {
+            showToast('软件包上传并入库成功！', 'success');
+            closeModal('uploadPackageModal');
+            document.getElementById('pkgUploadForm').reset();
+            await loadAdminPackages();
+            await loadAdminSoftwares();
+            await loadStats();
+          } else {
+            showToast(res.msg || '上传失败', 'error');
+          }
+        } catch (err) {
+          showToast('响应解析失败: ' + err.message, 'error');
+        }
+      };
+
+      xhr.onerror = () => {
+        submitBtn.disabled = false;
+        showToast('网络请求错误，上传失败', 'error');
+      };
+
+      xhr.send(formData);
+    }
+
+    async function checkSinglePackageFile(id) {
+      try {
+        const res = await fetchAPI(`/api/v1/package/check-file?id=${id}`);
+        showToast(`检测完成: ${res.data.status_text}`, res.data.file_status === 1 ? 'success' : 'warning');
+        await loadAdminPackages();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function deletePackage(id) {
+      const deleteFile = confirm('确定要删除该版本包吗？\n\n点击【确定】同时删除磁盘物理文件；点击【取消】中止操作。');
+      if (!deleteFile) return;
+
+      try {
+        await fetchAPI(`/api/v1/package?id=${id}&delete_file=true`, { method: 'DELETE' });
+        showToast('版本包删除成功', 'success');
+        await loadAdminPackages();
+        await loadAdminSoftwares();
+        await loadStats();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // --- Health Check ---
+    async function runHealthCheck() {
+      const btn = document.getElementById('startHealthCheckBtn');
+      const statusText = document.getElementById('healthCheckStatus');
+      const resultsDiv = document.getElementById('healthResultsContainer');
+
+      btn.disabled = true;
+      statusText.innerText = '正在遍历磁盘并计算 SHA256 哈希校验...';
+
+      try {
+        const res = await fetchAPI('/api/v1/package/check-file');
+        const d = res.data;
+        document.getElementById('healthTotal').innerText = d.total;
+        document.getElementById('healthNormal').innerText = d.normal;
+        document.getElementById('healthMissing').innerText = d.missing;
+        document.getElementById('healthCorrupted').innerText = d.corrupted;
+
+        resultsDiv.style.display = 'grid';
+        statusText.innerText = '体检完成！';
+        showToast('文件体检完成', 'success');
+      } catch (err) {
+        showToast('体检失败: ' + err.message, 'error');
+        statusText.innerText = '体检失败';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // --- Categories ---
+    async function loadAdminCategories() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/category/list');
+        adminCategories = res.data || [];
+        renderAdminCategoryTable();
+      } catch (err) {
+        showToast('加载分类失败: ' + err.message, 'error');
+      }
+    }
+
+    function renderAdminCategoryTable() {
+      const tbody = document.getElementById('adminCategoryTableBody');
+      tbody.innerHTML = '';
+      adminCategories.forEach(c => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${c.id}</td>
+          <td><b>${c.name}</b></td>
+          <td>${c.sort}</td>
+          <td>${c.status === 1 ? '<span class="badge badge-success">启用</span>' : '<span class="badge badge-danger">禁用</span>'}</td>
+          <td style="text-align: right;">
+            <div class="flex items-center justify-end gap-2">
+              <button class="btn btn-secondary btn-sm" onclick="editCategory(${c.id})">编辑</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteCategory(${c.id})">删除</button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function openCategoryModal(cat = null) {
+      document.getElementById('categoryModalTitle').innerText = cat ? '编辑分类' : '新建分类';
+      document.getElementById('catFormId').value = cat ? cat.id : '';
+      document.getElementById('catFormName').value = cat ? cat.name : '';
+      document.getElementById('catFormSort').value = cat ? cat.sort : 0;
+      document.getElementById('catFormStatus').value = cat ? cat.status : 1;
+      document.getElementById('categoryModal').style.display = 'flex';
+    }
+
+    function editCategory(id) {
+      const cat = adminCategories.find(c => c.id === id);
+      if (cat) openCategoryModal(cat);
+    }
+
+    async function saveCategory(e) {
+      e.preventDefault();
+      const id = document.getElementById('catFormId').value;
+      const data = {
+        name: document.getElementById('catFormName').value.trim(),
+        sort: parseInt(document.getElementById('catFormSort').value),
+        status: parseInt(document.getElementById('catFormStatus').value)
+      };
+
+      try {
+        if (id) {
+          data.id = parseInt(id);
+          await fetchAPI('/api/v1/category', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          });
+          showToast('分类修改成功', 'success');
+        } else {
+          await fetchAPI('/api/v1/category', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          });
+          showToast('分类创建成功', 'success');
+        }
+        closeModal('categoryModal');
+        await loadAdminCategories();
+        await loadStats();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function deleteCategory(id) {
+      if (!confirm('确定要删除此分类吗？')) return;
+      try {
+        await fetchAPI(`/api/v1/category?id=${id}`, { method: 'DELETE' });
+        showToast('分类删除成功', 'success');
+        await loadAdminCategories();
+        await loadStats();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // --- Notices ---
+    async function loadAdminNotices() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/notice/list');
+        adminNotices = res.data || [];
+        renderAdminNoticeTable();
+      } catch (err) {
+        showToast('加载公告失败: ' + err.message, 'error');
+      }
+    }
+
+    function renderAdminNoticeTable() {
+      const tbody = document.getElementById('adminNoticeTableBody');
+      tbody.innerHTML = '';
+      adminNotices.forEach(n => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${n.id}</td>
+          <td>${n.content}</td>
+          <td>${n.status === 1 ? '<span class="badge badge-success">展示</span>' : '<span class="badge badge-danger">隐藏</span>'}</td>
+          <td class="text-xs text-muted">${(n.create_time || '').substring(0, 10)}</td>
+          <td style="text-align: right;">
+            <div class="flex items-center justify-end gap-2">
+              <button class="btn btn-secondary btn-sm" onclick="editNotice(${n.id})">编辑</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteNotice(${n.id})">删除</button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function openNoticeModal(notice = null) {
+      document.getElementById('noticeModalTitle').innerText = notice ? '编辑公告' : '发布公告';
+      document.getElementById('noticeFormId').value = notice ? notice.id : '';
+      document.getElementById('noticeFormContent').value = notice ? notice.content : '';
+      document.getElementById('noticeFormStatus').value = notice ? notice.status : 1;
+      document.getElementById('noticeModal').style.display = 'flex';
+    }
+
+    function editNotice(id) {
+      const notice = adminNotices.find(n => n.id === id);
+      if (notice) openNoticeModal(notice);
+    }
+
+    async function saveNotice(e) {
+      e.preventDefault();
+      const id = document.getElementById('noticeFormId').value;
+      const data = {
+        content: document.getElementById('noticeFormContent').value.trim(),
+        status: parseInt(document.getElementById('noticeFormStatus').value)
+      };
+
+      try {
+        if (id) {
+          data.id = parseInt(id);
+          await fetchAPI('/api/v1/notice', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          });
+          showToast('公告修改成功', 'success');
+        } else {
+          await fetchAPI('/api/v1/notice', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          });
+          showToast('公告发布成功', 'success');
+        }
+        closeModal('noticeModal');
+        await loadAdminNotices();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function deleteNotice(id) {
+      if (!confirm('确定要删除此公告吗？')) return;
+      try {
+        await fetchAPI(`/api/v1/notice?id=${id}`, { method: 'DELETE' });
+        showToast('公告删除成功', 'success');
+        await loadAdminNotices();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+  </script>
+</body>
+</html>

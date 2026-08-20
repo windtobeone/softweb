@@ -1,0 +1,189 @@
+package handler
+
+import (
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"softweb/internal/config"
+	"softweb/internal/middleware"
+)
+
+type Router struct {
+	cfg             *config.Config
+	ipFilter        *middleware.IPFilter
+	sessionStore    *middleware.SessionStore
+	authHandler     *AuthHandler
+	categoryHandler *CategoryHandler
+	softwareHandler *SoftwareHandler
+	packageHandler  *PackageHandler
+	noticeHandler   *NoticeHandler
+	statsHandler    *StatsHandler
+	webFS           fs.FS
+}
+
+func NewRouter(
+	cfg *config.Config,
+	ipFilter *middleware.IPFilter,
+	sessionStore *middleware.SessionStore,
+	authHandler *AuthHandler,
+	categoryHandler *CategoryHandler,
+	softwareHandler *SoftwareHandler,
+	packageHandler *PackageHandler,
+	noticeHandler *NoticeHandler,
+	statsHandler *StatsHandler,
+	webFS fs.FS,
+) *Router {
+	return &Router{
+		cfg:             cfg,
+		ipFilter:        ipFilter,
+		sessionStore:    sessionStore,
+		authHandler:     authHandler,
+		categoryHandler: categoryHandler,
+		softwareHandler: softwareHandler,
+		packageHandler:  packageHandler,
+		noticeHandler:   noticeHandler,
+		statsHandler:    statsHandler,
+		webFS:           webFS,
+	}
+}
+
+func (rt *Router) Setup() http.Handler {
+	mux := http.NewServeMux()
+
+	// 1. Public API Endpoints
+	mux.HandleFunc("/api/v1/auth/login", rt.authHandler.Login)
+	mux.HandleFunc("/api/v1/auth/logout", rt.authHandler.Logout)
+	mux.HandleFunc("/api/v1/auth/me", rt.authHandler.CheckAuth)
+
+	mux.HandleFunc("/api/v1/notice/list", rt.noticeHandler.ListPublic)
+	mux.HandleFunc("/api/v1/category/list", rt.categoryHandler.ListPublic)
+	mux.HandleFunc("/api/v1/software/list", rt.softwareHandler.ListPublic)
+	mux.HandleFunc("/api/v1/software/detail", rt.softwareHandler.DetailPublic)
+	mux.HandleFunc("/api/v1/package/local-download", rt.packageHandler.Download)
+
+	// Custom icon file serving
+	mux.HandleFunc("/api/v1/icons/", func(w http.ResponseWriter, r *http.Request) {
+		iconFile := strings.TrimPrefix(r.URL.Path, "/api/v1/icons/")
+		cleanPath := filepath.Clean(iconFile)
+		fullPath := filepath.Join(rt.cfg.Storage.IconsDir, cleanPath)
+		if _, err := os.Stat(fullPath); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, fullPath)
+	})
+
+	// 2. Admin Protected API Routes (Requires Session / Admin Token)
+	adminAuth := rt.sessionStore.AuthMiddleware
+
+	// Admin Categories
+	mux.Handle("/api/v1/admin/category/list", adminAuth(http.HandlerFunc(rt.categoryHandler.ListAdmin)))
+	mux.Handle("/api/v1/category", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			rt.categoryHandler.ListAdmin(w, r)
+		case http.MethodPost:
+			rt.categoryHandler.Create(w, r)
+		case http.MethodPut:
+			rt.categoryHandler.Update(w, r)
+		case http.MethodDelete:
+			rt.categoryHandler.Delete(w, r)
+		default:
+			BadRequest(w, "Method not allowed")
+		}
+	})))
+
+	// Admin Software
+	mux.Handle("/api/v1/admin/software/list", adminAuth(http.HandlerFunc(rt.softwareHandler.ListAdmin)))
+	mux.Handle("/api/v1/admin/software/detail", adminAuth(http.HandlerFunc(rt.softwareHandler.DetailAdmin)))
+	mux.Handle("/api/v1/admin/software/upload-icon", adminAuth(http.HandlerFunc(rt.softwareHandler.UploadIcon)))
+	mux.Handle("/api/v1/software", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			rt.softwareHandler.Create(w, r)
+		case http.MethodPut:
+			rt.softwareHandler.Update(w, r)
+		case http.MethodDelete:
+			rt.softwareHandler.Delete(w, r)
+		default:
+			BadRequest(w, "Method not allowed")
+		}
+	})))
+
+	// Admin Packages
+	mux.Handle("/api/v1/admin/package/list", adminAuth(http.HandlerFunc(rt.packageHandler.List)))
+	mux.Handle("/api/v1/package/upload", adminAuth(http.HandlerFunc(rt.packageHandler.Upload)))
+	mux.Handle("/api/v1/package/check-file", adminAuth(http.HandlerFunc(rt.packageHandler.CheckFile)))
+	mux.Handle("/api/v1/package", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPut:
+			rt.packageHandler.Update(w, r)
+		case http.MethodDelete:
+			rt.packageHandler.Delete(w, r)
+		default:
+			BadRequest(w, "Method not allowed")
+		}
+	})))
+
+	// Admin Notices
+	mux.Handle("/api/v1/admin/notice/list", adminAuth(http.HandlerFunc(rt.noticeHandler.ListAdmin)))
+	mux.Handle("/api/v1/notice", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			rt.noticeHandler.ListAdmin(w, r)
+		case http.MethodPost:
+			rt.noticeHandler.Create(w, r)
+		case http.MethodPut:
+			rt.noticeHandler.Update(w, r)
+		case http.MethodDelete:
+			rt.noticeHandler.Delete(w, r)
+		default:
+			BadRequest(w, "Method not allowed")
+		}
+	})))
+
+	// Admin Stats
+	mux.Handle("/api/v1/admin/stats", adminAuth(http.HandlerFunc(rt.statsHandler.GetStats)))
+
+	// 3. Static Web Pages & Assets from embedded FS
+	if rt.webFS != nil {
+		fileServer := http.FileServer(http.FS(rt.webFS))
+
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			path := r.URL.Path
+
+			// Route virtual HTML paths
+			switch path {
+			case "/", "/index.html":
+				r.URL.Path = "/index.html"
+				fileServer.ServeHTTP(w, r)
+				return
+			case "/detail", "/detail.html":
+				r.URL.Path = "/detail.html"
+				fileServer.ServeHTTP(w, r)
+				return
+			case "/admin", "/admin.html":
+				r.URL.Path = "/admin.html"
+				fileServer.ServeHTTP(w, r)
+				return
+			case "/login", "/login.html":
+				r.URL.Path = "/login.html"
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+
+			// Serve static assets or fallback
+			fileServer.ServeHTTP(w, r)
+		})
+	}
+
+	// Apply global middlewares in order: Logger -> IPFilter -> Mux
+	var handler http.Handler = mux
+	handler = rt.ipFilter.Middleware(handler)
+	handler = middleware.Logger(handler)
+
+	return handler
+}

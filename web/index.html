@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>局域网本地软件下载中心 - SoftWeb</title>
+  <link rel="stylesheet" href="/static/css/tailwind.min.css">
+  <script src="/static/js/app.js"></script>
+</head>
+<body>
+
+  <!-- Top Fixed Navbar -->
+  <header class="navbar">
+    <div class="container py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <a href="/" class="flex items-center gap-2" style="text-decoration: none; color: inherit;">
+          <div style="background: var(--color-primary); color: white; width: 2.25rem; height: 2.25rem; border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.125rem;">
+            SW
+          </div>
+          <div>
+            <div class="font-bold text-lg leading-tight">SoftWeb</div>
+            <div class="text-xs text-muted">局域网本地软件分发中心</div>
+          </div>
+        </a>
+      </div>
+
+      <!-- Search Input -->
+      <div class="flex-1 max-w-md px-4" style="max-width: 28rem;">
+        <div style="position: relative;">
+          <input type="text" id="searchInput" class="form-input" placeholder="输入软件名、版本或关键字搜索..." style="padding-left: 2.25rem;">
+          <svg style="position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); width: 1rem; height: 1rem; color: var(--text-muted);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-3">
+        <button class="btn btn-secondary btn-sm" onclick="toggleTheme()" title="切换亮色/暗黑主题">
+          🌓 主题
+        </button>
+        <a href="/admin.html" class="btn btn-secondary btn-sm">
+          ⚙️ 管理后台
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="container py-6 flex-1">
+
+    <!-- Notice Banner -->
+    <div id="noticeBanner" class="card p-3 mb-6 flex items-center gap-3" style="display: none; background: var(--color-primary-light); border-color: rgba(22, 93, 255, 0.2);">
+      <span style="font-size: 1.25rem;">📢</span>
+      <div id="noticeContent" class="text-sm font-medium flex-1 text-primary"></div>
+    </div>
+
+    <!-- Category Filter Tabs -->
+    <div class="mb-6">
+      <div class="tabs" id="categoryTabs">
+        <button class="tab-btn active" data-id="0" onclick="selectCategory(0, this)">全部软件</button>
+      </div>
+    </div>
+
+    <!-- Software Grid -->
+    <div id="softwareGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+      <!-- Dynamic Software Cards Loaded Here -->
+    </div>
+
+    <!-- Empty State -->
+    <div id="emptyState" class="card p-8 text-center" style="display: none; margin-top: 2rem;">
+      <div style="font-size: 3rem; margin-bottom: 1rem;">📦</div>
+      <div class="text-lg font-semibold mb-1">未找到匹配的软件资源</div>
+      <div class="text-sm text-muted">请尝试更换关键字或切换分类筛选</div>
+    </div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer style="border-top: 1px solid var(--border-color); background: var(--bg-card);" class="py-4 mt-8">
+    <div class="container text-center text-xs text-muted">
+      <div>局域网本地软件分发中心 &bull; 纯内网高速流式直传 &bull; 零公网依赖 &bull; SHA256 完整性校验</div>
+    </div>
+  </footer>
+
+  <script>
+    let allSoftwares = [];
+    let currentCategoryId = 0;
+    let searchKeyword = '';
+
+    // Load initial data
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Promise.all([loadNotices(), loadCategories(), loadSoftwares()]);
+
+      // Search input handler
+      const searchInput = document.getElementById('searchInput');
+      searchInput.addEventListener('input', (e) => {
+        searchKeyword = e.target.value.trim().toLowerCase();
+        renderSoftwares();
+      });
+    });
+
+    async function loadNotices() {
+      try {
+        const res = await fetchAPI('/api/v1/notice/list');
+        if (res.data && res.data.length > 0) {
+          const banner = document.getElementById('noticeBanner');
+          const content = document.getElementById('noticeContent');
+          content.innerText = res.data[0].content;
+          banner.style.display = 'flex';
+        }
+      } catch (err) {
+        console.error('Failed to load notices:', err);
+      }
+    }
+
+    async function loadCategories() {
+      try {
+        const res = await fetchAPI('/api/v1/category/list');
+        if (res.data) {
+          const tabs = document.getElementById('categoryTabs');
+          res.data.forEach(cat => {
+            const btn = document.createElement('button');
+            btn.className = 'tab-btn';
+            btn.innerText = cat.name;
+            btn.dataset.id = cat.id;
+            btn.onclick = () => selectCategory(cat.id, btn);
+            tabs.appendChild(btn);
+          });
+        }
+      } catch (err) {
+        console.error('Failed to load categories:', err);
+      }
+    }
+
+    function selectCategory(id, btn) {
+      currentCategoryId = id;
+      document.querySelectorAll('#categoryTabs .tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderSoftwares();
+    }
+
+    async function loadSoftwares() {
+      try {
+        const res = await fetchAPI('/api/v1/software/list');
+        allSoftwares = res.data || [];
+        renderSoftwares();
+      } catch (err) {
+        showToast('加载软件列表失败: ' + err.message, 'error');
+      }
+    }
+
+    function renderSoftwares() {
+      const grid = document.getElementById('softwareGrid');
+      const emptyState = document.getElementById('emptyState');
+      grid.innerHTML = '';
+
+      const filtered = allSoftwares.filter(sw => {
+        const matchCategory = currentCategoryId === 0 || sw.category_id === currentCategoryId;
+        const matchSearch = !searchKeyword || 
+          sw.name.toLowerCase().includes(searchKeyword) ||
+          (sw.desc && sw.desc.toLowerCase().includes(searchKeyword)) ||
+          (sw.latest_ver && sw.latest_ver.toLowerCase().includes(searchKeyword)) ||
+          (sw.remark && sw.remark.toLowerCase().includes(searchKeyword));
+        return matchCategory && matchSearch;
+      });
+
+      if (filtered.length === 0) {
+        grid.style.display = 'none';
+        emptyState.style.display = 'block';
+        return;
+      }
+
+      grid.style.display = 'grid';
+      emptyState.style.display = 'none';
+
+      filtered.forEach(sw => {
+        const card = document.createElement('div');
+        card.className = 'card p-5 flex flex-col justify-between';
+
+        const iconHTML = sw.icon ? 
+          `<img src="${sw.icon}" alt="${sw.name}" style="width: 3rem; height: 3rem; object-fit: contain; border-radius: 0.5rem;" onerror="this.onerror=null;this.parentElement.innerHTML='<div style=\'width: 3rem; height: 3rem; border-radius: 0.5rem; background: var(--color-primary-light); color: var(--color-primary); display: flex; align-items: center; justify-content: center; font-size: 1.25rem; font-weight: bold;\'>${sw.name.substring(0,2)}</div>'">` :
+          `<div style="width: 3rem; height: 3rem; border-radius: 0.5rem; background: var(--color-primary-light); color: var(--color-primary); display: flex; align-items: center; justify-content: center; font-size: 1.25rem; font-weight: bold;">${sw.name.substring(0,2)}</div>`;
+
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center gap-3 mb-3">
+              ${iconHTML}
+              <div class="flex-1 overflow-hidden">
+                <div class="font-bold text-base leading-tight mb-1" title="${sw.name}">${sw.name}</div>
+                <div class="flex items-center gap-2">
+                  <span class="badge badge-primary">${sw.latest_ver || 'v1.0.0'}</span>
+                  <span class="badge badge-gray text-xs">${sw.category_name || '默认分类'}</span>
+                </div>
+              </div>
+            </div>
+            
+            <p class="text-sm text-muted mb-4" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5rem;" title="${sw.desc || '暂无描述'}">
+              ${sw.desc || '暂无软件功能简介与说明'}
+            </p>
+          </div>
+
+          <div style="border-top: 1px solid var(--border-color); padding-top: 0.75rem;" class="flex items-center justify-between">
+            <span class="text-xs text-muted">📥 ${sw.download_count} 次下载</span>
+            <a href="/detail.html?id=${sw.id}" class="btn btn-primary btn-sm">
+              查看下载
+            </a>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+  </script>
+</body>
+</html>
