@@ -105,9 +105,9 @@ func (s *PackageService) UploadAndCreate(
 	changelog string,
 	publishTime string,
 ) (*model.Package, error) {
-	// Verify software exists
-	var swExists bool
-	err := s.db.QueryRow("SELECT 1 FROM tool_software WHERE id = ?", softwareID).Scan(&swExists)
+	// Verify software exists and fetch name
+	var swName string
+	err := s.db.QueryRow("SELECT name FROM tool_software WHERE id = ?", softwareID).Scan(&swName)
 	if err != nil {
 		return nil, fmt.Errorf("指定的软件不存在 (ID: %d)", softwareID)
 	}
@@ -117,7 +117,7 @@ func (s *PackageService) UploadAndCreate(
 	}
 
 	sizeBytes, sha256Val, relPath, localFileName, err := s.storage.SaveUploadedPackage(
-		fileHeader, softwareID, osName, version, arch,
+		fileHeader, softwareID, swName, osName, version, arch,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("保存文件失败: %w", err)
@@ -239,8 +239,14 @@ func (s *PackageService) ImportLocalFile(item LocalImportItem) (*model.Package, 
 		item.Version = "1.0.0"
 	}
 
+	var swName string
+	_ = s.db.QueryRow("SELECT name FROM tool_software WHERE id = ?", item.SoftwareID).Scan(&swName)
+	if swName == "" {
+		swName = item.SoftwareName
+	}
+
 	sizeBytes, sha256Val, relPath, localFileName, err := s.storage.ArchiveLocalFile(
-		item.AbsolutePath, item.SoftwareID, item.OS, item.Version, item.Arch, item.MoveFile,
+		item.AbsolutePath, item.SoftwareID, swName, item.OS, item.Version, item.Arch, item.MoveFile,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("处理本地文件失败: %w", err)

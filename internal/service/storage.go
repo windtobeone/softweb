@@ -58,10 +58,45 @@ func NormalizeOS(osName string) string {
 	}
 }
 
+// SanitizeFolderName cleans a software name so it can be safely used as a folder name across Windows/Linux
+func SanitizeFolderName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "software"
+	}
+
+	// Replace illegal Windows/Linux filesystem characters: \ / : * ? " < > | and control characters
+	illegalChars := []string{"\\", "/", ":", "*", "?", "\"", "<", ">", "|", "\n", "\r", "\t"}
+	for _, ch := range illegalChars {
+		name = strings.ReplaceAll(name, ch, "_")
+	}
+
+	// Replace spaces with underscores
+	name = strings.ReplaceAll(name, " ", "_")
+
+	// Collapse multiple consecutive underscores into one
+	for strings.Contains(name, "__") {
+		name = strings.ReplaceAll(name, "__", "_")
+	}
+
+	name = strings.Trim(name, "._- ")
+	if name == "" {
+		return "software"
+	}
+	return name
+}
+
+// GetSoftwareFolderName returns folder name in format: {id}_{sanitized_name} (e.g. 1_Visual_Studio_Code)
+func GetSoftwareFolderName(softwareID int64, softwareName string) string {
+	safeName := SanitizeFolderName(softwareName)
+	return fmt.Sprintf("%d_%s", softwareID, safeName)
+}
+
 // SaveUploadedPackage saves multipart file to local disk and returns size, sha256, path, and filename
 func (s *StorageService) SaveUploadedPackage(
 	fileHeader *multipart.FileHeader,
 	softwareID int64,
+	softwareName string,
 	osName string,
 	version string,
 	arch string,
@@ -73,7 +108,7 @@ func (s *StorageService) SaveUploadedPackage(
 	defer src.Close()
 
 	osFolder := NormalizeOS(osName)
-	subDir := filepath.Join(fmt.Sprintf("soft_%d", softwareID), osFolder)
+	subDir := filepath.Join(GetSoftwareFolderName(softwareID, softwareName), osFolder)
 	fullDir := filepath.Join(s.cfg.Storage.RootDir, subDir)
 
 	if err := os.MkdirAll(fullDir, 0755); err != nil {
@@ -328,6 +363,7 @@ func (s *StorageService) ScanDirectory(scanPath string) ([]*ScannedFile, error) 
 func (s *StorageService) ArchiveLocalFile(
 	srcAbsPath string,
 	softwareID int64,
+	softwareName string,
 	osName string,
 	version string,
 	arch string,
@@ -350,7 +386,7 @@ func (s *StorageService) ArchiveLocalFile(
 	if moveFile {
 		// Move/Copy to standard storage root
 		osFolder := NormalizeOS(osName)
-		subDir := filepath.Join(fmt.Sprintf("soft_%d", softwareID), osFolder)
+		subDir := filepath.Join(GetSoftwareFolderName(softwareID, softwareName), osFolder)
 		fullDir := filepath.Join(s.cfg.Storage.RootDir, subDir)
 		if err := os.MkdirAll(fullDir, 0755); err != nil {
 			return 0, "", "", "", fmt.Errorf("创建存储目标目录失败: %w", err)
