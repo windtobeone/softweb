@@ -61,11 +61,11 @@
     <!-- Main Navigation Tabs -->
     <div class="card p-6">
       <div class="tabs mb-6" id="adminTabs">
-        <button class="tab-btn active" onclick="switchTab('software')">📦 软件管理</button>
-        <button class="tab-btn" onclick="switchTab('packages')">🚀 版本包上传与管理</button>
-        <button class="tab-btn" onclick="switchTab('health')">🔍 本地文件健康体检</button>
-        <button class="tab-btn" onclick="switchTab('categories')">🗂️ 分类管理</button>
-        <button class="tab-btn" onclick="switchTab('notices')">📢 公告管理</button>
+        <button class="tab-btn active" data-tab="software" onclick="switchTab('software', this)">📦 软件管理</button>
+        <button class="tab-btn" data-tab="packages" onclick="switchTab('packages', this)">🚀 版本包上传与管理</button>
+        <button class="tab-btn" data-tab="health" onclick="switchTab('health', this)">🔍 本地文件健康体检</button>
+        <button class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)">🗂️ 分类管理</button>
+        <button class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)">📢 公告管理</button>
       </div>
 
       <!-- Tab 1: 软件管理 -->
@@ -458,12 +458,19 @@
       }
     }
 
-    function switchTab(tabName) {
+    function switchTab(tabName, btn = null) {
       document.querySelectorAll('#adminTabs .tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
 
-      event.target.classList.add('active');
-      document.getElementById(`tab-${tabName}`).style.display = 'block';
+      if (btn) {
+        btn.classList.add('active');
+      } else {
+        const targetBtn = document.querySelector(`#adminTabs [data-tab="${tabName}"]`);
+        if (targetBtn) targetBtn.classList.add('active');
+      }
+
+      const targetContent = document.getElementById(`tab-${tabName}`);
+      if (targetContent) targetContent.style.display = 'block';
 
       if (tabName === 'packages') loadAdminPackages();
       if (tabName === 'categories') loadAdminCategories();
