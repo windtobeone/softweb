@@ -70,7 +70,7 @@ func main() {
 	authHandler := handler.NewAuthHandler(cfg, sessionStore)
 	categoryHandler := handler.NewCategoryHandler(categorySvc)
 	softwareHandler := handler.NewSoftwareHandler(softwareSvc, storageSvc)
-	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, ipFilter)
+	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter)
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
 

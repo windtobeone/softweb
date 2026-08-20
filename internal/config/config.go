@@ -26,6 +26,7 @@ type AuthConfig struct {
 
 type StorageConfig struct {
 	RootDir         string `yaml:"root_dir"`
+	IncomingDir     string `yaml:"incoming_dir"`
 	DBPath          string `yaml:"db_path"`
 	MaxUploadSizeMB int64  `yaml:"max_upload_size_mb"`
 	IconsDir        string `yaml:"icons_dir"`
@@ -60,6 +61,7 @@ func DefaultConfig() *Config {
 		},
 		Storage: StorageConfig{
 			RootDir:         "./storage/local-software-files",
+			IncomingDir:     "./storage/incoming",
 			DBPath:          "./storage/db/soft.db",
 			MaxUploadSizeMB: 4096, // 4GB
 			IconsDir:        "./storage/icons",
@@ -121,6 +123,9 @@ func LoadConfig(path string) (*Config, error) {
 	if root := os.Getenv("SOFTWEB_STORAGE_ROOT"); root != "" {
 		cfg.Storage.RootDir = root
 	}
+	if incoming := os.Getenv("SOFTWEB_INCOMING_DIR"); incoming != "" {
+		cfg.Storage.IncomingDir = incoming
+	}
 	if db := os.Getenv("SOFTWEB_DB_PATH"); db != "" {
 		cfg.Storage.DBPath = db
 	}
@@ -128,6 +133,9 @@ func LoadConfig(path string) (*Config, error) {
 	// Ensure directories exist
 	if err := os.MkdirAll(cfg.Storage.RootDir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create storage root directory %s: %w", cfg.Storage.RootDir, err)
+	}
+	if err := os.MkdirAll(cfg.Storage.IncomingDir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create incoming directory %s: %w", cfg.Storage.IncomingDir, err)
 	}
 	if err := os.MkdirAll(filepath.Dir(cfg.Storage.DBPath), 0755); err != nil {
 		return nil, fmt.Errorf("failed to create db directory %s: %w", filepath.Dir(cfg.Storage.DBPath), err)

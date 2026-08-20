@@ -11,27 +11,31 @@ import (
 
 	"softweb/internal/config"
 	"softweb/internal/middleware"
+	"softweb/internal/model"
 	"softweb/internal/service"
 )
 
 type PackageHandler struct {
-	cfg            *config.Config
-	packageService *service.PackageService
-	storageService *service.StorageService
-	ipFilter       *middleware.IPFilter
+	cfg             *config.Config
+	packageService  *service.PackageService
+	storageService  *service.StorageService
+	softwareService *service.SoftwareService
+	ipFilter        *middleware.IPFilter
 }
 
 func NewPackageHandler(
 	cfg *config.Config,
 	ps *service.PackageService,
 	st *service.StorageService,
+	sw *service.SoftwareService,
 	ip *middleware.IPFilter,
 ) *PackageHandler {
 	return &PackageHandler{
-		cfg:            cfg,
-		packageService: ps,
-		storageService: st,
-		ipFilter:       ip,
+		cfg:             cfg,
+		packageService:  ps,
+		storageService:  st,
+		softwareService: sw,
+		ipFilter:        ip,
 	}
 }
 
@@ -276,4 +280,94 @@ func (h *PackageHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	SuccessMsg(w, "版本包删除成功", nil)
+}
+
+type ScanLocalRequest struct {
+	Path string `json:"path"`
+}
+
+type ScannedCandidate struct {
+	*service.ScannedFile
+	MatchedSoftwareID   int64  `json:"matched_software_id"`
+	MatchedSoftwareName string `json:"matched_software_name"`
+}
+
+func (h *PackageHandler) ScanLocal(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req ScanLocalRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	files, err := h.storageService.ScanDirectory(req.Path)
+	if err != nil {
+		BadRequest(w, err.Error())
+		return
+	}
+
+	// Fetch software list to match suggestions
+	softwares, _ := h.softwareService.List("", 0, false)
+
+	candidates := make([]*ScannedCandidate, 0, len(files))
+	for _, f := range files {
+		cand := &ScannedCandidate{
+			ScannedFile: f,
+		}
+		// Match by name or prefix
+		for _, sw := range softwares {
+			swLower := strings.ToLower(sw.Name)
+			fNameLower := strings.ToLower(f.FileName)
+			sNameLower := strings.ToLower(f.SuggestedName)
+			if strings.Contains(fNameLower, swLower) || strings.Contains(swLower, sNameLower) {
+				cand.MatchedSoftwareID = sw.ID
+				cand.MatchedSoftwareName = sw.Name
+				break
+			}
+		}
+		candidates = append(candidates, cand)
+	}
+
+	SuccessMsg(w, fmt.Sprintf("扫描完成，共发现 %d 个文件", len(candidates)), map[string]interface{}{
+		"scanned_path": req.Path,
+		"default_path": h.cfg.Storage.IncomingDir,
+		"files":        candidates,
+	})
+}
+
+type BatchImportLocalReq struct {
+	Items []service.LocalImportItem `json:"items"`
+}
+
+func (h *PackageHandler) ImportLocal(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req BatchImportLocalReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Items) == 0 {
+		BadRequest(w, "请至少选择一个待导入的文件")
+		return
+	}
+
+	successList := make([]*model.Package, 0)
+	errorsList := make([]string, 0)
+
+	for _, item := range req.Items {
+		pkg, err := h.packageService.ImportLocalFile(item)
+		if err != nil {
+			errorsList = append(errorsList, fmt.Sprintf("[%s]: %v", item.AbsolutePath, err))
+		} else {
+			successList = append(successList, pkg)
+		}
+	}
+
+	SuccessMsg(w, fmt.Sprintf("批量导入完成：成功 %d 个，失败 %d 个", len(successList), len(errorsList)), map[string]interface{}{
+		"success_count": len(successList),
+		"fail_count":    len(errorsList),
+		"success_items": successList,
+		"errors":        errorsList,
+	})
 }

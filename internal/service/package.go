@@ -164,6 +164,89 @@ func (s *PackageService) UploadAndCreate(
 	}, nil
 }
 
+type LocalImportItem struct {
+	AbsolutePath string `json:"absolute_path"`
+	SoftwareID   int64  `json:"software_id"`
+	Version      string `json:"version"`
+	OS           string `json:"os"`
+	Arch         string `json:"arch"`
+	TagType      int    `json:"tag_type"`
+	PublishTime  string `json:"publish_time"`
+	Changelog    string `json:"changelog"`
+	MoveFile     bool   `json:"move_file"`
+}
+
+func (s *PackageService) ImportLocalFile(item LocalImportItem) (*model.Package, error) {
+	// Verify software exists
+	var swExists bool
+	err := s.db.QueryRow("SELECT 1 FROM tool_software WHERE id = ?", item.SoftwareID).Scan(&swExists)
+	if err != nil || !swExists {
+		return nil, fmt.Errorf("指定的软件不存在 (ID: %d)", item.SoftwareID)
+	}
+
+	if item.PublishTime == "" {
+		item.PublishTime = time.Now().Format("2006-01-02")
+	}
+	if item.TagType <= 0 {
+		item.TagType = 1
+	}
+	if item.OS == "" {
+		item.OS = "All"
+	}
+	if item.Arch == "" {
+		item.Arch = "all"
+	}
+	if item.Version == "" {
+		item.Version = "1.0.0"
+	}
+
+	sizeBytes, sha256Val, relPath, localFileName, err := s.storage.ArchiveLocalFile(
+		item.AbsolutePath, item.SoftwareID, item.OS, item.Version, item.Arch, item.MoveFile,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("处理本地文件失败: %w", err)
+	}
+
+	formattedSize := FormatFileSize(sizeBytes)
+
+	res, err := s.db.Exec(`
+		INSERT INTO tool_package (
+			software_id, version, os, arch, size, size_bytes, sha256,
+			local_file_path, local_file_name, file_status, tag_type,
+			changelog, publish_time, download_count
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)
+	`, item.SoftwareID, item.Version, item.OS, item.Arch, formattedSize, sizeBytes, sha256Val, relPath, localFileName, item.TagType, item.Changelog, item.PublishTime)
+	if err != nil {
+		return nil, fmt.Errorf("数据库记录创建失败: %w", err)
+	}
+
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+
+	// Update software latest version
+	s.software.RefreshLatestVersion(item.SoftwareID)
+
+	return &model.Package{
+		ID:            id,
+		SoftwareID:    item.SoftwareID,
+		Version:       item.Version,
+		OS:            item.OS,
+		Arch:          item.Arch,
+		Size:          formattedSize,
+		SizeBytes:     sizeBytes,
+		SHA256:        sha256Val,
+		LocalFilePath: relPath,
+		LocalFileName: localFileName,
+		FileStatus:    1,
+		TagType:       item.TagType,
+		Changelog:     item.Changelog,
+		PublishTime:   item.PublishTime,
+		DownloadCount: 0,
+	}, nil
+}
+
 func (s *PackageService) Update(p *model.Package) error {
 	_, err := s.db.Exec(`
 		UPDATE tool_package 

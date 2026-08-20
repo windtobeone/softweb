@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -180,4 +181,217 @@ func (s *StorageService) DeleteFile(storedPath string) error {
 		return err
 	}
 	return nil
+}
+
+// ScannedFile represents a detected file during local scan
+type ScannedFile struct {
+	AbsolutePath  string `json:"absolute_path"`
+	FileName      string `json:"file_name"`
+	SizeBytes     int64  `json:"size_bytes"`
+	SizeStr       string `json:"size_str"`
+	Ext           string `json:"ext"`
+	SuggestedOS   string `json:"suggested_os"`
+	SuggestedArch string `json:"suggested_arch"`
+	SuggestedVer  string `json:"suggested_ver"`
+	SuggestedName string `json:"suggested_name"`
+}
+
+var (
+	verRegex = regexp.MustCompile(`[vV]?(\d+\.\d+(\.\d+)*)`)
+)
+
+// ParseFilenameMetadata parses suggested OS, Arch, Version, and Software Name from filename
+func ParseFilenameMetadata(filename string) (string, string, string, string) {
+	lower := strings.ToLower(filename)
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+
+	// 1. Detect OS
+	suggestedOS := "All"
+	switch {
+	case strings.Contains(lower, "win") || strings.Contains(lower, "windows") || ext == ".exe" || ext == ".msi":
+		suggestedOS = "Windows"
+	case strings.Contains(lower, "mac") || strings.Contains(lower, "darwin") || strings.Contains(lower, "osx") || ext == ".dmg" || ext == ".pkg":
+		suggestedOS = "macOS"
+	case strings.Contains(lower, "linux") || strings.Contains(lower, "ubuntu") || strings.Contains(lower, "debian") || strings.Contains(lower, "centos") || ext == ".appimage" || ext == ".deb" || ext == ".rpm":
+		suggestedOS = "Linux"
+	}
+
+	// 2. Detect Arch
+	suggestedArch := "all"
+	switch {
+	case strings.Contains(lower, "arm64") || strings.Contains(lower, "aarch64"):
+		suggestedArch = "arm64"
+	case strings.Contains(lower, "x64") || strings.Contains(lower, "amd64") || strings.Contains(lower, "x86_64") || strings.Contains(lower, "64-bit") || strings.Contains(lower, "win64") || strings.Contains(lower, "x86-64"):
+		suggestedArch = "x64"
+	case strings.Contains(lower, "x86") || strings.Contains(lower, "32-bit") || strings.Contains(lower, "ia32") || strings.Contains(lower, "i386") || strings.Contains(lower, "i686"):
+		suggestedArch = "x86"
+	}
+
+	// 3. Detect Version
+	suggestedVer := ""
+	matches := verRegex.FindStringSubmatch(base)
+	if len(matches) > 1 {
+		suggestedVer = matches[1]
+	}
+
+	// 4. Suggested Software Name (text before version/arch if applicable)
+	suggestedName := base
+	if suggestedVer != "" {
+		if idx := strings.Index(base, matches[0]); idx > 0 {
+			cleanName := strings.Trim(base[:idx], " -_.")
+			if cleanName != "" {
+				suggestedName = cleanName
+			}
+		}
+	}
+
+	return suggestedOS, suggestedArch, suggestedVer, suggestedName
+}
+
+// ScanDirectory scans a local folder for candidate software package files
+func (s *StorageService) ScanDirectory(scanPath string) ([]*ScannedFile, error) {
+	if strings.TrimSpace(scanPath) == "" {
+		scanPath = s.cfg.Storage.IncomingDir
+	}
+
+	// If scanPath is relative, resolve from current working directory
+	absScanPath, err := filepath.Abs(scanPath)
+	if err != nil {
+		return nil, fmt.Errorf("无效的扫描路径: %w", err)
+	}
+
+	info, err := os.Stat(absScanPath)
+	if err != nil {
+		return nil, fmt.Errorf("指定路径不存在或无法访问: %w", err)
+	}
+
+	results := make([]*ScannedFile, 0)
+
+	// If single file
+	if !info.IsDir() {
+		osName, arch, ver, name := ParseFilenameMetadata(info.Name())
+		results = append(results, &ScannedFile{
+			AbsolutePath:  absScanPath,
+			FileName:      info.Name(),
+			SizeBytes:     info.Size(),
+			SizeStr:       FormatFileSize(info.Size()),
+			Ext:           filepath.Ext(info.Name()),
+			SuggestedOS:   osName,
+			SuggestedArch: arch,
+			SuggestedVer:  ver,
+			SuggestedName: name,
+		})
+		return results, nil
+	}
+
+	// If directory, walk and collect files
+	entries, err := os.ReadDir(absScanPath)
+	if err != nil {
+		return nil, fmt.Errorf("读取目录失败: %w", err)
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		// Filter out dotfiles or db files
+		if strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".db") || strings.HasSuffix(name, ".tmp") || strings.HasSuffix(name, ".log") {
+			continue
+		}
+
+		fullPath := filepath.Join(absScanPath, name)
+		fileInfo, err := entry.Info()
+		if err != nil {
+			continue
+		}
+
+		osName, arch, ver, sName := ParseFilenameMetadata(name)
+		results = append(results, &ScannedFile{
+			AbsolutePath:  fullPath,
+			FileName:      name,
+			SizeBytes:     fileInfo.Size(),
+			SizeStr:       FormatFileSize(fileInfo.Size()),
+			Ext:           filepath.Ext(name),
+			SuggestedOS:   osName,
+			SuggestedArch: arch,
+			SuggestedVer:  ver,
+			SuggestedName: sName,
+		})
+	}
+
+	return results, nil
+}
+
+// ArchiveLocalFile moves or links local file into repository storage
+func (s *StorageService) ArchiveLocalFile(
+	srcAbsPath string,
+	softwareID int64,
+	osName string,
+	version string,
+	arch string,
+	moveFile bool,
+) (int64, string, string, string, error) {
+	srcFile, err := os.Open(srcAbsPath)
+	if err != nil {
+		return 0, "", "", "", fmt.Errorf("打开本地文件失败: %w", err)
+	}
+	defer srcFile.Close()
+
+	srcInfo, err := srcFile.Stat()
+	if err != nil {
+		return 0, "", "", "", err
+	}
+
+	// Calculate SHA256
+	hasher := sha256.New()
+
+	if moveFile {
+		// Move/Copy to standard storage root
+		osFolder := NormalizeOS(osName)
+		subDir := filepath.Join(fmt.Sprintf("soft_%d", softwareID), osFolder)
+		fullDir := filepath.Join(s.cfg.Storage.RootDir, subDir)
+		if err := os.MkdirAll(fullDir, 0755); err != nil {
+			return 0, "", "", "", fmt.Errorf("创建存储目标目录失败: %w", err)
+		}
+
+		ext := filepath.Ext(srcInfo.Name())
+		safeVersion := strings.ReplaceAll(strings.TrimSpace(version), " ", "_")
+		safeArch := strings.ReplaceAll(strings.TrimSpace(arch), " ", "_")
+		timestamp := time.Now().Unix()
+		localFileName := fmt.Sprintf("%s_%s_%d%s", safeVersion, safeArch, timestamp, ext)
+		destFullPath := filepath.Join(fullDir, localFileName)
+
+		dstFile, err := os.Create(destFullPath)
+		if err != nil {
+			return 0, "", "", "", fmt.Errorf("创建目标文件失败: %w", err)
+		}
+		defer dstFile.Close()
+
+		writer := io.MultiWriter(dstFile, hasher)
+		written, err := io.Copy(writer, srcFile)
+		if err != nil {
+			_ = os.Remove(destFullPath)
+			return 0, "", "", "", fmt.Errorf("文件拷贝/落盘失败: %w", err)
+		}
+
+		// Close files before attempting to remove source if moving
+		srcFile.Close()
+		dstFile.Close()
+		_ = os.Remove(srcAbsPath) // Remove original if move succeeds
+
+		sha256Hex := hex.EncodeToString(hasher.Sum(nil))
+		relPath := filepath.ToSlash(filepath.Join(subDir, localFileName))
+		return written, sha256Hex, relPath, localFileName, nil
+	}
+
+	// If not moving, stream to calculate SHA256 in-place and reference directly
+	written, err := io.Copy(hasher, srcFile)
+	if err != nil {
+		return 0, "", "", "", fmt.Errorf("计算文件SHA256失败: %w", err)
+	}
+
+	sha256Hex := hex.EncodeToString(hasher.Sum(nil))
+	return written, sha256Hex, srcAbsPath, srcInfo.Name(), nil
 }

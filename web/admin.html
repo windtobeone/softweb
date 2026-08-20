@@ -106,7 +106,10 @@
               <option value="0">全部软件的版本包</option>
             </select>
           </div>
-          <button class="btn btn-primary" onclick="openUploadPackageModal()">⚡ 本地上传安装包 (最大4GB)</button>
+          <div class="flex items-center gap-2">
+            <button class="btn btn-secondary" onclick="openScanLocalModal()">📂 扫盘导入已有文件</button>
+            <button class="btn btn-primary" onclick="openUploadPackageModal()">⚡ 本地上传安装包 (最大4GB)</button>
+          </div>
         </div>
 
         <div class="table-container">
@@ -359,6 +362,70 @@
           <button type="submit" id="submitPkgBtn" class="btn btn-primary">立即开始上传</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Scan Local Files Modal -->
+  <div id="scanLocalModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6" style="max-width: 56rem;">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold">📂 扫描并导入服务器已有物理文件</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('scanLocalModal')">✕</button>
+      </div>
+
+      <div class="p-3 mb-4 rounded text-xs leading-relaxed" style="background: var(--bg-subtle); border-left: 3px solid var(--color-primary);">
+        💡 <b>零网络上传</b>：可将文件直接拷贝至服务器 <code>./storage/incoming/</code> 目录，或输入服务器任意本地物理路径。系统将自动解析文件名、提取规格并计算物理 SHA256 哈希值。
+      </div>
+
+      <div class="flex items-center gap-3 mb-4">
+        <div class="flex-1">
+          <input type="text" id="scanPathInput" class="form-input" placeholder="输入服务器物理目录路径（留空默认扫描 ./storage/incoming）">
+        </div>
+        <button class="btn btn-primary" id="startScanBtn" onclick="runScanLocal()">🔄 开始扫描</button>
+      </div>
+
+      <div id="scanLoading" style="display: none;" class="p-6 text-center text-sm text-muted">
+        正在读取本地磁盘并智能解析文件元数据...
+      </div>
+
+      <div id="scanResultsContainer" style="display: none;">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs text-muted" id="scanSummaryText">共发现 0 个文件</span>
+          <label class="flex items-center gap-2 text-xs" style="cursor: pointer;">
+            <input type="checkbox" id="scanMoveFilesCheck" checked>
+            <span>导入时自动移动归档至规范存储目录 (推荐)</span>
+          </label>
+        </div>
+
+        <div class="table-container" style="max-height: 24rem; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 2.5rem; text-align: center;">
+                  <input type="checkbox" id="scanMasterCheck" onchange="toggleSelectAllScan(this)">
+                </th>
+                <th>文件名 / 大小</th>
+                <th style="width: 11rem;">所属软件 *</th>
+                <th style="width: 6.5rem;">版本号 *</th>
+                <th style="width: 6.5rem;">系统</th>
+                <th style="width: 6rem;">架构</th>
+                <th style="width: 6.5rem;">类型</th>
+              </tr>
+            </thead>
+            <tbody id="scanTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="flex items-center justify-between mt-4">
+          <span class="text-xs text-muted" id="scanSelectedCountText">已勾选 0 个文件</span>
+          <div class="flex items-center gap-3">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('scanLocalModal')">取消</button>
+            <button type="button" id="confirmImportBtn" class="btn btn-primary" onclick="submitBatchImport()">
+              ⚡ 确认导入所选文件 (0)
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -872,6 +939,197 @@
         await loadStats();
       } catch (err) {
         showToast(err.message, 'error');
+      }
+    }
+
+    // --- Scan Local Files & Batch Import ---
+    let currentScannedFiles = [];
+
+    function openScanLocalModal() {
+      document.getElementById('scanPathInput').value = '';
+      document.getElementById('scanResultsContainer').style.display = 'none';
+      document.getElementById('scanLoading').style.display = 'none';
+      document.getElementById('scanMasterCheck').checked = false;
+      document.getElementById('scanLocalModal').style.display = 'flex';
+      runScanLocal();
+    }
+
+    async function runScanLocal() {
+      const path = document.getElementById('scanPathInput').value.trim();
+      const loading = document.getElementById('scanLoading');
+      const results = document.getElementById('scanResultsContainer');
+      const startBtn = document.getElementById('startScanBtn');
+
+      loading.style.display = 'block';
+      results.style.display = 'none';
+      startBtn.disabled = true;
+
+      try {
+        const res = await fetchAPI('/api/v1/package/scan-local', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path })
+        });
+
+        currentScannedFiles = (res.data && res.data.files) ? res.data.files : [];
+        renderScannedFiles();
+        document.getElementById('scanSummaryText').innerText = `共发现 ${currentScannedFiles.length} 个可用文件`;
+        results.style.display = 'block';
+      } catch (err) {
+        showToast('扫描失败: ' + err.message, 'error');
+      } finally {
+        loading.style.display = 'none';
+        startBtn.disabled = false;
+      }
+    }
+
+    function renderScannedFiles() {
+      const tbody = document.getElementById('scanTableBody');
+      tbody.innerHTML = '';
+      document.getElementById('scanMasterCheck').checked = currentScannedFiles.length > 0;
+
+      if (currentScannedFiles.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-6">未扫描到任何可用文件，请确认路径或向该目录放入软件包</td></tr>`;
+        updateScanSelectedCount();
+        return;
+      }
+
+      currentScannedFiles.forEach((file, index) => {
+        const tr = document.createElement('tr');
+        tr.dataset.index = index;
+
+        let swOptions = '<option value="">-- 请选择软件 --</option>';
+        adminSoftwares.forEach(sw => {
+          const selected = (file.matched_software_id === sw.id) ? 'selected' : '';
+          swOptions += `<option value="${sw.id}" ${selected}>${sw.name}</option>`;
+        });
+
+        tr.innerHTML = `
+          <td style="text-align: center;">
+            <input type="checkbox" class="scan-item-check" data-index="${index}" checked onchange="updateScanSelectedCount()">
+          </td>
+          <td>
+            <div class="font-medium text-xs text-primary" title="${file.absolute_path}">${file.file_name}</div>
+            <div class="text-xs text-muted">${file.size_str}</div>
+          </td>
+          <td>
+            <select class="form-select form-select-sm scan-item-sw" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
+              ${swOptions}
+            </select>
+          </td>
+          <td>
+            <input type="text" class="form-input form-input-sm scan-item-ver" value="${file.suggested_ver || '1.0.0'}" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
+          </td>
+          <td>
+            <select class="form-select form-select-sm scan-item-os" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
+              <option value="Windows" ${file.suggested_os === 'Windows' ? 'selected' : ''}>Windows</option>
+              <option value="macOS" ${file.suggested_os === 'macOS' ? 'selected' : ''}>macOS</option>
+              <option value="Linux" ${file.suggested_os === 'Linux' ? 'selected' : ''}>Linux</option>
+              <option value="All" ${file.suggested_os === 'All' ? 'selected' : ''}>All 通用</option>
+            </select>
+          </td>
+          <td>
+            <select class="form-select form-select-sm scan-item-arch" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
+              <option value="x64" ${file.suggested_arch === 'x64' ? 'selected' : ''}>x64</option>
+              <option value="arm64" ${file.suggested_arch === 'arm64' ? 'selected' : ''}>arm64</option>
+              <option value="x86" ${file.suggested_arch === 'x86' ? 'selected' : ''}>x86</option>
+              <option value="all" ${file.suggested_arch === 'all' ? 'selected' : ''}>all</option>
+            </select>
+          </td>
+          <td>
+            <select class="form-select form-select-sm scan-item-tag" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
+              <option value="1">稳定版</option>
+              <option value="2">测试版</option>
+            </select>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      updateScanSelectedCount();
+    }
+
+    function toggleSelectAllScan(master) {
+      document.querySelectorAll('.scan-item-check').forEach(cb => {
+        cb.checked = master.checked;
+      });
+      updateScanSelectedCount();
+    }
+
+    function updateScanSelectedCount() {
+      const selected = document.querySelectorAll('.scan-item-check:checked').length;
+      document.getElementById('scanSelectedCountText').innerText = `已勾选 ${selected} 个文件`;
+      document.getElementById('confirmImportBtn').innerText = `⚡ 确认导入所选文件 (${selected})`;
+      document.getElementById('confirmImportBtn').disabled = selected === 0;
+    }
+
+    async function submitBatchImport() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.scan-item-check:checked'));
+      if (checkedBoxes.length === 0) {
+        showToast('请至少勾选一个待导入的文件', 'warning');
+        return;
+      }
+
+      const moveFile = document.getElementById('scanMoveFilesCheck').checked;
+      const items = [];
+
+      for (const cb of checkedBoxes) {
+        const tr = cb.closest('tr');
+        const index = parseInt(cb.dataset.index);
+        const file = currentScannedFiles[index];
+        const swSelect = tr.querySelector('.scan-item-sw');
+        const verInput = tr.querySelector('.scan-item-ver');
+        const osSelect = tr.querySelector('.scan-item-os');
+        const archSelect = tr.querySelector('.scan-item-arch');
+        const tagSelect = tr.querySelector('.scan-item-tag');
+
+        const softwareId = parseInt(swSelect.value);
+        if (!softwareId) {
+          showToast(`文件 "${file.file_name}" 未指定所属软件，请选择后再提交`, 'warning');
+          swSelect.focus();
+          return;
+        }
+
+        const version = verInput.value.trim();
+        if (!version) {
+          showToast(`文件 "${file.file_name}" 版本号不能为空`, 'warning');
+          verInput.focus();
+          return;
+        }
+
+        items.push({
+          absolute_path: file.absolute_path,
+          software_id: softwareId,
+          version: version,
+          os: osSelect.value,
+          arch: archSelect.value,
+          tag_type: parseInt(tagSelect.value),
+          move_file: moveFile,
+          changelog: '通过服务器本地磁盘直接扫描导入'
+        });
+      }
+
+      const confirmBtn = document.getElementById('confirmImportBtn');
+      confirmBtn.disabled = true;
+      confirmBtn.innerText = '正在计算哈希并入库...';
+
+      try {
+        const res = await fetchAPI('/api/v1/package/import-local', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items })
+        });
+
+        showToast(`批量导入成功！共入库 ${res.data.success_count} 个版本包`, 'success');
+        closeModal('scanLocalModal');
+        await loadAdminPackages();
+        await loadAdminSoftwares();
+        await loadStats();
+      } catch (err) {
+        showToast('导入失败: ' + err.message, 'error');
+      } finally {
+        confirmBtn.disabled = false;
+        updateScanSelectedCount();
       }
     }
 
