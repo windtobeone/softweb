@@ -150,33 +150,38 @@ func (rt *Router) Setup() http.Handler {
 
 	// 3. Static Web Pages & Assets from embedded FS
 	if rt.webFS != nil {
-		fileServer := http.FileServer(http.FS(rt.webFS))
-
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			path := r.URL.Path
+			path := strings.TrimPrefix(r.URL.Path, "/")
+			if path == "" || path == "index.html" || path == "index" {
+				path = "index.html"
+			} else if path == "detail" || path == "detail.html" {
+				path = "detail.html"
+			} else if path == "admin" || path == "admin.html" {
+				path = "admin.html"
+			} else if path == "login" || path == "login.html" {
+				path = "login.html"
+			}
 
-			// Route virtual HTML paths
-			switch path {
-			case "/", "/index.html":
-				r.URL.Path = "/index.html"
-				fileServer.ServeHTTP(w, r)
-				return
-			case "/detail", "/detail.html":
-				r.URL.Path = "/detail.html"
-				fileServer.ServeHTTP(w, r)
-				return
-			case "/admin", "/admin.html":
-				r.URL.Path = "/admin.html"
-				fileServer.ServeHTTP(w, r)
-				return
-			case "/login", "/login.html":
-				r.URL.Path = "/login.html"
-				fileServer.ServeHTTP(w, r)
+			data, err := fs.ReadFile(rt.webFS, path)
+			if err != nil {
+				http.NotFound(w, r)
 				return
 			}
 
-			// Serve static assets or fallback
-			fileServer.ServeHTTP(w, r)
+			switch {
+			case strings.HasSuffix(path, ".html"):
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			case strings.HasSuffix(path, ".css"):
+				w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			case strings.HasSuffix(path, ".js"):
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+			case strings.HasSuffix(path, ".png"):
+				w.Header().Set("Content-Type", "image/png")
+			case strings.HasSuffix(path, ".svg"):
+				w.Header().Set("Content-Type", "image/svg+xml")
+			}
+
+			_, _ = w.Write(data)
 		})
 	}
 

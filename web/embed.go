@@ -5,7 +5,7 @@ import (
 	"io/fs"
 )
 
-//go:embed *
+//go:embed all:*
 var WebFS embed.FS
 
 // GetSubFS returns sub filesystem rooted at web/

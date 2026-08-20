@@ -11,7 +11,6 @@ import (
 
 	"softweb/internal/config"
 	"softweb/internal/middleware"
-	"softweb/internal/model"
 	"softweb/internal/service"
 )
 
