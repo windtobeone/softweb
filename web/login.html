@@ -19,14 +19,20 @@
     </div>
 
     <form id="loginForm" onsubmit="handleLogin(event)" class="flex flex-col gap-4">
+      <!-- Inline Error Alert -->
+      <div id="errorAlert" class="p-3 rounded text-sm text-danger flex items-center gap-2" style="display: none; background-color: var(--color-danger-bg); border: 1px solid rgba(245, 63, 63, 0.3);">
+        <span>❌</span>
+        <span id="errorAlertMsg">用户名或密码错误</span>
+      </div>
+
       <div>
         <label class="form-label" for="username">管理员账号</label>
-        <input type="text" id="username" class="form-input" placeholder="默认 admin" required autofocus>
+        <input type="text" id="username" class="form-input" placeholder="默认 admin" required autofocus oninput="hideErrorAlert()">
       </div>
 
       <div>
         <label class="form-label" for="password">管理员密码</label>
-        <input type="password" id="password" class="form-input" placeholder="默认 admin123" required>
+        <input type="password" id="password" class="form-input" placeholder="默认 admin123" required oninput="hideErrorAlert()">
       </div>
 
       <button type="submit" id="loginBtn" class="btn btn-primary w-full mt-2" style="padding: 0.625rem;">
@@ -40,8 +46,25 @@
   </div>
 
   <script>
+    function showErrorAlert(msg) {
+      const alert = document.getElementById('errorAlert');
+      const alertMsg = document.getElementById('errorAlertMsg');
+      alertMsg.innerText = msg;
+      alert.style.display = 'flex';
+      document.getElementById('password').value = '';
+      document.getElementById('password').focus();
+    }
+
+    function hideErrorAlert() {
+      const alert = document.getElementById('errorAlert');
+      if (alert.style.display !== 'none') {
+        alert.style.display = 'none';
+      }
+    }
+
     async function handleLogin(e) {
       e.preventDefault();
+      hideErrorAlert();
       const btn = document.getElementById('loginBtn');
       const username = document.getElementById('username').value.trim();
       const password = document.getElementById('password').value;
@@ -59,9 +82,9 @@
         showToast('登录成功，正在跳转...', 'success');
         setTimeout(() => {
           window.location.href = '/admin.html';
-        }, 800);
+        }, 600);
       } catch (err) {
-        showToast(err.message || '登录失败', 'error');
+        showErrorAlert(err.message || '用户名或密码错误');
         btn.disabled = false;
         btn.innerText = '立即登录';
       }
