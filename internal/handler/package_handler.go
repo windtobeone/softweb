@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -290,6 +291,9 @@ type ScannedCandidate struct {
 	*service.ScannedFile
 	MatchedSoftwareID   int64  `json:"matched_software_id"`
 	MatchedSoftwareName string `json:"matched_software_name"`
+	IsImported          bool   `json:"is_imported"`
+	ImportedPackageID   int64  `json:"imported_package_id"`
+	ImportedVersion     string `json:"imported_version"`
 }
 
 func (h *PackageHandler) ScanLocal(w http.ResponseWriter, r *http.Request) {
@@ -307,32 +311,74 @@ func (h *PackageHandler) ScanLocal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Fetch existing packages to detect already-imported files
+	existingPkgs, _ := h.packageService.List(0)
+	existingMap := make(map[string]*model.Package)
+	for _, p := range existingPkgs {
+		if p.LocalFilePath != "" {
+			existingMap[filepath.Clean(p.LocalFilePath)] = p
+			existingMap[filepath.Clean(h.storageService.ResolveAbsolutePath(p.LocalFilePath))] = p
+		}
+		if p.LocalFileName != "" {
+			existingMap[strings.ToLower(p.LocalFileName)] = p
+		}
+	}
+
 	// Fetch software list to match suggestions
 	softwares, _ := h.softwareService.List("", 0, false)
 
 	candidates := make([]*ScannedCandidate, 0, len(files))
+	newCount := 0
+	importedCount := 0
+
 	for _, f := range files {
 		cand := &ScannedCandidate{
 			ScannedFile: f,
 		}
-		// Match by name or prefix
-		for _, sw := range softwares {
-			swLower := strings.ToLower(sw.Name)
-			fNameLower := strings.ToLower(f.FileName)
-			sNameLower := strings.ToLower(f.SuggestedName)
-			if strings.Contains(fNameLower, swLower) || strings.Contains(swLower, sNameLower) {
-				cand.MatchedSoftwareID = sw.ID
-				cand.MatchedSoftwareName = sw.Name
-				break
+
+		// 1. Check if already imported
+		cleanAbs := filepath.Clean(f.AbsolutePath)
+		lowerName := strings.ToLower(f.FileName)
+		if existPkg, ok := existingMap[cleanAbs]; ok {
+			cand.IsImported = true
+			cand.ImportedPackageID = existPkg.ID
+			cand.ImportedVersion = existPkg.Version
+			cand.MatchedSoftwareID = existPkg.SoftwareID
+			cand.MatchedSoftwareName = existPkg.SoftwareName
+			importedCount++
+		} else if existPkg, ok := existingMap[lowerName]; ok {
+			cand.IsImported = true
+			cand.ImportedPackageID = existPkg.ID
+			cand.ImportedVersion = existPkg.Version
+			cand.MatchedSoftwareID = existPkg.SoftwareID
+			cand.MatchedSoftwareName = existPkg.SoftwareName
+			importedCount++
+		} else {
+			cand.IsImported = false
+			newCount++
+			// Match software by name heuristics
+			for _, sw := range softwares {
+				swLower := strings.ToLower(sw.Name)
+				fNameLower := strings.ToLower(f.FileName)
+				sNameLower := strings.ToLower(f.SuggestedName)
+				if (sNameLower != "" && strings.Contains(swLower, sNameLower)) || strings.Contains(fNameLower, swLower) {
+					cand.MatchedSoftwareID = sw.ID
+					cand.MatchedSoftwareName = sw.Name
+					break
+				}
 			}
 		}
+
 		candidates = append(candidates, cand)
 	}
 
-	SuccessMsg(w, fmt.Sprintf("扫描完成，共发现 %d 个文件", len(candidates)), map[string]interface{}{
-		"scanned_path": req.Path,
-		"default_path": h.cfg.Storage.IncomingDir,
-		"files":        candidates,
+	SuccessMsg(w, fmt.Sprintf("扫描完成，共发现 %d 个文件 (%d 个新文件, %d 个已入库)", len(candidates), newCount, importedCount), map[string]interface{}{
+		"scanned_path":   req.Path,
+		"default_path":   h.cfg.Storage.IncomingDir,
+		"total_count":    len(candidates),
+		"new_count":      newCount,
+		"imported_count": importedCount,
+		"files":          candidates,
 	})
 }
 

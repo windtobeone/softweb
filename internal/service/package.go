@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"mime/multipart"
+	"strings"
 	"time"
 
 	"softweb/internal/database"
@@ -167,6 +168,8 @@ func (s *PackageService) UploadAndCreate(
 type LocalImportItem struct {
 	AbsolutePath string `json:"absolute_path"`
 	SoftwareID   int64  `json:"software_id"`
+	SoftwareName string `json:"software_name"`
+	CategoryID   int64  `json:"category_id"`
 	Version      string `json:"version"`
 	OS           string `json:"os"`
 	Arch         string `json:"arch"`
@@ -177,11 +180,47 @@ type LocalImportItem struct {
 }
 
 func (s *PackageService) ImportLocalFile(item LocalImportItem) (*model.Package, error) {
-	// Verify software exists
-	var swExists bool
-	err := s.db.QueryRow("SELECT 1 FROM tool_software WHERE id = ?", item.SoftwareID).Scan(&swExists)
-	if err != nil || !swExists {
-		return nil, fmt.Errorf("指定的软件不存在 (ID: %d)", item.SoftwareID)
+	// If SoftwareID <= 0, check if we should auto-create software
+	if item.SoftwareID <= 0 {
+		swName := strings.TrimSpace(item.SoftwareName)
+		if swName == "" {
+			return nil, fmt.Errorf("必须指定所属软件或输入软件名称")
+		}
+
+		// Check if software already exists by name
+		var existingID int64
+		err := s.db.QueryRow("SELECT id FROM tool_software WHERE name = ?", swName).Scan(&existingID)
+		if err == nil && existingID > 0 {
+			item.SoftwareID = existingID
+		} else {
+			// Auto create software
+			catID := item.CategoryID
+			if catID <= 0 {
+				_ = s.db.QueryRow("SELECT id FROM tool_category WHERE status = 1 ORDER BY sort ASC, id ASC LIMIT 1").Scan(&catID)
+				if catID <= 0 {
+					catID = 1
+				}
+			}
+
+			newSw, err := s.software.Create(&model.Software{
+				CategoryID: catID,
+				Name:       swName,
+				LatestVer:  item.Version,
+				Status:     1,
+				Desc:       "自动扫盘导入生成的软件条目",
+			})
+			if err != nil {
+				return nil, fmt.Errorf("自动创建软件 [%s] 失败: %w", swName, err)
+			}
+			item.SoftwareID = newSw.ID
+		}
+	} else {
+		// Verify existing software exists
+		var swExists bool
+		err := s.db.QueryRow("SELECT 1 FROM tool_software WHERE id = ?", item.SoftwareID).Scan(&swExists)
+		if err != nil || !swExists {
+			return nil, fmt.Errorf("指定的软件不存在 (ID: %d)", item.SoftwareID)
+		}
 	}
 
 	if item.PublishTime == "" {

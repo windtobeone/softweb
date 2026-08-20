@@ -367,14 +367,14 @@
 
   <!-- Scan Local Files Modal -->
   <div id="scanLocalModal" class="modal-backdrop" style="display: none;">
-    <div class="modal-content p-6" style="max-width: 56rem;">
+    <div class="modal-content p-6" style="max-width: 62rem;">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-bold">📂 扫描并导入服务器已有物理文件</h3>
         <button class="btn btn-secondary btn-sm" onclick="closeModal('scanLocalModal')">✕</button>
       </div>
 
       <div class="p-3 mb-4 rounded text-xs leading-relaxed" style="background: var(--bg-subtle); border-left: 3px solid var(--color-primary);">
-        💡 <b>零网络上传</b>：可将文件直接拷贝至服务器 <code>./storage/incoming/</code> 目录，或输入服务器任意本地物理路径。系统将自动解析文件名、提取规格并计算物理 SHA256 哈希值。
+        💡 <b>零网络上传 & 智能联动</b>：系统自动识别文件名与规格。若软件不存在，将<b>自动联动新建软件主体</b>并关联版本包；已入库文件会自动识别并标记，支持增量筛选。
       </div>
 
       <div class="flex items-center gap-3 mb-4">
@@ -385,12 +385,16 @@
       </div>
 
       <div id="scanLoading" style="display: none;" class="p-6 text-center text-sm text-muted">
-        正在读取本地磁盘并智能解析文件元数据...
+        正在读取本地磁盘并智能解析文件元数据与去重检测...
       </div>
 
       <div id="scanResultsContainer" style="display: none;">
-        <div class="flex items-center justify-between mb-2">
-          <span class="text-xs text-muted" id="scanSummaryText">共发现 0 个文件</span>
+        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <div class="flex items-center gap-2">
+            <button class="btn btn-secondary btn-sm active-filter" id="filterAllBtn" onclick="setScanFilter('all')">全部 (<span id="countAll">0</span>)</button>
+            <button class="btn btn-primary btn-sm" id="filterNewBtn" onclick="setScanFilter('new')">✨ 待入库新文件 (<span id="countNew">0</span>)</button>
+            <button class="btn btn-secondary btn-sm" id="filterImportedBtn" onclick="setScanFilter('imported')">已入库 (<span id="countImported">0</span>)</button>
+          </div>
           <label class="flex items-center gap-2 text-xs" style="cursor: pointer;">
             <input type="checkbox" id="scanMoveFilesCheck" checked>
             <span>导入时自动移动归档至规范存储目录 (推荐)</span>
@@ -405,11 +409,12 @@
                   <input type="checkbox" id="scanMasterCheck" onchange="toggleSelectAllScan(this)">
                 </th>
                 <th>文件名 / 大小</th>
-                <th style="width: 11rem;">所属软件 *</th>
-                <th style="width: 6.5rem;">版本号 *</th>
-                <th style="width: 6.5rem;">系统</th>
-                <th style="width: 6rem;">架构</th>
-                <th style="width: 6.5rem;">类型</th>
+                <th style="width: 14rem;">所属软件 (支持自动新建) *</th>
+                <th style="width: 7.5rem;">归属分类</th>
+                <th style="width: 6rem;">版本号 *</th>
+                <th style="width: 6rem;">系统</th>
+                <th style="width: 5.5rem;">架构</th>
+                <th style="width: 5.5rem;">类型</th>
               </tr>
             </thead>
             <tbody id="scanTableBody"></tbody>
@@ -944,6 +949,7 @@
 
     // --- Scan Local Files & Batch Import ---
     let currentScannedFiles = [];
+    let currentScanFilter = 'all';
 
     function openScanLocalModal() {
       document.getElementById('scanPathInput').value = '';
@@ -951,7 +957,20 @@
       document.getElementById('scanLoading').style.display = 'none';
       document.getElementById('scanMasterCheck').checked = false;
       document.getElementById('scanLocalModal').style.display = 'flex';
+      currentScanFilter = 'all';
       runScanLocal();
+    }
+
+    function setScanFilter(filter) {
+      currentScanFilter = filter;
+      document.querySelectorAll('#scanResultsContainer .active-filter, #scanResultsContainer [id^="filter"]').forEach(b => {
+        b.className = 'btn btn-secondary btn-sm';
+      });
+      if (filter === 'all') document.getElementById('filterAllBtn').className = 'btn btn-primary btn-sm';
+      if (filter === 'new') document.getElementById('filterNewBtn').className = 'btn btn-primary btn-sm';
+      if (filter === 'imported') document.getElementById('filterImportedBtn').className = 'btn btn-primary btn-sm';
+
+      renderScannedFiles();
     }
 
     async function runScanLocal() {
@@ -972,8 +991,22 @@
         });
 
         currentScannedFiles = (res.data && res.data.files) ? res.data.files : [];
-        renderScannedFiles();
-        document.getElementById('scanSummaryText').innerText = `共发现 ${currentScannedFiles.length} 个可用文件`;
+        
+        const countAll = res.data.total_count || currentScannedFiles.length;
+        const countNew = res.data.new_count || 0;
+        const countImported = res.data.imported_count || 0;
+
+        document.getElementById('countAll').innerText = countAll;
+        document.getElementById('countNew').innerText = countNew;
+        document.getElementById('countImported').innerText = countImported;
+
+        // Auto switch to 'new' tab if there are new files and some already imported
+        if (countNew > 0 && countImported > 0) {
+          setScanFilter('new');
+        } else {
+          setScanFilter('all');
+        }
+
         results.style.display = 'block';
       } catch (err) {
         showToast('扫描失败: ' + err.message, 'error');
@@ -986,35 +1019,63 @@
     function renderScannedFiles() {
       const tbody = document.getElementById('scanTableBody');
       tbody.innerHTML = '';
-      document.getElementById('scanMasterCheck').checked = currentScannedFiles.length > 0;
 
-      if (currentScannedFiles.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-6">未扫描到任何可用文件，请确认路径或向该目录放入软件包</td></tr>`;
+      let filtered = currentScannedFiles.map((file, idx) => ({ file, origIndex: idx }));
+      if (currentScanFilter === 'new') {
+        filtered = filtered.filter(item => !item.file.is_imported);
+      } else if (currentScanFilter === 'imported') {
+        filtered = filtered.filter(item => item.file.is_imported);
+      }
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-6">此筛选条件下无文件</td></tr>`;
         updateScanSelectedCount();
         return;
       }
 
-      currentScannedFiles.forEach((file, index) => {
+      filtered.forEach(({ file, origIndex }) => {
         const tr = document.createElement('tr');
-        tr.dataset.index = index;
+        tr.dataset.index = origIndex;
+        if (file.is_imported) {
+          tr.style.opacity = '0.75';
+        }
 
-        let swOptions = '<option value="">-- 请选择软件 --</option>';
+        // Build software select options (with Auto New option on top)
+        const autoNewName = file.suggested_name || file.file_name.replace(/\.[^/.]+$/, '');
+        let swOptions = `<option value="auto_new" ${file.matched_software_id === 0 ? 'selected' : ''}>✨ 自动新建: 「${autoNewName}」</option>`;
+        
         adminSoftwares.forEach(sw => {
           const selected = (file.matched_software_id === sw.id) ? 'selected' : '';
           swOptions += `<option value="${sw.id}" ${selected}>${sw.name}</option>`;
         });
 
+        // Build category select options
+        let catOptions = '';
+        adminCategories.forEach(cat => {
+          catOptions += `<option value="${cat.id}">${cat.name}</option>`;
+        });
+
+        const isChecked = !file.is_imported;
+        const statusBadge = file.is_imported 
+          ? `<span class="badge badge-gray" style="font-size: 0.7rem; padding: 0.1rem 0.3rem;">已入库 (${file.imported_version || 'v1.0'})</span>` 
+          : `<span class="badge badge-green" style="font-size: 0.7rem; padding: 0.1rem 0.3rem;">待入库</span>`;
+
         tr.innerHTML = `
           <td style="text-align: center;">
-            <input type="checkbox" class="scan-item-check" data-index="${index}" checked onchange="updateScanSelectedCount()">
+            <input type="checkbox" class="scan-item-check" data-index="${origIndex}" ${isChecked ? 'checked' : ''} onchange="updateScanSelectedCount()">
           </td>
           <td>
-            <div class="font-medium text-xs text-primary" title="${file.absolute_path}">${file.file_name}</div>
+            <div class="font-medium text-xs text-primary" title="${file.absolute_path}">${file.file_name} ${statusBadge}</div>
             <div class="text-xs text-muted">${file.size_str}</div>
           </td>
           <td>
-            <select class="form-select form-select-sm scan-item-sw" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
+            <select class="form-select form-select-sm scan-item-sw" style="padding: 0.25rem 0.5rem; font-size: 0.75rem; width: 100%;">
               ${swOptions}
+            </select>
+          </td>
+          <td>
+            <select class="form-select form-select-sm scan-item-cat" style="padding: 0.25rem 0.5rem; font-size: 0.75rem; width: 100%;">
+              ${catOptions}
             </select>
           </td>
           <td>
@@ -1050,21 +1111,21 @@
     }
 
     function toggleSelectAllScan(master) {
-      document.querySelectorAll('.scan-item-check').forEach(cb => {
+      document.querySelectorAll('#scanTableBody .scan-item-check').forEach(cb => {
         cb.checked = master.checked;
       });
       updateScanSelectedCount();
     }
 
     function updateScanSelectedCount() {
-      const selected = document.querySelectorAll('.scan-item-check:checked').length;
-      document.getElementById('scanSelectedCountText').innerText = `已勾选 ${selected} 个文件`;
+      const selected = document.querySelectorAll('#scanTableBody .scan-item-check:checked').length;
+      document.getElementById('scanSelectedCountText').innerText = `当前勾选 ${selected} 个文件`;
       document.getElementById('confirmImportBtn').innerText = `⚡ 确认导入所选文件 (${selected})`;
       document.getElementById('confirmImportBtn').disabled = selected === 0;
     }
 
     async function submitBatchImport() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.scan-item-check:checked'));
+      const checkedBoxes = Array.from(document.querySelectorAll('#scanTableBody .scan-item-check:checked'));
       if (checkedBoxes.length === 0) {
         showToast('请至少勾选一个待导入的文件', 'warning');
         return;
@@ -1078,17 +1139,11 @@
         const index = parseInt(cb.dataset.index);
         const file = currentScannedFiles[index];
         const swSelect = tr.querySelector('.scan-item-sw');
+        const catSelect = tr.querySelector('.scan-item-cat');
         const verInput = tr.querySelector('.scan-item-ver');
         const osSelect = tr.querySelector('.scan-item-os');
         const archSelect = tr.querySelector('.scan-item-arch');
         const tagSelect = tr.querySelector('.scan-item-tag');
-
-        const softwareId = parseInt(swSelect.value);
-        if (!softwareId) {
-          showToast(`文件 "${file.file_name}" 未指定所属软件，请选择后再提交`, 'warning');
-          swSelect.focus();
-          return;
-        }
 
         const version = verInput.value.trim();
         if (!version) {
@@ -1097,9 +1152,22 @@
           return;
         }
 
+        let softwareId = 0;
+        let softwareName = '';
+        let categoryId = parseInt(catSelect.value) || 1;
+
+        if (swSelect.value === 'auto_new') {
+          softwareName = file.suggested_name || file.file_name.replace(/\.[^/.]+$/, '');
+          softwareId = 0;
+        } else {
+          softwareId = parseInt(swSelect.value);
+        }
+
         items.push({
           absolute_path: file.absolute_path,
           software_id: softwareId,
+          software_name: softwareName,
+          category_id: categoryId,
           version: version,
           os: osSelect.value,
           arch: archSelect.value,
@@ -1111,7 +1179,7 @@
 
       const confirmBtn = document.getElementById('confirmImportBtn');
       confirmBtn.disabled = true;
-      confirmBtn.innerText = '正在计算哈希并入库...';
+      confirmBtn.innerText = '正在计算哈希并联动入库...';
 
       try {
         const res = await fetchAPI('/api/v1/package/import-local', {
@@ -1122,8 +1190,8 @@
 
         showToast(`批量导入成功！共入库 ${res.data.success_count} 个版本包`, 'success');
         closeModal('scanLocalModal');
-        await loadAdminPackages();
         await loadAdminSoftwares();
+        await loadAdminPackages();
         await loadStats();
       } catch (err) {
         showToast('导入失败: ' + err.message, 'error');
