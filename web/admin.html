@@ -823,7 +823,7 @@
     }
 
     async function cleanupEmptySoftwares() {
-      if (!confirm('确定要清理所有未关联任何有效安装包的空壳软件条目吗？\n\n此操作将删除没有版本包的历史残留软件记录。')) return;
+      if (!confirm('确定要清理所有失效/缺失安装包及空壳软件吗？\n\n此操作将自动移除状态为【文件缺失】的无源版本包，并同步下架清理无可用安装包的空壳软件条目。')) return;
       try {
         const res = await fetchAPI('/api/v1/admin/software/cleanup-empty', { method: 'POST' });
         showToast(res.msg || '清理成功', 'success');

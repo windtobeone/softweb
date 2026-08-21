@@ -208,14 +208,40 @@ func (s *SoftwareService) RefreshLatestVersion(softwareID int64) {
 	_, _ = s.db.Exec("UPDATE tool_software SET latest_ver = ?, update_time = ? WHERE id = ?", ver, now, softwareID)
 }
 
-// CleanupEmptySoftwares removes softwares that have zero packages
-func (s *SoftwareService) CleanupEmptySoftwares() (int64, error) {
-	res, err := s.db.Exec(`
+// CleanupEmptyResult stores the stats of clean up operation
+type CleanupEmptyResult struct {
+	DeletedPackages  int64 `json:"deleted_packages"`
+	DeletedSoftwares int64 `json:"deleted_softwares"`
+}
+
+// CleanupEmptySoftwares removes missing package records and softwares with zero normal packages
+func (s *SoftwareService) CleanupEmptySoftwares() (*CleanupEmptyResult, error) {
+	// 1. Remove packages marked as missing (file_status = 2)
+	pkgRes, err := s.db.Exec(`DELETE FROM tool_package WHERE file_status = 2`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to clean missing packages: %w", err)
+	}
+	deletedPkgs, _ := pkgRes.RowsAffected()
+
+	// 2. Remove softwares that have no normal active packages remaining
+	swRes, err := s.db.Exec(`
 		DELETE FROM tool_software 
-		WHERE id NOT IN (SELECT DISTINCT software_id FROM tool_package)
+		WHERE id NOT IN (
+			SELECT DISTINCT software_id 
+			FROM tool_package 
+			WHERE file_status = 1
+		)
 	`)
 	if err != nil {
-		return 0, err
+		return nil, fmt.Errorf("failed to clean empty softwares: %w", err)
 	}
-	return res.RowsAffected()
+	deletedSws, _ := swRes.RowsAffected()
+
+	// 3. Also clean any dangling packages if any remain for deleted softwares
+	_, _ = s.db.Exec(`DELETE FROM tool_package WHERE software_id NOT IN (SELECT id FROM tool_software)`)
+
+	return &CleanupEmptyResult{
+		DeletedPackages:  deletedPkgs,
+		DeletedSoftwares: deletedSws,
+	}, nil
 }

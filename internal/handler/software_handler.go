@@ -168,13 +168,12 @@ func (h *SoftwareHandler) CleanupEmpty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	count, err := h.softwareService.CleanupEmptySoftwares()
+	result, err := h.softwareService.CleanupEmptySoftwares()
 	if err != nil {
 		ServerError(w, "清理失败: "+err.Error())
 		return
 	}
 
-	SuccessMsg(w, fmt.Sprintf("成功清理 %d 个无版本包的空壳软件", count), map[string]int64{
-		"deleted_count": count,
-	})
+	msg := fmt.Sprintf("清理完成：成功移除 %d 个失效缺失版本包，清理 %d 个无可用包的空壳软件", result.DeletedPackages, result.DeletedSoftwares)
+	SuccessMsg(w, msg, result)
 }
