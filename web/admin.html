@@ -38,15 +38,21 @@
     <!-- Metrics Cards Row -->
     <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
       <div class="card p-4">
-        <div class="text-xs text-muted mb-1">📦 软件总数</div>
+        <div class="flex items-center justify-between text-xs text-muted mb-1">
+          <span>📦 软件总数</span>
+          <span id="statActiveSoftwareSub" class="badge badge-primary" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">前台: -</span>
+        </div>
         <div class="text-2xl font-bold text-primary" id="statSoftwareCount">-</div>
       </div>
       <div class="card p-4">
-        <div class="text-xs text-muted mb-1">💾 版本包总数</div>
+        <div class="flex items-center justify-between text-xs text-muted mb-1">
+          <span>💾 版本包总数</span>
+          <span id="statNormalPackageSub" class="badge badge-success" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">正常: -</span>
+        </div>
         <div class="text-2xl font-bold text-success" id="statPackageCount">-</div>
       </div>
       <div class="card p-4">
-        <div class="text-xs text-muted mb-1">🗂️ 分类总数</div>
+        <div class="text-xs text-muted mb-1">🗂️ 启用分类</div>
         <div class="text-2xl font-bold" id="statCategoryCount">-</div>
       </div>
       <div class="card p-4">
@@ -54,7 +60,7 @@
         <div class="text-2xl font-bold text-warning" id="statTotalDownloads">-</div>
       </div>
       <div class="card p-4">
-        <div class="text-xs text-muted mb-1">📊 磁盘文件总容量</div>
+        <div class="text-xs text-muted mb-1">📊 正常文件总容量</div>
         <div class="text-2xl font-bold" id="statTotalSize">-</div>
       </div>
     </div>
@@ -554,6 +560,9 @@
         loadAdminPackages(),
         loadAdminNotices()
       ]);
+
+      // Auto poll stats every 10 seconds for real-time downloads/storage updates
+      setInterval(loadStats, 10000);
     });
 
     async function handleLogout() {
@@ -641,7 +650,13 @@
         const s = res.data;
         if (s) {
           document.getElementById('statSoftwareCount').innerText = s.software_count;
+          const activeSub = document.getElementById('statActiveSoftwareSub');
+          if (activeSub) activeSub.innerText = `前台: ${s.active_software_count || 0}`;
+
           document.getElementById('statPackageCount').innerText = s.package_count;
+          const normalSub = document.getElementById('statNormalPackageSub');
+          if (normalSub) normalSub.innerText = `正常: ${s.normal_package_count || 0}`;
+
           document.getElementById('statCategoryCount').innerText = s.category_count;
           document.getElementById('statTotalDownloads').innerText = s.total_downloads;
           document.getElementById('statTotalSize').innerText = s.total_size_str;
