@@ -36,7 +36,7 @@ func (s *CategoryService) List(onlyActive bool) ([]*model.Category, error) {
 		if err := rows.Scan(&c.ID, &c.Name, &c.Sort, &c.Status, &createTimeStr); err != nil {
 			return nil, err
 		}
-		c.CreateTime, _ = time.Parse("2006-01-02 15:04:05", createTimeStr)
+		c.CreateTime = ParseDBTime(createTimeStr)
 		list = append(list, &c)
 	}
 	return list, nil

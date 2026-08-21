@@ -281,6 +281,16 @@ func ParseFilenameMetadata(filename string) (string, string, string, string) {
 		}
 	}
 
+	// Sanitize suggestedName: strip replacement chars, consecutive ?, and trailing noise
+	suggestedName = strings.ReplaceAll(suggestedName, "\ufffd", "")
+	for strings.Contains(suggestedName, "???") {
+		suggestedName = strings.ReplaceAll(suggestedName, "???", "")
+	}
+	suggestedName = strings.Trim(suggestedName, " -_./\\?")
+	if suggestedName == "" {
+		suggestedName = "Software"
+	}
+
 	return suggestedOS, suggestedArch, suggestedVer, suggestedName
 }
 

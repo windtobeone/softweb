@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -158,5 +159,22 @@ func (h *SoftwareHandler) UploadIcon(w http.ResponseWriter, r *http.Request) {
 
 	SuccessMsg(w, "图标上传成功", map[string]string{
 		"url": iconURL,
+	})
+}
+
+func (h *SoftwareHandler) CleanupEmpty(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	count, err := h.softwareService.CleanupEmptySoftwares()
+	if err != nil {
+		ServerError(w, "清理失败: "+err.Error())
+		return
+	}
+
+	SuccessMsg(w, fmt.Sprintf("成功清理 %d 个无版本包的空壳软件", count), map[string]int64{
+		"deleted_count": count,
 	})
 }

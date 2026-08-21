@@ -53,8 +53,26 @@ func InitDB(cfg *config.Config) (*DB, error) {
 }
 
 func (d *DB) migrate() error {
-	_, err := d.Exec(model.SchemaSQL)
-	return err
+	if _, err := d.Exec(model.SchemaSQL); err != nil {
+		return err
+	}
+	// Normalize any invalid zero dates in existing database
+	_, _ = d.Exec(`
+		UPDATE tool_software 
+		SET update_time = datetime('now', 'localtime') 
+		WHERE update_time IS NULL OR update_time LIKE '0001%' OR update_time = ''
+	`)
+	_, _ = d.Exec(`
+		UPDATE tool_category 
+		SET create_time = datetime('now', 'localtime') 
+		WHERE create_time IS NULL OR create_time LIKE '0001%' OR create_time = ''
+	`)
+	_, _ = d.Exec(`
+		UPDATE tool_notice 
+		SET create_time = datetime('now', 'localtime') 
+		WHERE create_time IS NULL OR create_time LIKE '0001%' OR create_time = ''
+	`)
+	return nil
 }
 
 func (d *DB) seed() error {

@@ -75,7 +75,10 @@
           <div class="flex items-center gap-2">
             <input type="text" id="adminSoftwareSearch" class="form-input" placeholder="搜索软件名称/备注..." style="width: 16rem;" oninput="renderAdminSoftwareTable()">
           </div>
-          <button class="btn btn-primary" onclick="openSoftwareModal()">+ 新建软件</button>
+          <div class="flex items-center gap-2">
+            <button class="btn btn-secondary" onclick="cleanupEmptySoftwares()">🧹 一键清理空壳软件</button>
+            <button class="btn btn-primary" onclick="openSoftwareModal()">+ 新建软件</button>
+          </div>
         </div>
 
         <div class="table-container">
@@ -674,6 +677,8 @@
           `<img src="${iconSrc}" style="width: 2rem; height: 2rem; border-radius: 0.25rem; object-fit: contain;">` :
           `<div style="width: 2rem; height: 2rem; border-radius: 0.25rem; background: var(--bg-subtle); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: bold;">${sw.name.substring(0,2)}</div>`;
 
+        const ut = (sw.update_time && !sw.update_time.startsWith('0001')) ? sw.update_time.substring(0, 10) : '-';
+
         tr.innerHTML = `
           <td>${sw.id}</td>
           <td>${iconTag}</td>
@@ -682,7 +687,7 @@
           <td><span class="badge badge-primary">${sw.latest_ver || '-'}</span></td>
           <td>${sw.download_count}</td>
           <td>${sw.status === 1 ? '<span class="badge badge-success">正常展示</span>' : '<span class="badge badge-danger">已隐藏</span>'}</td>
-          <td class="text-xs text-muted">${(sw.update_time || '').substring(0, 10)}</td>
+          <td class="text-xs text-muted">${ut}</td>
           <td style="text-align: right;">
             <div class="flex items-center justify-end gap-2">
               <button class="btn btn-secondary btn-sm" onclick="editSoftware(${sw.id})">编辑</button>
@@ -799,6 +804,19 @@
         await loadStats();
       } catch (err) {
         showToast(err.message, 'error');
+      }
+    }
+
+    async function cleanupEmptySoftwares() {
+      if (!confirm('确定要清理所有未关联任何有效安装包的空壳软件条目吗？\n\n此操作将删除没有版本包的历史残留软件记录。')) return;
+      try {
+        const res = await fetchAPI('/api/v1/admin/software/cleanup-empty', { method: 'POST' });
+        showToast(res.msg || '清理成功', 'success');
+        await loadAdminSoftwares();
+        await loadAdminPackages();
+        await loadStats();
+      } catch (err) {
+        showToast('清理失败: ' + err.message, 'error');
       }
     }
 

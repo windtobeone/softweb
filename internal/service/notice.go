@@ -36,7 +36,7 @@ func (s *NoticeService) List(onlyActive bool) ([]*model.Notice, error) {
 		if err := rows.Scan(&n.ID, &n.Content, &n.Status, &createTimeStr); err != nil {
 			return nil, err
 		}
-		n.CreateTime, _ = time.Parse("2006-01-02 15:04:05", createTimeStr)
+		n.CreateTime = ParseDBTime(createTimeStr)
 		list = append(list, &n)
 	}
 	return list, nil

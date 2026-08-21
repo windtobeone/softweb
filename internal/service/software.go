@@ -31,7 +31,15 @@ func (s *SoftwareService) List(keyword string, categoryID int64, onlyActive bool
 	args := make([]interface{}, 0)
 
 	if onlyActive {
-		query += " AND s.status = 1 AND c.status = 1"
+		// Only display softwares with active categories, active software status,
+		// and at least one healthy available package
+		query += ` AND s.status = 1 AND c.status = 1
+			AND EXISTS (
+				SELECT 1 FROM tool_package p 
+				WHERE p.software_id = s.id 
+				  AND p.file_status = 1 
+				  AND p.tag_type != 3
+			)`
 	}
 	if categoryID > 0 {
 		query += " AND s.category_id = ?"
@@ -67,7 +75,7 @@ func (s *SoftwareService) List(keyword string, categoryID int64, onlyActive bool
 		if catName.Valid {
 			sw.CategoryName = catName.String
 		}
-		sw.UpdateTime, _ = time.Parse("2006-01-02 15:04:05", updateTimeStr)
+		sw.UpdateTime = ParseDBTime(updateTimeStr)
 		list = append(list, &sw)
 	}
 
@@ -100,7 +108,7 @@ func (s *SoftwareService) GetByID(id int64, onlyActivePackages bool) (*model.Sof
 	if catName.Valid {
 		sw.CategoryName = catName.String
 	}
-	sw.UpdateTime, _ = time.Parse("2006-01-02 15:04:05", updateTimeStr)
+	sw.UpdateTime = ParseDBTime(updateTimeStr)
 
 	// Fetch packages
 	pkgQuery := `
@@ -190,10 +198,24 @@ func (s *SoftwareService) Delete(id int64, deletePhysicalFiles bool) error {
 }
 
 func (s *SoftwareService) RefreshLatestVersion(softwareID int64) {
-	var latestVer string
-	err := s.db.QueryRow("SELECT version FROM tool_package WHERE software_id = ? ORDER BY id DESC LIMIT 1", softwareID).Scan(&latestVer)
-	if err == nil && latestVer != "" {
-		now := time.Now().Format("2006-01-02 15:04:05")
-		_, _ = s.db.Exec("UPDATE tool_software SET latest_ver = ?, update_time = ? WHERE id = ?", latestVer, now, softwareID)
+	var latestVer sql.NullString
+	err := s.db.QueryRow("SELECT version FROM tool_package WHERE software_id = ? AND file_status = 1 AND tag_type != 3 ORDER BY id DESC LIMIT 1", softwareID).Scan(&latestVer)
+	ver := ""
+	if err == nil && latestVer.Valid {
+		ver = latestVer.String
 	}
+	now := time.Now().Format("2006-01-02 15:04:05")
+	_, _ = s.db.Exec("UPDATE tool_software SET latest_ver = ?, update_time = ? WHERE id = ?", ver, now, softwareID)
+}
+
+// CleanupEmptySoftwares removes softwares that have zero packages
+func (s *SoftwareService) CleanupEmptySoftwares() (int64, error) {
+	res, err := s.db.Exec(`
+		DELETE FROM tool_software 
+		WHERE id NOT IN (SELECT DISTINCT software_id FROM tool_package)
+	`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }

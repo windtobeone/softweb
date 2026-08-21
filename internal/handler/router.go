@@ -103,6 +103,7 @@ func (rt *Router) Setup() http.Handler {
 	mux.Handle("/api/v1/admin/software/list", adminAuth(http.HandlerFunc(rt.softwareHandler.ListAdmin)))
 	mux.Handle("/api/v1/admin/software/detail", adminAuth(http.HandlerFunc(rt.softwareHandler.DetailAdmin)))
 	mux.Handle("/api/v1/admin/software/upload-icon", adminAuth(http.HandlerFunc(rt.softwareHandler.UploadIcon)))
+	mux.Handle("/api/v1/admin/software/cleanup-empty", adminAuth(http.HandlerFunc(rt.softwareHandler.CleanupEmpty)))
 	mux.Handle("/api/v1/software", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
