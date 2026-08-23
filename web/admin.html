@@ -335,21 +335,17 @@
           <table>
             <thead>
               <tr>
-                <th>软件 ID</th>
-                <th>软件名称</th>
-                <th>发行商</th>
-                <th>平台 / 硬件架构</th>
-                <th>来源</th>
-                <th>最新可用版本</th>
-                <th>包体积</th>
-                <th>同步订阅状态</th>
-                <th style="text-align: right;">操作</th>
+                <th style="min-width: 220px;">软件名称 / 唯一标识</th>
+                <th style="min-width: 140px; text-align: center;">支持平台 / 架构</th>
+                <th style="min-width: 120px; text-align: center;">最新版本 / 体积</th>
+                <th style="min-width: 100px; text-align: center;">数据源</th>
+                <th style="min-width: 160px; text-align: right;">快速操作</th>
               </tr>
             </thead>
-
             <tbody id="adminSyncCatalogTableBody"></tbody>
           </table>
         </div>
+
 
         <div class="flex items-center justify-between mt-4">
           <div class="text-xs text-muted" id="syncCatalogPaginationInfo">显示第 0 至 0 条</div>
@@ -1974,7 +1970,7 @@
       const source = document.getElementById('syncSourceFilter')?.value || '';
 
       const tbody = document.getElementById('adminSyncCatalogTableBody');
-      if (tbody) tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-muted">正在载入大盘数据...</td></tr>';
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">正在载入大盘数据...</td></tr>';
 
       try {
         const url = `/api/v1/admin/sync/catalog?keyword=${encodeURIComponent(keyword)}&os=${encodeURIComponent(os)}&source=${encodeURIComponent(source)}&page=${page}&page_size=${syncPageSize}`;
@@ -2000,7 +1996,7 @@
         tbody.innerHTML = '';
 
         if (list.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="9" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="5" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
           return;
         }
 
@@ -2009,8 +2005,8 @@
           const tr = document.createElement('tr');
 
           let sourceBadge = '<span class="badge badge-info">Winget</span>';
-          if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew Cask</span>';
-          if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">国内官方源</span>';
+          if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew</span>';
+          if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">官方直源</span>';
 
           const domId = `sync-action-${sanitizeSoftwareDomId(item.id)}`;
           const displayName = formatCatalogSoftwareName(item);
@@ -2023,18 +2019,17 @@
           }
 
           tr.innerHTML = `
-            <td><code>${item.id}</code></td>
-            <td class="font-bold">
-              <div>${displayName}</div>
+            <td>
+              <div class="font-bold text-sm leading-tight">${displayName}</div>
+              <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
               ${matchTagHtml}
             </td>
-            <td class="text-xs text-muted">${item.publisher || '-'}</td>
-            <td>${archBadge}</td>
-            <td>${sourceBadge}</td>
-            <td><span class="badge badge-secondary">${item.latest_version || '-'}</span></td>
-            <td>${sizeBadge}</td>
-            <td>${isSubscribed ? '<span class="badge badge-success">✅ 已开启自动同步</span>' : '<span class="badge badge-secondary">未订阅</span>'}</td>
-
+            <td style="text-align: center;">${archBadge}</td>
+            <td style="text-align: center;">
+              <div><span class="badge badge-secondary font-mono">${item.latest_version || '-'}</span></div>
+              <div style="margin-top: 3px;">${sizeBadge}</div>
+            </td>
+            <td style="text-align: center;">${sourceBadge}</td>
             <td style="text-align: right;" id="${domId}">
               <div class="flex items-center justify-end gap-2">
                 ${isSubscribed 
@@ -2045,6 +2040,7 @@
             </td>
           `;
           tbody.appendChild(tr);
+
 
           // 如果该软件刚好处于活动任务中，立即渲染进度条
           if (syncProgressMap.has(item.id)) {
