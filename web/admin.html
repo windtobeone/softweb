@@ -1900,15 +1900,24 @@
           const archBadge = getPlatformArchBadge(item);
           const sizeBadge = getCatalogPackageSizeBadge(item);
 
+          let matchTagHtml = '';
+          if (item.match_reason) {
+            matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.75rem;">💡 匹配: ${item.match_reason}</span></div>`;
+          }
+
           tr.innerHTML = `
             <td><code>${item.id}</code></td>
-            <td class="font-bold">${displayName}</td>
+            <td class="font-bold">
+              <div>${displayName}</div>
+              ${matchTagHtml}
+            </td>
             <td class="text-xs text-muted">${item.publisher || '-'}</td>
             <td>${archBadge}</td>
             <td>${sourceBadge}</td>
             <td><span class="badge badge-secondary">${item.latest_version || '-'}</span></td>
             <td>${sizeBadge}</td>
             <td>${isSubscribed ? '<span class="badge badge-success">✅ 已开启自动同步</span>' : '<span class="badge badge-secondary">未订阅</span>'}</td>
+
             <td style="text-align: right;" id="${domId}">
               <div class="flex items-center justify-end gap-2">
                 ${isSubscribed 

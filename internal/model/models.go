@@ -67,18 +67,24 @@ type DownloadLog struct {
 
 // SyncCatalog 软件全量大盘元数据模型
 type SyncCatalog struct {
-	ID             string    `json:"id"`             // 如 Microsoft.VisualStudioCode / wechat
-	Name           string    `json:"name"`           // 软件名称
-	Publisher      string    `json:"publisher"`      // 厂商/作者
-	LatestVersion  string    `json:"latest_version"` // 最新版本号
-	OS             string    `json:"os"`             // Windows / macOS / Custom
-	Source         string    `json:"source"`         // winget / brew_cask / custom
+	ID             string    `json:"id"`                        // 如 Microsoft.VisualStudioCode / wechat
+	Name           string    `json:"name"`                      // 软件名称
+	Publisher      string    `json:"publisher"`                 // 厂商/作者
+	LatestVersion  string    `json:"latest_version"`            // 最新版本号
+	OS             string    `json:"os"`                        // Windows / macOS / Custom
+	Source         string    `json:"source"`                    // winget / brew_cask / custom
 	Description    string    `json:"description"`
 	Homepage       string    `json:"homepage"`
+	Moniker        string    `json:"moniker,omitempty"`         // 命令行或官方简写别名 (如 wecom, code, 7z)
+	Tags           string    `json:"tags,omitempty"`            // 分类标签 (如 360, browser, chat)
+	NormNames      string    `json:"norm_names,omitempty"`      // 多语言规范名/同义词 (如 微信键盘, 微信输入法)
+	Commands       string    `json:"commands,omitempty"`        // 快捷命令 (如 code, 7z)
 	UpdateTime     time.Time `json:"update_time"`
 	IsSubscribed   bool      `json:"is_subscribed,omitempty"`   // 辅助字段: 当前是否已订阅
 	DownloadedSize string    `json:"downloaded_size,omitempty"` // 辅助字段: 本地已入库的安装包物理大小 (如 "1.62 MB")
+	MatchReason    string    `json:"match_reason,omitempty"`    // 辅助字段: 搜索命中原因 (如 "ProductCode: 企业微信", "Tag: 360")
 }
+
 
 
 // SyncSubscription 软件同步订阅模型

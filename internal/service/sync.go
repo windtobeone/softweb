@@ -180,8 +180,8 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 	defer tx.Rollback()
 
 	stmt, err := tx.Prepare(`
-		INSERT INTO tool_sync_catalog (id, name, publisher, latest_version, os, source, description, homepage, update_time)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		INSERT INTO tool_sync_catalog (id, name, publisher, latest_version, os, source, description, homepage, moniker, tags, norm_names, commands, update_time)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			publisher = excluded.publisher,
@@ -190,6 +190,10 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 			source = excluded.source,
 			description = excluded.description,
 			homepage = excluded.homepage,
+			moniker = excluded.moniker,
+			tags = excluded.tags,
+			norm_names = excluded.norm_names,
+			commands = excluded.commands,
 			update_time = CURRENT_TIMESTAMP
 	`)
 	if err != nil {
@@ -201,6 +205,7 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 		_, err := stmt.Exec(
 			item.ID, item.Name, item.Publisher, item.LatestVersion,
 			item.OS, item.Source, item.Description, item.Homepage,
+			item.Moniker, item.Tags, item.NormNames, item.Commands,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to save catalog item %s: %w", item.ID, err)
@@ -210,7 +215,7 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 	return tx.Commit()
 }
 
-// ListCatalog 查询软件大盘列表 (支持按名称/ID搜索、操作系统过滤、数据源过滤及分页)
+// ListCatalog 查询软件大盘列表 (支持按名称/ID/别名/标签/命令多维搜索、操作系统过滤、数据源过滤及分页)
 func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, pageSize int) ([]*model.SyncCatalog, int, error) {
 	if page <= 0 {
 		page = 1
@@ -224,9 +229,12 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 	var args []interface{}
 
 	if keyword != "" {
-		conditions = append(conditions, "(c.name LIKE ? OR c.id LIKE ? OR c.publisher LIKE ? OR c.description LIKE ? OR c.homepage LIKE ?)")
+		conditions = append(conditions, `(
+			c.name LIKE ? OR c.id LIKE ? OR c.moniker LIKE ? OR c.norm_names LIKE ? OR 
+			c.tags LIKE ? OR c.commands LIKE ? OR c.publisher LIKE ? OR c.description LIKE ? OR c.homepage LIKE ?
+		)`)
 		searchTerm := "%" + keyword + "%"
-		args = append(args, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm)
+		args = append(args, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm)
 	}
 
 	if osFilter != "" && osFilter != "all" {
@@ -252,7 +260,8 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 
 	// 查询列表，左联 tool_sync_subscription 判断是否已订阅，并关联合并本地已有安装包物理大小
 	query := fmt.Sprintf(`
-		SELECT c.id, c.name, c.publisher, c.latest_version, c.os, c.source, c.description, c.homepage, c.update_time,
+		SELECT c.id, c.name, c.publisher, c.latest_version, c.os, c.source, c.description, c.homepage,
+		       COALESCE(c.moniker, ''), COALESCE(c.tags, ''), COALESCE(c.norm_names, ''), COALESCE(c.commands, ''), c.update_time,
 		       CASE WHEN s.software_id IS NOT NULL THEN 1 ELSE 0 END AS is_subscribed,
 		       COALESCE((
 		           SELECT p.size 
@@ -282,13 +291,30 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 		if err := rows.Scan(
 			&item.ID, &item.Name, &item.Publisher, &item.LatestVersion,
 			&item.OS, &item.Source, &item.Description, &item.Homepage,
+			&item.Moniker, &item.Tags, &item.NormNames, &item.Commands,
 			&item.UpdateTime, &isSub, &item.DownloadedSize,
 		); err != nil {
 			return nil, 0, err
 		}
 		item.IsSubscribed = (isSub == 1)
+
+		// 动态计算智能匹配原因
+		if keyword != "" {
+			kwLower := strings.ToLower(keyword)
+			if item.Moniker != "" && (strings.EqualFold(item.Moniker, keyword) || strings.Contains(strings.ToLower(item.Moniker), kwLower)) {
+				item.MatchReason = fmt.Sprintf("Moniker: %s", item.Moniker)
+			} else if item.Commands != "" && strings.Contains(strings.ToLower(item.Commands), kwLower) {
+				item.MatchReason = fmt.Sprintf("Command: %s", keyword)
+			} else if item.Tags != "" && strings.Contains(strings.ToLower(item.Tags), kwLower) {
+				item.MatchReason = fmt.Sprintf("Tag: %s", keyword)
+			} else if item.NormNames != "" && strings.Contains(strings.ToLower(item.NormNames), kwLower) {
+				item.MatchReason = fmt.Sprintf("别名: %s", keyword)
+			}
+		}
+
 		list = append(list, &item)
 	}
+
 
 
 	return list, total, nil

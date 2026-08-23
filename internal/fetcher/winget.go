@@ -2,9 +2,11 @@ package fetcher
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
+
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -299,13 +301,181 @@ func (f *WingetFetcher) ReadSoftwareRawMeta(batchID string, softwareID string) (
 	}, nil
 }
 
-// SyncCatalog 扫描本地 manifests 目录并更新全量大盘表 tool_sync_catalog
+// syncFromIndexDB 直接秒级解析微软 index.db 高度优化的多维关联索引库
+func (f *WingetFetcher) syncFromIndexDB(ctx context.Context, indexDBPath string) error {
+	log.Printf("[WingetFetcher] Found pre-compiled index.db at %s! Starting instant bulk sync...", indexDBPath)
+	db, err := sql.Open("sqlite", indexDBPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	// 1. 查询全部 packages
+	query := "SELECT p.rowid, p.id, p.name, coalesce(p.moniker, ''), p.latest_version FROM packages p"
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return fmt.Errorf("failed to query packages from index.db: %w", err)
+	}
+	defer rows.Close()
+
+	type pkgTemp struct {
+		rowid   int64
+		id      string
+		name    string
+		moniker string
+		version string
+	}
+
+	var pkgs []pkgTemp
+	for rows.Next() {
+		var p pkgTemp
+		if err := rows.Scan(&p.rowid, &p.id, &p.name, &p.moniker, &p.version); err == nil {
+			pkgs = append(pkgs, p)
+		}
+	}
+	rows.Close()
+
+	// 2. 构建 norm_names 映射 (含中文本地化名与 ProductCodes)
+	normNamesMap := make(map[int64][]string)
+	nnRows, err := db.QueryContext(ctx, "SELECT package, norm_name FROM norm_names2")
+	if err == nil {
+		for nnRows.Next() {
+			var pkgID int64
+			var nn string
+			if err := nnRows.Scan(&pkgID, &nn); err == nil {
+				normNamesMap[pkgID] = append(normNamesMap[pkgID], nn)
+			}
+		}
+		nnRows.Close()
+	}
+
+	pcRows, err := db.QueryContext(ctx, "SELECT package, productcode FROM productcodes2")
+	if err == nil {
+		for pcRows.Next() {
+			var pkgID int64
+			var pc string
+			if err := pcRows.Scan(&pkgID, &pc); err == nil {
+				normNamesMap[pkgID] = append(normNamesMap[pkgID], pc)
+			}
+		}
+		pcRows.Close()
+	}
+
+	// 3. 构建 tags 标签映射
+	tagsMap := make(map[int64][]string)
+	tRows, err := db.QueryContext(ctx, "SELECT tm.package, t.tag FROM tags2 t JOIN tags2_map tm ON t.rowid = tm.tag")
+	if err == nil {
+		for tRows.Next() {
+			var pkgID int64
+			var tag string
+			if err := tRows.Scan(&pkgID, &tag); err == nil {
+				tagsMap[pkgID] = append(tagsMap[pkgID], tag)
+			}
+		}
+		tRows.Close()
+	}
+
+	// 4. 构建 commands 命令映射
+	cmdMap := make(map[int64][]string)
+	cRows, err := db.QueryContext(ctx, "SELECT cm.package, c.command FROM commands2 c JOIN commands2_map cm ON c.rowid = cm.command")
+	if err == nil {
+		for cRows.Next() {
+			var pkgID int64
+			var cmd string
+			if err := cRows.Scan(&pkgID, &cmd); err == nil {
+				cmdMap[pkgID] = append(cmdMap[pkgID], cmd)
+			}
+		}
+		cRows.Close()
+	}
+
+	log.Printf("[WingetFetcher] Loaded %d packages, %d normalized aliases, %d tags from index.db", len(pkgs), len(normNamesMap), len(tagsMap))
+
+	var catalogBatch []*model.SyncCatalog
+	for _, p := range pkgs {
+		publisher := ""
+		if parts := strings.Split(p.id, "."); len(parts) > 1 {
+			publisher = parts[0]
+		}
+
+		// 去重合并别名
+		var uniqueNN []string
+		nnSeen := make(map[string]bool)
+		for _, n := range normNamesMap[p.rowid] {
+			n = strings.TrimSpace(n)
+			if n != "" && !nnSeen[strings.ToLower(n)] && !strings.EqualFold(n, p.name) {
+				nnSeen[strings.ToLower(n)] = true
+				uniqueNN = append(uniqueNN, n)
+			}
+		}
+
+		// 去重合并标签
+		var uniqueTags []string
+		tagSeen := make(map[string]bool)
+		for _, t := range tagsMap[p.rowid] {
+			t = strings.TrimSpace(t)
+			if t != "" && !tagSeen[strings.ToLower(t)] {
+				tagSeen[strings.ToLower(t)] = true
+				uniqueTags = append(uniqueTags, t)
+			}
+		}
+
+		commands := strings.Join(cmdMap[p.rowid], ", ")
+
+		catalogBatch = append(catalogBatch, &model.SyncCatalog{
+			ID:            p.id,
+			Name:          p.name,
+			Publisher:     publisher,
+			LatestVersion: p.version,
+			OS:            "Windows",
+			Source:        "winget",
+			Moniker:       p.moniker,
+			Tags:          strings.Join(uniqueTags, ", "),
+			NormNames:     strings.Join(uniqueNN, ", "),
+			Commands:      commands,
+			Description:   fmt.Sprintf("%s by %s (Winget Package)", p.name, publisher),
+		})
+
+		if len(catalogBatch) >= 1000 {
+			if f.syncSvc != nil {
+				_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
+			}
+			catalogBatch = catalogBatch[:0]
+		}
+	}
+
+	if len(catalogBatch) > 0 && f.syncSvc != nil {
+		_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
+	}
+
+	log.Printf("[WingetFetcher] Successfully populated %d packages from index.db!", len(pkgs))
+	return nil
+}
+
+// SyncCatalog 扫描本地 index.db 或 manifests 目录并更新全量大盘表 tool_sync_catalog
 func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 	cacheDir := f.cfg.Sources.Winget.CacheDir
-	manifestsDir := filepath.Join(cacheDir, "manifests")
 
+	// 1. 优先探测是否已有 pre-compiled index.db 索引数据库
+	candidates := []string{
+		"D:/dev/index.db",
+		filepath.Join(cacheDir, "index.db"),
+		filepath.Join("./storage/cache", "index.db"),
+		"index.db",
+	}
+
+	for _, cand := range candidates {
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			if err := f.syncFromIndexDB(ctx, cand); err == nil {
+				return nil
+			}
+		}
+	}
+
+	// 2. 回落到扫描本地 manifests 目录树
+	manifestsDir := filepath.Join(cacheDir, "manifests")
 	if _, err := os.Stat(manifestsDir); err != nil {
-		return fmt.Errorf("manifests directory not found: %w", err)
+		return fmt.Errorf("neither index.db nor manifests directory found in %s", cacheDir)
 	}
 
 	log.Println("[WingetFetcher] Scanning winget manifests to populate tool_sync_catalog...")
@@ -316,13 +486,11 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 			return nil
 		}
 
-		// 寻找包含 YAML 的版本目录
 		rel, err := filepath.Rel(manifestsDir, path)
 		if err != nil {
 			return nil
 		}
 		parts := strings.Split(rel, string(filepath.Separator))
-		// 格式类似: m/Microsoft/VisualStudioCode/1.87.0 (4级及以上)
 		if len(parts) >= 4 {
 			version := parts[len(parts)-1]
 			appName := parts[len(parts)-2]
@@ -343,7 +511,6 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 			}
 		}
 
-
 		if len(catalogBatch) >= 1000 {
 			if f.syncSvc != nil {
 				_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
@@ -360,3 +527,4 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 	log.Println("[WingetFetcher] Finished scanning winget manifests.")
 	return err
 }
+

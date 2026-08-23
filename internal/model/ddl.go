@@ -67,8 +67,13 @@ CREATE TABLE IF NOT EXISTS tool_sync_catalog (
     source VARCHAR(20) NOT NULL,
     description TEXT DEFAULT '',
     homepage VARCHAR(255) DEFAULT '',
+    moniker VARCHAR(100) DEFAULT '',
+    tags TEXT DEFAULT '',
+    norm_names TEXT DEFAULT '',
+    commands TEXT DEFAULT '',
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
 
 CREATE TABLE IF NOT EXISTS tool_sync_subscription (
     software_id VARCHAR(100) PRIMARY KEY,
