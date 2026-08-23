@@ -109,7 +109,9 @@ func (rt *Router) Setup() http.Handler {
 
 	// Admin Software
 	mux.Handle("/api/v1/admin/software/list", adminAuth(http.HandlerFunc(rt.softwareHandler.ListAdmin)))
+	mux.Handle("/api/v1/admin/software/cleanup-empty", adminAuth(http.HandlerFunc(rt.softwareHandler.CleanupEmpty)))
 	mux.Handle("/api/v1/software", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
 		switch r.Method {
 		case http.MethodGet:
 			rt.softwareHandler.DetailAdmin(w, r)

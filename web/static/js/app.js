@@ -113,7 +113,19 @@ async function fetchAPI(url, options = {}) {
       }
     });
 
-    const data = await res.json();
+    const contentType = res.headers.get('content-type') || '';
+    let data;
+    if (contentType.includes('application/json')) {
+      data = await res.json();
+    } else {
+      const text = await res.text();
+      try {
+        data = JSON.parse(text);
+      } catch (_) {
+        data = { msg: text || `HTTP ${res.status}` };
+      }
+    }
+
     if (!res.ok) {
       if (res.status === 401 && !url.includes('/auth/login') && !url.includes('/auth/me')) {
         window.location.href = '/login.html';
@@ -125,6 +137,7 @@ async function fetchAPI(url, options = {}) {
     throw err;
   }
 }
+
 
 // Format Utilities
 function getTagBadge(type) {
