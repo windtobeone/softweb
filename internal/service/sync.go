@@ -224,10 +224,11 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 	var args []interface{}
 
 	if keyword != "" {
-		conditions = append(conditions, "(c.name LIKE ? OR c.id LIKE ? OR c.publisher LIKE ?)")
+		conditions = append(conditions, "(c.name LIKE ? OR c.id LIKE ? OR c.publisher LIKE ? OR c.description LIKE ? OR c.homepage LIKE ?)")
 		searchTerm := "%" + keyword + "%"
-		args = append(args, searchTerm, searchTerm, searchTerm)
+		args = append(args, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm)
 	}
+
 	if osFilter != "" && osFilter != "all" {
 		conditions = append(conditions, "LOWER(c.os) = LOWER(?)")
 		args = append(args, osFilter)

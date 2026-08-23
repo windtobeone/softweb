@@ -10,8 +10,10 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"softweb/internal/bus"
+
 	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/model"
@@ -133,10 +135,7 @@ func (f *BrewCaskFetcher) Fetch(ctx context.Context, batchID string, targetIDs [
 	for _, cask := range casks {
 		if targetMap[strings.ToLower(cask.Token)] {
 			rawBytes, _ := json.Marshal(cask)
-			name := cask.Token
-			if len(cask.Name) > 0 && cask.Name[0] != "" {
-				name = cask.Name[0]
-			}
+			name := formatCaskDisplayName(cask)
 
 			f.eb.Publish(ctx, bus.NewEvent(bus.EventRawMetaReady, &bus.RawMetaPayload{
 				BatchID:      batchID,
@@ -154,6 +153,52 @@ func (f *BrewCaskFetcher) Fetch(ctx context.Context, batchID string, targetIDs [
 	return nil
 }
 
+// formatCaskDisplayName 提取并聚合多别名与中文官方名称
+func formatCaskDisplayName(c CaskItem) string {
+	if len(c.Name) == 0 || (len(c.Name) == 1 && c.Name[0] == "") {
+		return c.Token
+	}
+
+	var uniqueNames []string
+	seen := make(map[string]bool)
+	var chineseName string
+	var englishName string
+
+	for _, n := range c.Name {
+		n = strings.TrimSpace(n)
+		if n == "" || seen[strings.ToLower(n)] {
+			continue
+		}
+		seen[strings.ToLower(n)] = true
+		uniqueNames = append(uniqueNames, n)
+
+		// 探测是否含有中文字符
+		hasChinese := false
+		for _, r := range n {
+			if unicode.Is(unicode.Han, r) {
+				hasChinese = true
+				break
+			}
+		}
+		if hasChinese && chineseName == "" {
+			chineseName = n
+		} else if !hasChinese && englishName == "" {
+			englishName = n
+		}
+	}
+
+	if len(uniqueNames) == 0 {
+		return c.Token
+	}
+
+	// 如果同时包含中文名与英文名，中文名优先呈现: 如 "微信输入法 (WeType)" 或 "企业微信 (WeChat Work)"
+	if chineseName != "" && englishName != "" && !strings.EqualFold(chineseName, englishName) {
+		return fmt.Sprintf("%s (%s)", chineseName, englishName)
+	}
+
+	return strings.Join(uniqueNames, " / ")
+}
+
 // SyncCatalog 请求清华/中科大/官方 Cask 镜像并将全量 5000+ 款 Mac 软件大盘入库
 func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
 	log.Println("[BrewCaskFetcher] Fetching macOS Cask index to populate tool_sync_catalog...")
@@ -167,10 +212,7 @@ func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
 
 	var catalogBatch []*model.SyncCatalog
 	for _, c := range casks {
-		name := c.Token
-		if len(c.Name) > 0 && c.Name[0] != "" {
-			name = c.Name[0]
-		}
+		name := formatCaskDisplayName(c)
 
 		if parser.IsStableVersion(c.Version) {
 			catalogBatch = append(catalogBatch, &model.SyncCatalog{
@@ -200,6 +242,7 @@ func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
 	log.Println("[BrewCaskFetcher] Finished syncing macOS Cask catalog.")
 	return nil
 }
+
 
 func (f *BrewCaskFetcher) fetchCaskIndex(ctx context.Context) ([]CaskItem, error) {
 	primaryURL := f.cfg.Sources.BrewCask.APIURL
