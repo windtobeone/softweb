@@ -18,19 +18,21 @@ type BrewCaskParser struct {
 }
 
 type caskItemModel struct {
-	Token      string                   `json:"token"`
-	Name       []string                 `json:"name"`
-	Desc       string                   `json:"desc"`
-	Homepage   string                   `json:"homepage"`
-	Version    string                   `json:"version"`
-	URL        string                   `json:"url"`
-	SHA256     string                   `json:"sha256"`
-	Variations map[string]caskVariation `json:"variations,omitempty"`
+	Token              string                   `json:"token"`
+	Name               []string                 `json:"name"`
+	Desc               string                   `json:"desc"`
+	Homepage           string                   `json:"homepage"`
+	Version            string                   `json:"version"`
+	URL                string                   `json:"url"`
+	SHA256             string                   `json:"sha256"`
+	Variations         map[string]caskVariation `json:"variations,omitempty"`
+	SupportedPlatforms []string                 `json:"supported_platforms,omitempty"`
 }
 
 type caskVariation struct {
-	URL    string `json:"url"`
-	SHA256 string `json:"sha256"`
+	URL     string `json:"url"`
+	Version string `json:"version,omitempty"`
+	SHA256  string `json:"sha256"`
 }
 
 func NewBrewCaskParser(eb bus.EventBus, db *database.DB) *BrewCaskParser {
@@ -96,30 +98,71 @@ func (p *BrewCaskParser) ParseCaskJSON(raw *bus.RawMetaPayload) ([]*bus.Download
 
 	var tasks []*bus.DownloadTaskPayload
 
-	// 检查是否有 arm64 / intel 多架构变体
-	hasArm64 := false
-	var arm64URL, arm64SHA string
-	var intelURL, intelSHA string
+	// 1. 探测根 URL 的芯片架构倾向
+	rootLowerURL := strings.ToLower(item.URL)
+	isRootApple := strings.Contains(rootLowerURL, "apple") || strings.Contains(rootLowerURL, "arm64") || strings.Contains(rootLowerURL, "aarch64") || strings.Contains(rootLowerURL, "-arm")
+	isRootIntel := strings.Contains(rootLowerURL, "intel") || strings.Contains(rootLowerURL, "x86_64") || strings.Contains(rootLowerURL, "_x64") || strings.Contains(rootLowerURL, "-x64")
 
+	var arm64URL, arm64SHA, arm64Ver string
+	var intelURL, intelSHA, intelVer string
+
+	// 2. 遍历 variations 提取架构变体
 	for k, v := range item.Variations {
-		if strings.Contains(k, "arm64") && v.URL != "" {
-			hasArm64 = true
+		if v.URL == "" {
+			continue
+		}
+		kLower := strings.ToLower(k)
+		vLowerURL := strings.ToLower(v.URL)
+		ver := v.Version
+		if ver == "" {
+			ver = item.Version
+		}
+
+		isVarApple := strings.Contains(kLower, "arm64") || strings.Contains(vLowerURL, "apple") || strings.Contains(vLowerURL, "arm64") || strings.Contains(vLowerURL, "aarch64")
+		isVarIntel := !strings.Contains(kLower, "arm64") || strings.Contains(vLowerURL, "intel") || strings.Contains(vLowerURL, "x86_64") || strings.Contains(vLowerURL, "_x64")
+
+		if isVarApple && arm64URL == "" {
 			arm64URL = v.URL
 			arm64SHA = v.SHA256
-		} else if v.URL != "" && intelURL == "" {
+			arm64Ver = ver
+		} else if isVarIntel && intelURL == "" {
 			intelURL = v.URL
 			intelSHA = v.SHA256
+			intelVer = ver
 		}
 	}
 
-	if hasArm64 && arm64URL != "" {
-		// 生成 Apple Silicon arm64 任务
+	// 3. 结合根 URL 进行双向归位
+	if isRootApple {
+		arm64URL = item.URL
+		arm64SHA = item.SHA256
+		arm64Ver = item.Version
+	} else if isRootIntel {
+		intelURL = item.URL
+		intelSHA = item.SHA256
+		intelVer = item.Version
+	} else {
+		// 根 URL 未显式包含架构标识
+		if arm64URL != "" && intelURL == "" {
+			intelURL = item.URL
+			intelSHA = item.SHA256
+			intelVer = item.Version
+		} else if intelURL != "" && arm64URL == "" {
+			arm64URL = item.URL
+			arm64SHA = item.SHA256
+			arm64Ver = item.Version
+		}
+	}
+
+	// 4. 生成双架构或独立任务
+	if arm64URL != "" && intelURL != "" && arm64URL != intelURL {
+		// 同时存在独立 Apple Silicon 与 Intel 架构安装包
 		tasks = append(tasks, &bus.DownloadTaskPayload{
 			BatchID:      raw.BatchID,
-			TaskID:       fmt.Sprintf("%s-%s-arm64-%d", item.Token, item.Version, time.Now().UnixNano()),
+			TaskID:       fmt.Sprintf("%s-%s-arm64-%d", item.Token, arm64Ver, time.Now().UnixNano()),
 			SoftwareID:   item.Token,
 			SoftwareName: displayName,
-			Version:      item.Version,
+			Version:      arm64Ver,
 			OS:           "macOS",
 			Arch:         "arm64",
 			DownloadURL:  arm64URL,
@@ -127,31 +170,60 @@ func (p *BrewCaskParser) ParseCaskJSON(raw *bus.RawMetaPayload) ([]*bus.Download
 			Changelog:    item.Desc,
 			KeepVersions: 2,
 		})
-	}
 
-	// 默认/通用/Intel 任务
-	defaultURL := item.URL
-	defaultSHA := item.SHA256
-	if defaultURL == "" && intelURL != "" {
-		defaultURL = intelURL
-		defaultSHA = intelSHA
-	}
-
-	if defaultURL != "" {
-		arch := "all"
-		if hasArm64 {
-			arch = "x64"
-		}
 		tasks = append(tasks, &bus.DownloadTaskPayload{
 			BatchID:      raw.BatchID,
-			TaskID:       fmt.Sprintf("%s-%s-%s-%d", item.Token, item.Version, arch, time.Now().UnixNano()),
+			TaskID:       fmt.Sprintf("%s-%s-x64-%d", item.Token, intelVer, time.Now().UnixNano()),
+			SoftwareID:   item.Token,
+			SoftwareName: displayName,
+			Version:      intelVer,
+			OS:           "macOS",
+			Arch:         "x64",
+			DownloadURL:  intelURL,
+			SHA256:       strings.ToLower(intelSHA),
+			Changelog:    item.Desc,
+			KeepVersions: 2,
+		})
+	} else if arm64URL != "" {
+		tasks = append(tasks, &bus.DownloadTaskPayload{
+			BatchID:      raw.BatchID,
+			TaskID:       fmt.Sprintf("%s-%s-arm64-%d", item.Token, arm64Ver, time.Now().UnixNano()),
+			SoftwareID:   item.Token,
+			SoftwareName: displayName,
+			Version:      arm64Ver,
+			OS:           "macOS",
+			Arch:         "arm64",
+			DownloadURL:  arm64URL,
+			SHA256:       strings.ToLower(arm64SHA),
+			Changelog:    item.Desc,
+			KeepVersions: 2,
+		})
+	} else if intelURL != "" {
+		tasks = append(tasks, &bus.DownloadTaskPayload{
+			BatchID:      raw.BatchID,
+			TaskID:       fmt.Sprintf("%s-%s-x64-%d", item.Token, intelVer, time.Now().UnixNano()),
+			SoftwareID:   item.Token,
+			SoftwareName: displayName,
+			Version:      intelVer,
+			OS:           "macOS",
+			Arch:         "x64",
+			DownloadURL:  intelURL,
+			SHA256:       strings.ToLower(intelSHA),
+			Changelog:    item.Desc,
+			KeepVersions: 2,
+		})
+	} else if item.URL != "" {
+		// 单一通用包 (Universal Binary)
+		tasks = append(tasks, &bus.DownloadTaskPayload{
+			BatchID:      raw.BatchID,
+			TaskID:       fmt.Sprintf("%s-%s-all-%d", item.Token, item.Version, time.Now().UnixNano()),
 			SoftwareID:   item.Token,
 			SoftwareName: displayName,
 			Version:      item.Version,
 			OS:           "macOS",
-			Arch:         arch,
-			DownloadURL:  defaultURL,
-			SHA256:       strings.ToLower(defaultSHA),
+			Arch:         "all",
+			DownloadURL:  item.URL,
+			SHA256:       strings.ToLower(item.SHA256),
 			Changelog:    item.Desc,
 			KeepVersions: 2,
 		})
@@ -163,6 +235,7 @@ func (p *BrewCaskParser) ParseCaskJSON(raw *bus.RawMetaPayload) ([]*bus.Download
 
 	return tasks, nil
 }
+
 
 func (p *BrewCaskParser) isAlreadyDownloaded(softwareID, version, arch, sha256 string) bool {
 	if p.db == nil {

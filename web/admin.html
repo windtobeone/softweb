@@ -1815,13 +1815,15 @@
       }
 
       if (os.includes('mac') || source === 'brew_cask') {
-        if (id.includes('arm') || name.includes('apple') || name.includes('m1') || name.includes('silicon')) {
+        if (id.endsWith('-arm64') || id.includes('arm64') || name.includes('apple silicon') || name.includes('m系列')) {
           return '<span class="badge badge-primary">🍎 Mac (Apple Silicon M系列)</span>';
-        } else if (id.includes('intel') || name.includes('intel') || id.includes('x86_64') || id.includes('x64')) {
+        } else if (id.endsWith('-intel') || id.includes('intel') || (name.includes('intel') && !name.includes('apple'))) {
           return '<span class="badge badge-gray">🍎 Mac (Intel x64)</span>';
         }
-        return '<span class="badge badge-warning">🍎 Mac (通用双架构)</span>';
+        // 呈现双芯片（Apple M系列 + Intel x64）独立角标
+        return '<span class="badge badge-primary">🍎 Apple M系列</span> <span class="badge badge-gray" style="margin-left: 2px;">🍎 Intel x64</span>';
       }
+
 
       // Windows 平台细分架构与历史兼容版
       if (id.endsWith('.x86') || id.includes('win32') || id.includes('_32') || name.includes('32位') || id.includes('x86')) {
