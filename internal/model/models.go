@@ -67,17 +67,19 @@ type DownloadLog struct {
 
 // SyncCatalog 软件全量大盘元数据模型
 type SyncCatalog struct {
-	ID            string    `json:"id"`             // 如 Microsoft.VisualStudioCode / wechat
-	Name          string    `json:"name"`           // 软件名称
-	Publisher     string    `json:"publisher"`      // 厂商/作者
-	LatestVersion string    `json:"latest_version"` // 最新版本号
-	OS            string    `json:"os"`             // Windows / macOS / Custom
-	Source        string    `json:"source"`         // winget / brew_cask / custom
-	Description   string    `json:"description"`
-	Homepage      string    `json:"homepage"`
-	UpdateTime    time.Time `json:"update_time"`
-	IsSubscribed  bool      `json:"is_subscribed,omitempty"` // 辅助字段: 当前是否已订阅
+	ID             string    `json:"id"`             // 如 Microsoft.VisualStudioCode / wechat
+	Name           string    `json:"name"`           // 软件名称
+	Publisher      string    `json:"publisher"`      // 厂商/作者
+	LatestVersion  string    `json:"latest_version"` // 最新版本号
+	OS             string    `json:"os"`             // Windows / macOS / Custom
+	Source         string    `json:"source"`         // winget / brew_cask / custom
+	Description    string    `json:"description"`
+	Homepage       string    `json:"homepage"`
+	UpdateTime     time.Time `json:"update_time"`
+	IsSubscribed   bool      `json:"is_subscribed,omitempty"`   // 辅助字段: 当前是否已订阅
+	DownloadedSize string    `json:"downloaded_size,omitempty"` // 辅助字段: 本地已入库的安装包物理大小 (如 "1.62 MB")
 }
+
 
 // SyncSubscription 软件同步订阅模型
 type SyncSubscription struct {

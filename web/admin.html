@@ -309,13 +309,15 @@
                 <th>软件 ID</th>
                 <th>软件名称</th>
                 <th>发行商</th>
-                <th>平台</th>
+                <th>平台 / 硬件架构</th>
                 <th>来源</th>
                 <th>最新可用版本</th>
+                <th>包体积</th>
                 <th>同步订阅状态</th>
                 <th style="text-align: right;">操作</th>
               </tr>
             </thead>
+
             <tbody id="adminSyncCatalogTableBody"></tbody>
           </table>
         </div>
@@ -1787,6 +1789,58 @@
     }
 
 
+    function formatCatalogSoftwareName(item) {
+      let name = (item.name || '').trim();
+      // 如果名称过于简短或者是纯架构名如 CN, x64, x86，自动从软件 ID 智能提取完整可读名称
+      if (!name || name === 'CN' || name === 'x64' || name === 'x86' || name.length <= 2) {
+        const parts = (item.id || '').split('.');
+        if (parts.length >= 2) {
+          name = parts.slice(1).join(' ');
+        }
+      }
+      return name;
+    }
+
+    function getPlatformArchBadge(item) {
+      const id = (item.id || '').toLowerCase();
+      const name = (item.name || '').toLowerCase();
+      const os = (item.os || '').toLowerCase();
+      const source = (item.source || '').toLowerCase();
+
+      if (source === 'custom') {
+        if (os.includes('mac')) {
+          return '<span class="badge badge-success">🍎 Mac (国内直源)</span>';
+        }
+        return '<span class="badge badge-success">🪟 Win (国内直源)</span>';
+      }
+
+      if (os.includes('mac') || source === 'brew_cask') {
+        if (id.includes('arm') || name.includes('apple') || name.includes('m1') || name.includes('silicon')) {
+          return '<span class="badge badge-primary">🍎 Mac (Apple Silicon M系列)</span>';
+        } else if (id.includes('intel') || name.includes('intel') || id.includes('x86_64') || id.includes('x64')) {
+          return '<span class="badge badge-gray">🍎 Mac (Intel x64)</span>';
+        }
+        return '<span class="badge badge-warning">🍎 Mac (通用双架构)</span>';
+      }
+
+      // Windows 平台细分架构与历史兼容版
+      if (id.endsWith('.x86') || id.includes('win32') || id.includes('_32') || name.includes('32位') || id.includes('x86')) {
+        return '<span class="badge badge-secondary">🪟 Win 32位 (x86)</span>';
+      } else if (id.endsWith('.arm64') || id.includes('arm64') || name.includes('arm64')) {
+        return '<span class="badge badge-primary" style="background:#7c3aed;color:#fff;">🪟 Win ARM64</span>';
+      } else if (id.includes('xp') || name.includes('xp') || id.includes('win7')) {
+        return '<span class="badge badge-warning">🪟 Win XP/7 专版</span>';
+      }
+      return '<span class="badge badge-info">🪟 Win x64 (64位)</span>';
+    }
+
+    function getCatalogPackageSizeBadge(item) {
+      if (item.downloaded_size) {
+        return `<span class="badge badge-success" title="本地物理安装包已入库">💾 ${item.downloaded_size}</span>`;
+      }
+      return `<span class="badge badge-secondary" style="opacity: 0.65;">待同步</span>`;
+    }
+
     function debounceLoadSyncCatalog() {
       if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
       syncDebounceTimer = setTimeout(() => {
@@ -1801,7 +1855,7 @@
       const source = document.getElementById('syncSourceFilter')?.value || '';
 
       const tbody = document.getElementById('adminSyncCatalogTableBody');
-      if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">正在载入大盘数据...</td></tr>';
+      if (tbody) tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-muted">正在载入大盘数据...</td></tr>';
 
       try {
         const url = `/api/v1/admin/sync/catalog?keyword=${encodeURIComponent(keyword)}&os=${encodeURIComponent(os)}&source=${encodeURIComponent(source)}&page=${page}&page_size=${syncPageSize}`;
@@ -1827,7 +1881,7 @@
         tbody.innerHTML = '';
 
         if (list.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="9" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
           return;
         }
 
@@ -1839,18 +1893,19 @@
           if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew Cask</span>';
           if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">国内官方源</span>';
 
-          let osBadge = '<span class="badge badge-info">Windows</span>';
-          if (item.os === 'macOS' || item.os === 'Mac') osBadge = '<span class="badge badge-warning">macOS</span>';
-
           const domId = `sync-action-${sanitizeSoftwareDomId(item.id)}`;
+          const displayName = formatCatalogSoftwareName(item);
+          const archBadge = getPlatformArchBadge(item);
+          const sizeBadge = getCatalogPackageSizeBadge(item);
 
           tr.innerHTML = `
             <td><code>${item.id}</code></td>
-            <td class="font-bold">${item.name}</td>
+            <td class="font-bold">${displayName}</td>
             <td class="text-xs text-muted">${item.publisher || '-'}</td>
-            <td>${osBadge}</td>
+            <td>${archBadge}</td>
             <td>${sourceBadge}</td>
             <td><span class="badge badge-secondary">${item.latest_version || '-'}</span></td>
+            <td>${sizeBadge}</td>
             <td>${isSubscribed ? '<span class="badge badge-success">✅ 已开启自动同步</span>' : '<span class="badge badge-secondary">未订阅</span>'}</td>
             <td style="text-align: right;" id="${domId}">
               <div class="flex items-center justify-end gap-2">
@@ -1869,9 +1924,10 @@
           }
         });
       } catch (err) {
-        if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
+        if (tbody) tbody.innerHTML = `<tr><td colspan="9" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
       }
     }
+
 
     function changeSyncPage(delta) {
       const maxPage = Math.max(1, Math.ceil(syncTotalCount / syncPageSize));

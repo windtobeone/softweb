@@ -249,10 +249,17 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 		return nil, 0, err
 	}
 
-	// 查询列表，左联 tool_sync_subscription 判断是否已订阅
+	// 查询列表，左联 tool_sync_subscription 判断是否已订阅，并关联合并本地已有安装包物理大小
 	query := fmt.Sprintf(`
 		SELECT c.id, c.name, c.publisher, c.latest_version, c.os, c.source, c.description, c.homepage, c.update_time,
-		       CASE WHEN s.software_id IS NOT NULL THEN 1 ELSE 0 END AS is_subscribed
+		       CASE WHEN s.software_id IS NOT NULL THEN 1 ELSE 0 END AS is_subscribed,
+		       COALESCE((
+		           SELECT p.size 
+		           FROM tool_package p 
+		           JOIN tool_software ts ON p.software_id = ts.id 
+		           WHERE LOWER(ts.name) = LOWER(c.name) OR p.local_file_path LIKE '%%/' || c.name || '/%%' OR p.local_file_path LIKE '%%\\' || c.name || '\\%%'
+		           ORDER BY p.id DESC LIMIT 1
+		       ), '') AS downloaded_size
 		FROM tool_sync_catalog c
 		LEFT JOIN tool_sync_subscription s ON c.id = s.software_id
 		%s
@@ -274,13 +281,14 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 		if err := rows.Scan(
 			&item.ID, &item.Name, &item.Publisher, &item.LatestVersion,
 			&item.OS, &item.Source, &item.Description, &item.Homepage,
-			&item.UpdateTime, &isSub,
+			&item.UpdateTime, &isSub, &item.DownloadedSize,
 		); err != nil {
 			return nil, 0, err
 		}
 		item.IsSubscribed = (isSub == 1)
 		list = append(list, &item)
 	}
+
 
 	return list, total, nil
 }
