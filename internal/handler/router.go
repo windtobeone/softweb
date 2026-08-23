@@ -125,10 +125,15 @@ func (rt *Router) Setup() http.Handler {
 	})))
 
 	// Admin Packages
+	mux.Handle("/api/v1/admin/package/list", adminAuth(http.HandlerFunc(rt.packageHandler.ListAdmin)))
 	mux.Handle("/api/v1/package/upload", adminAuth(http.HandlerFunc(rt.packageHandler.Upload)))
 	mux.Handle("/api/v1/package/check-file", adminAuth(http.HandlerFunc(rt.packageHandler.CheckFile)))
+	mux.Handle("/api/v1/package/scan-local", adminAuth(http.HandlerFunc(rt.packageHandler.ScanLocal)))
+	mux.Handle("/api/v1/package/import-local", adminAuth(http.HandlerFunc(rt.packageHandler.ImportLocal)))
 	mux.Handle("/api/v1/package", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
+		case http.MethodGet:
+			rt.packageHandler.ListAdmin(w, r)
 		case http.MethodPut:
 			rt.packageHandler.Update(w, r)
 		case http.MethodDelete:
@@ -137,6 +142,7 @@ func (rt *Router) Setup() http.Handler {
 			BadRequest(w, "Method not allowed")
 		}
 	})))
+
 
 	// Admin Notices
 	mux.Handle("/api/v1/admin/notice/list", adminAuth(http.HandlerFunc(rt.noticeHandler.ListAdmin)))

@@ -40,8 +40,31 @@ func NewPackageHandler(
 	}
 }
 
+// ListAdmin 获取版本包列表 (支持根据软件ID过滤)
+// 路由: GET /api/v1/admin/package/list?software_id=xxx
+func (h *PackageHandler) ListAdmin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	swIDStr := r.URL.Query().Get("software_id")
+	var swID int64
+	if swIDStr != "" {
+		swID, _ = strconv.ParseInt(swIDStr, 10, 64)
+	}
+
+	list, err := h.packageService.List(swID)
+	if err != nil {
+		ServerError(w, "获取版本包列表失败: "+err.Error())
+		return
+	}
+	Success(w, list)
+}
+
 // Download handles high performance streaming downloads with HTTP Range support
 func (h *PackageHandler) Download(w http.ResponseWriter, r *http.Request) {
+
 	pkgIDStr := r.URL.Query().Get("package_id")
 	if pkgIDStr == "" {
 		pkgIDStr = r.URL.Query().Get("id")
