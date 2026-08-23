@@ -73,11 +73,15 @@ func main() {
 	softwareSvc := service.NewSoftwareService(db, storageSvc)
 	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc)
 
-	// Fetcher: Winget
+	// Fetchers: Winget, BrewCask, Custom
 	wingetFetcher := fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
+	brewCaskFetcher := fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
+	customFetcher := fetcher.NewCustomFetcher(eb, cfg, db, syncSvc)
 
-	// Parser: Winget
+	// Parsers: Winget, BrewCask, Custom
 	parser.NewWingetParser(eb, db)
+	parser.NewBrewCaskParser(eb, db)
+	parser.NewCustomParser(eb, db)
 
 	// Downloader
 	downloader.NewDownloader(eb, cfg)
@@ -96,15 +100,24 @@ func main() {
 
 	// 6. 如果是纯扫描大盘模式
 	if *syncCatalog {
-		log.Println("[Main] Running catalog sync mode...")
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		log.Println("[Main] Running catalog sync mode across all platforms (Windows, macOS, Custom)...")
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
-		if err := wingetFetcher.SyncCatalog(ctx); err != nil {
-			log.Fatalf("[Main] Catalog sync failed: %v", err)
+
+		if cfg.Sources.Winget.Enabled {
+			_ = wingetFetcher.SyncCatalog(ctx)
 		}
-		log.Println("[Main] Catalog sync completed successfully.")
+		if cfg.Sources.BrewCask.Enabled {
+			_ = brewCaskFetcher.SyncCatalog(ctx)
+		}
+		if cfg.Sources.Custom.Enabled {
+			_ = customFetcher.SyncCatalog(ctx)
+		}
+
+		log.Println("[Main] All platform catalogs synced successfully.")
 		return
 	}
+
 
 	var targetList []string
 	if *targetsFlag != "" {

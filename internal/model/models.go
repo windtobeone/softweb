@@ -108,3 +108,18 @@ type SyncState struct {
 	SyncedAt     time.Time `json:"synced_at"`
 }
 
+// CustomAppMeta 国内自定义源元数据模型
+type CustomAppMeta struct {
+	AppID       string `json:"app_id"`       // wechat / wpsoffice
+	AppName     string `json:"app_name"`     // 微信 / WPS Office
+	Publisher   string `json:"publisher"`    // Tencent / Kingsoft
+	Version     string `json:"version"`      // 3.9.11 / 12.1.0
+	OS          string `json:"os"`           // Windows / macOS
+	Arch        string `json:"arch"`         // x64 / all
+	DownloadURL string `json:"download_url"`
+	SHA256      string `json:"sha256"`
+	Homepage    string `json:"homepage"`
+	Description string `json:"description"`
+}
+
+
