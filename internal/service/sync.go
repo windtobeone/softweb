@@ -1,0 +1,383 @@
+package service
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	"softweb/internal/database"
+	"softweb/internal/model"
+)
+
+type SyncService struct {
+	db          *database.DB
+	storageSvc  *StorageService
+	softwareSvc *SoftwareService
+}
+
+func NewSyncService(db *database.DB, storageSvc *StorageService, softwareSvc *SoftwareService) *SyncService {
+	return &SyncService{
+		db:          db,
+		storageSvc:  storageSvc,
+		softwareSvc: softwareSvc,
+	}
+}
+
+
+// IngestPackageRequest Webhook 传入的单包元数据
+type IngestPackageRequest struct {
+	SoftwareName  string `json:"software_name"`
+	CategoryName  string `json:"category_name"`
+	CategoryID    int64  `json:"category_id"`
+	Version       string `json:"version"`
+	OS            string `json:"os"`
+	Arch          string `json:"arch"`
+	SHA256        string `json:"sha256"`
+	SizeBytes     int64  `json:"size_bytes"`
+	LocalFilePath string `json:"local_file_path"`
+	LocalFileName string `json:"local_file_name"`
+	Changelog     string `json:"changelog"`
+	PublishTime   string `json:"publish_time"`
+	TagType       int    `json:"tag_type"` // 1: 稳定版, 2: 测试版
+}
+
+// IngestPackage 接收 soft-sync 的 Webhook 推送，原子性入库
+func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, error) {
+	if req.SoftwareName == "" || req.Version == "" || req.LocalFilePath == "" {
+		return nil, fmt.Errorf("software_name, version and local_file_path are required")
+	}
+
+	if req.TagType <= 0 {
+		req.TagType = 1 // 默认为稳定版
+	}
+	if req.PublishTime == "" {
+		req.PublishTime = time.Now().Format("2006-01-02")
+	}
+	if req.OS == "" {
+		req.OS = "Windows"
+	}
+	if req.Arch == "" {
+		req.Arch = "x64"
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	// 1. 确保分类存在
+	categoryID := req.CategoryID
+	if categoryID <= 0 {
+		if req.CategoryName == "" {
+			req.CategoryName = "常用工具"
+		}
+		// 查找或创建分类
+		err := tx.QueryRow("SELECT id FROM tool_category WHERE name = ?", req.CategoryName).Scan(&categoryID)
+		if err == sql.ErrNoRows {
+			res, err := tx.Exec("INSERT INTO tool_category (name, sort, status) VALUES (?, 0, 1)", req.CategoryName)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create category %s: %w", req.CategoryName, err)
+			}
+			categoryID, _ = res.LastInsertId()
+		} else if err != nil {
+			return nil, fmt.Errorf("failed to query category: %w", err)
+		}
+	}
+
+	// 2. 查找或创建软件主表记录
+	var softwareID int64
+	var currentLatestVer string
+	err = tx.QueryRow("SELECT id, latest_ver FROM tool_software WHERE name = ?", req.SoftwareName).Scan(&softwareID, &currentLatestVer)
+	if err == sql.ErrNoRows {
+		res, err := tx.Exec(`
+			INSERT INTO tool_software (category_id, name, desc, latest_ver, status, update_time)
+			VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
+		`, categoryID, req.SoftwareName, req.Changelog, req.Version)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create software %s: %w", req.SoftwareName, err)
+		}
+		softwareID, _ = res.LastInsertId()
+	} else if err != nil {
+		return nil, fmt.Errorf("failed to query software: %w", err)
+	} else {
+		// 更新最新版本号与更新时间
+		_, _ = tx.Exec("UPDATE tool_software SET latest_ver = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?", req.Version, softwareID)
+	}
+
+	// 3. 检查当前软件包版本是否已存在
+	var pkgID int64
+	sizeFormatted := FormatFileSize(req.SizeBytes)
+	err = tx.QueryRow(`
+		SELECT id FROM tool_package 
+		WHERE software_id = ? AND version = ? AND os = ? AND arch = ?
+	`, softwareID, req.Version, req.OS, req.Arch).Scan(&pkgID)
+
+	if err == sql.ErrNoRows {
+		// 插入新版本包
+		res, err := tx.Exec(`
+			INSERT INTO tool_package (
+				software_id, version, os, arch, size, size_bytes, sha256,
+				local_file_path, local_file_name, file_status, tag_type,
+				changelog, publish_time, download_count
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)
+		`, softwareID, req.Version, req.OS, req.Arch, sizeFormatted, req.SizeBytes, strings.ToLower(req.SHA256),
+			req.LocalFilePath, req.LocalFileName, req.TagType, req.Changelog, req.PublishTime)
+		if err != nil {
+			return nil, fmt.Errorf("failed to insert package: %w", err)
+		}
+		pkgID, _ = res.LastInsertId()
+	} else if err != nil {
+		return nil, fmt.Errorf("failed to check package existence: %w", err)
+	} else {
+		// 已存在则更新文件路径、哈希与大小
+		_, err = tx.Exec(`
+			UPDATE tool_package SET
+				size = ?, size_bytes = ?, sha256 = ?, local_file_path = ?,
+				local_file_name = ?, file_status = 1, tag_type = ?, changelog = ?, publish_time = ?
+			WHERE id = ?
+		`, sizeFormatted, req.SizeBytes, strings.ToLower(req.SHA256), req.LocalFilePath,
+			req.LocalFileName, req.TagType, req.Changelog, req.PublishTime, pkgID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to update existing package: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	return &model.Package{
+		ID:            pkgID,
+		SoftwareID:    softwareID,
+		SoftwareName:  req.SoftwareName,
+		Version:       req.Version,
+		OS:            req.OS,
+		Arch:          req.Arch,
+		Size:          sizeFormatted,
+		SizeBytes:     req.SizeBytes,
+		SHA256:        strings.ToLower(req.SHA256),
+		LocalFilePath: req.LocalFilePath,
+		LocalFileName: req.LocalFileName,
+		FileStatus:    1,
+		TagType:       req.TagType,
+		Changelog:     req.Changelog,
+		PublishTime:   req.PublishTime,
+	}, nil
+}
+
+// SaveCatalogBatch 批量保存/更新软件大盘索引
+func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
+	if len(items) == 0 {
+		return nil
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT INTO tool_sync_catalog (id, name, publisher, latest_version, os, source, description, homepage, update_time)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name,
+			publisher = excluded.publisher,
+			latest_version = excluded.latest_version,
+			os = excluded.os,
+			source = excluded.source,
+			description = excluded.description,
+			homepage = excluded.homepage,
+			update_time = CURRENT_TIMESTAMP
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for _, item := range items {
+		_, err := stmt.Exec(
+			item.ID, item.Name, item.Publisher, item.LatestVersion,
+			item.OS, item.Source, item.Description, item.Homepage,
+		)
+		if err != nil {
+			return fmt.Errorf("failed to save catalog item %s: %w", item.ID, err)
+		}
+	}
+
+	return tx.Commit()
+}
+
+// ListCatalog 查询软件大盘列表 (支持按名称/ID搜索、操作系统过滤、数据源过滤及分页)
+func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, pageSize int) ([]*model.SyncCatalog, int, error) {
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
+
+	var conditions []string
+	var args []interface{}
+
+	if keyword != "" {
+		conditions = append(conditions, "(c.name LIKE ? OR c.id LIKE ? OR c.publisher LIKE ?)")
+		searchTerm := "%" + keyword + "%"
+		args = append(args, searchTerm, searchTerm, searchTerm)
+	}
+	if osFilter != "" && osFilter != "all" {
+		conditions = append(conditions, "LOWER(c.os) = LOWER(?)")
+		args = append(args, osFilter)
+	}
+	if sourceFilter != "" && sourceFilter != "all" {
+		conditions = append(conditions, "c.source = ?")
+		args = append(args, sourceFilter)
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	// 统计总数
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM tool_sync_catalog c %s", whereClause)
+	var total int
+	if err := s.db.QueryRow(countQuery, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	// 查询列表，左联 tool_sync_subscription 判断是否已订阅
+	query := fmt.Sprintf(`
+		SELECT c.id, c.name, c.publisher, c.latest_version, c.os, c.source, c.description, c.homepage, c.update_time,
+		       CASE WHEN s.software_id IS NOT NULL THEN 1 ELSE 0 END AS is_subscribed
+		FROM tool_sync_catalog c
+		LEFT JOIN tool_sync_subscription s ON c.id = s.software_id
+		%s
+		ORDER BY c.name ASC
+		LIMIT ? OFFSET ?
+	`, whereClause)
+
+	queryArgs := append(args, pageSize, offset)
+	rows, err := s.db.Query(query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var list []*model.SyncCatalog
+	for rows.Next() {
+		var item model.SyncCatalog
+		var isSub int
+		if err := rows.Scan(
+			&item.ID, &item.Name, &item.Publisher, &item.LatestVersion,
+			&item.OS, &item.Source, &item.Description, &item.Homepage,
+			&item.UpdateTime, &isSub,
+		); err != nil {
+			return nil, 0, err
+		}
+		item.IsSubscribed = (isSub == 1)
+		list = append(list, &item)
+	}
+
+	return list, total, nil
+}
+
+// Subscribe 开启软件自动同步订阅
+func (s *SyncService) Subscribe(softwareID string, categoryID int64, keepVersions int) error {
+	if softwareID == "" {
+		return fmt.Errorf("software_id is required")
+	}
+	if categoryID <= 0 {
+		categoryID = 1
+	}
+	if keepVersions <= 0 {
+		keepVersions = 2
+	}
+
+	_, err := s.db.Exec(`
+		INSERT INTO tool_sync_subscription (software_id, enabled, category_id, keep_versions, last_sync_status)
+		VALUES (?, 1, ?, ?, 'PENDING')
+		ON CONFLICT(software_id) DO UPDATE SET
+			enabled = 1,
+			category_id = excluded.category_id,
+			keep_versions = excluded.keep_versions
+	`, softwareID, categoryID, keepVersions)
+
+	return err
+}
+
+// Unsubscribe 取消或暂停软件订阅
+func (s *SyncService) Unsubscribe(softwareID string) error {
+	_, err := s.db.Exec("DELETE FROM tool_sync_subscription WHERE software_id = ?", softwareID)
+	return err
+}
+
+// ListSubscriptions 查询当前全部已订阅软件列表
+func (s *SyncService) ListSubscriptions() ([]*model.SyncSubscription, error) {
+	rows, err := s.db.Query(`
+		SELECT s.software_id, c.name, c.os, c.source, c.latest_version, s.enabled,
+		       s.category_id, IFNULL(cat.name, '') AS category_name, s.keep_versions,
+		       s.last_sync_time, s.last_sync_status, s.error_msg
+		FROM tool_sync_subscription s
+		JOIN tool_sync_catalog c ON s.software_id = c.id
+		LEFT JOIN tool_category cat ON s.category_id = cat.id
+		ORDER BY s.software_id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var list []*model.SyncSubscription
+	for rows.Next() {
+		var sub model.SyncSubscription
+		var lastTime sql.NullTime
+		if err := rows.Scan(
+			&sub.SoftwareID, &sub.SoftwareName, &sub.OS, &sub.Source, &sub.LatestVersion,
+			&sub.Enabled, &sub.CategoryID, &sub.CategoryName, &sub.KeepVersions,
+			&lastTime, &sub.LastSyncStatus, &sub.ErrorMsg,
+		); err != nil {
+			return nil, err
+		}
+		if lastTime.Valid {
+			sub.LastSyncTime = &lastTime.Time
+		}
+		list = append(list, &sub)
+	}
+
+	return list, nil
+}
+
+// GetEnabledSubscriptions 获取所有处于启用状态的待同步软件清单 (供 soft-sync 执行器调用)
+func (s *SyncService) GetEnabledSubscriptions() ([]*model.SyncSubscription, error) {
+	rows, err := s.db.Query(`
+		SELECT s.software_id, c.name, c.os, c.source, c.latest_version, s.enabled,
+		       s.category_id, IFNULL(cat.name, '') AS category_name, s.keep_versions
+		FROM tool_sync_subscription s
+		JOIN tool_sync_catalog c ON s.software_id = c.id
+		LEFT JOIN tool_category cat ON s.category_id = cat.id
+		WHERE s.enabled = 1
+		ORDER BY s.software_id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var list []*model.SyncSubscription
+	for rows.Next() {
+		var sub model.SyncSubscription
+		if err := rows.Scan(
+			&sub.SoftwareID, &sub.SoftwareName, &sub.OS, &sub.Source, &sub.LatestVersion,
+			&sub.Enabled, &sub.CategoryID, &sub.CategoryName, &sub.KeepVersions,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, &sub)
+	}
+
+	return list, nil
+}

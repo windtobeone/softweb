@@ -62,6 +62,7 @@ func main() {
 	packageSvc := service.NewPackageService(db, storageSvc, softwareSvc)
 	noticeSvc := service.NewNoticeService(db)
 	statsSvc := service.NewStatsService(db, storageSvc)
+	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc)
 
 	// 4. Initialize Middlewares & Handlers
 	ipFilter := middleware.NewIPFilter(cfg)
@@ -73,6 +74,7 @@ func main() {
 	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter)
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
+	syncHandler := handler.NewSyncHandler(cfg, syncSvc, nil) // scheduler can be attached when sync daemon runs
 
 	// 5. Setup Router & Embedded Static Files
 	router := handler.NewRouter(
@@ -85,8 +87,10 @@ func main() {
 		packageHandler,
 		noticeHandler,
 		statsHandler,
+		syncHandler,
 		web.GetSubFS(),
 	)
+
 
 	serverAddr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	srv := &http.Server{

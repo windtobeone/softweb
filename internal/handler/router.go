@@ -21,6 +21,7 @@ type Router struct {
 	packageHandler  *PackageHandler
 	noticeHandler   *NoticeHandler
 	statsHandler    *StatsHandler
+	syncHandler     *SyncHandler
 	webFS           fs.FS
 }
 
@@ -34,6 +35,7 @@ func NewRouter(
 	packageHandler *PackageHandler,
 	noticeHandler *NoticeHandler,
 	statsHandler *StatsHandler,
+	syncHandler *SyncHandler,
 	webFS fs.FS,
 ) *Router {
 	return &Router{
@@ -46,6 +48,7 @@ func NewRouter(
 		packageHandler:  packageHandler,
 		noticeHandler:   noticeHandler,
 		statsHandler:    statsHandler,
+		syncHandler:     syncHandler,
 		webFS:           webFS,
 	}
 }
@@ -64,6 +67,11 @@ func (rt *Router) Setup() http.Handler {
 	mux.HandleFunc("/api/v1/software/detail", rt.softwareHandler.DetailPublic)
 	mux.HandleFunc("/api/v1/package/local-download", rt.packageHandler.Download)
 
+	// 2. Internal Webhook Ingestion Endpoint (Protected by X-Internal-Secret)
+	if rt.syncHandler != nil {
+		mux.HandleFunc("/api/v1/internal/package/ingest", rt.syncHandler.IngestPackage)
+	}
+
 	// Custom icon file serving
 	mux.HandleFunc("/api/v1/icons/", func(w http.ResponseWriter, r *http.Request) {
 		iconFile := strings.TrimPrefix(r.URL.Path, "/api/v1/icons/")
@@ -76,7 +84,7 @@ func (rt *Router) Setup() http.Handler {
 		http.ServeFile(w, r, fullPath)
 	})
 
-	// 2. Admin Protected API Routes (Requires Session / Admin Token)
+	// 3. Admin Protected API Routes (Requires Session / Admin Token)
 	adminAuth := rt.sessionStore.AuthMiddleware
 
 	// Admin Auth
@@ -101,11 +109,10 @@ func (rt *Router) Setup() http.Handler {
 
 	// Admin Software
 	mux.Handle("/api/v1/admin/software/list", adminAuth(http.HandlerFunc(rt.softwareHandler.ListAdmin)))
-	mux.Handle("/api/v1/admin/software/detail", adminAuth(http.HandlerFunc(rt.softwareHandler.DetailAdmin)))
-	mux.Handle("/api/v1/admin/software/upload-icon", adminAuth(http.HandlerFunc(rt.softwareHandler.UploadIcon)))
-	mux.Handle("/api/v1/admin/software/cleanup-empty", adminAuth(http.HandlerFunc(rt.softwareHandler.CleanupEmpty)))
 	mux.Handle("/api/v1/software", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
+		case http.MethodGet:
+			rt.softwareHandler.DetailAdmin(w, r)
 		case http.MethodPost:
 			rt.softwareHandler.Create(w, r)
 		case http.MethodPut:
@@ -118,10 +125,7 @@ func (rt *Router) Setup() http.Handler {
 	})))
 
 	// Admin Packages
-	mux.Handle("/api/v1/admin/package/list", adminAuth(http.HandlerFunc(rt.packageHandler.List)))
 	mux.Handle("/api/v1/package/upload", adminAuth(http.HandlerFunc(rt.packageHandler.Upload)))
-	mux.Handle("/api/v1/package/scan-local", adminAuth(http.HandlerFunc(rt.packageHandler.ScanLocal)))
-	mux.Handle("/api/v1/package/import-local", adminAuth(http.HandlerFunc(rt.packageHandler.ImportLocal)))
 	mux.Handle("/api/v1/package/check-file", adminAuth(http.HandlerFunc(rt.packageHandler.CheckFile)))
 	mux.Handle("/api/v1/package", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -154,7 +158,17 @@ func (rt *Router) Setup() http.Handler {
 	// Admin Stats
 	mux.Handle("/api/v1/admin/stats", adminAuth(http.HandlerFunc(rt.statsHandler.GetStats)))
 
-	// 3. Static Web Pages & Assets from embedded FS
+	// Admin Sync & Subscription Management
+	if rt.syncHandler != nil {
+		mux.Handle("/api/v1/admin/sync/catalog", adminAuth(http.HandlerFunc(rt.syncHandler.ListCatalog)))
+		mux.Handle("/api/v1/admin/sync/subscribe", adminAuth(http.HandlerFunc(rt.syncHandler.Subscribe)))
+		mux.Handle("/api/v1/admin/sync/unsubscribe", adminAuth(http.HandlerFunc(rt.syncHandler.Unsubscribe)))
+		mux.Handle("/api/v1/admin/sync/subscriptions", adminAuth(http.HandlerFunc(rt.syncHandler.ListSubscriptions)))
+		mux.Handle("/api/v1/admin/sync/trigger", adminAuth(http.HandlerFunc(rt.syncHandler.TriggerSync)))
+		mux.Handle("/api/v1/admin/sync/status", adminAuth(http.HandlerFunc(rt.syncHandler.GetStatus)))
+	}
+
+	// 4. Static Web Pages & Assets from embedded FS
 	if rt.webFS != nil {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			path := strings.TrimPrefix(r.URL.Path, "/")

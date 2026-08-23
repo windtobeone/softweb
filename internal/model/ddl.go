@@ -58,9 +58,48 @@ CREATE TABLE IF NOT EXISTS tool_download_log (
     downloaded_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS tool_sync_catalog (
+    id VARCHAR(100) PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    publisher VARCHAR(100) DEFAULT '',
+    latest_version VARCHAR(50) NOT NULL DEFAULT '',
+    os VARCHAR(20) NOT NULL,
+    source VARCHAR(20) NOT NULL,
+    description TEXT DEFAULT '',
+    homepage VARCHAR(255) DEFAULT '',
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tool_sync_subscription (
+    software_id VARCHAR(100) PRIMARY KEY,
+    enabled TINYINT NOT NULL DEFAULT 1,
+    category_id INTEGER NOT NULL DEFAULT 1,
+    keep_versions INTEGER NOT NULL DEFAULT 2,
+    last_sync_time DATETIME,
+    last_sync_status VARCHAR(20) DEFAULT 'PENDING',
+    error_msg TEXT DEFAULT '',
+    FOREIGN KEY(software_id) REFERENCES tool_sync_catalog(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS tool_sync_state (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    software_id VARCHAR(100) NOT NULL,
+    version VARCHAR(50) NOT NULL,
+    os VARCHAR(20) NOT NULL,
+    arch VARCHAR(20) NOT NULL,
+    sha256 VARCHAR(255) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    error_message TEXT DEFAULT '',
+    synced_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_software_category ON tool_software(category_id);
 CREATE INDEX IF NOT EXISTS idx_software_name ON tool_software(name);
 CREATE INDEX IF NOT EXISTS idx_package_software ON tool_package(software_id);
 CREATE INDEX IF NOT EXISTS idx_package_os ON tool_package(os);
 CREATE INDEX IF NOT EXISTS idx_package_sha256 ON tool_package(sha256);
+CREATE INDEX IF NOT EXISTS idx_sync_catalog_os ON tool_sync_catalog(os);
+CREATE INDEX IF NOT EXISTS idx_sync_catalog_name ON tool_sync_catalog(name);
+CREATE INDEX IF NOT EXISTS idx_sync_state_soft_ver ON tool_sync_state(software_id, version);
 `
+

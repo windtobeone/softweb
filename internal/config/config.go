@@ -32,11 +32,61 @@ type StorageConfig struct {
 	IconsDir        string `yaml:"icons_dir"`
 }
 
+// SyncConfig 自动化同步全局调度配置
+type SyncConfig struct {
+	Cron                string `yaml:"cron"`                  // Cron 表达式, 如 "0 2 * * *"
+	Concurrency         int    `yaml:"concurrency"`           // 最大并发下载任务数
+	KeepVersionsDefault int    `yaml:"keep_versions_default"` // 默认历史版本保留数
+	Proxy               string `yaml:"proxy"`                 // 可选备用代理: "http://127.0.0.1:7890" 或 SOCKS5
+}
+
+// WingetSourceConfig Winget 仓库配置
+type WingetSourceConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	RepoURL  string `yaml:"repo_url"`
+	CacheDir string `yaml:"cache_dir"`
+}
+
+// BrewCaskSourceConfig Homebrew Cask 镜像配置
+type BrewCaskSourceConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	APIURL  string `yaml:"api_url"`
+}
+
+// CustomSourceConfig 国内自定义官方源配置
+type CustomSourceConfig struct {
+	Enabled bool     `yaml:"enabled"`
+	Apps    []string `yaml:"apps"`
+}
+
+// SourcesConfig 多平台数据源配置
+type SourcesConfig struct {
+	Winget   WingetSourceConfig   `yaml:"winget"`
+	BrewCask BrewCaskSourceConfig `yaml:"brew_cask"`
+	Custom   CustomSourceConfig   `yaml:"custom"`
+}
+
+// WebhookConfig 内部通信 Webhook 配置
+type WebhookConfig struct {
+	SoftWebIngestURL string `yaml:"softweb_ingest_url"`
+	InternalSecret   string `yaml:"internal_secret"`
+}
+
+// NotifyConfig 告警推送配置
+type NotifyConfig struct {
+	WeComWebhook    string `yaml:"wecom_webhook"`
+	DingTalkWebhook string `yaml:"dingtalk_webhook"`
+}
+
 type Config struct {
 	ConfigPath string        `yaml:"-"`
 	Server     ServerConfig  `yaml:"server"`
 	Auth       AuthConfig    `yaml:"auth"`
 	Storage    StorageConfig `yaml:"storage"`
+	Sync       SyncConfig    `yaml:"sync"`
+	Sources    SourcesConfig `yaml:"sources"`
+	Webhook    WebhookConfig `yaml:"webhook"`
+	Notify     NotifyConfig  `yaml:"notify"`
 }
 
 func DefaultConfig() *Config {
@@ -65,6 +115,35 @@ func DefaultConfig() *Config {
 			DBPath:          "./storage/db/soft.db",
 			MaxUploadSizeMB: 4096, // 4GB
 			IconsDir:        "./storage/icons",
+		},
+		Sync: SyncConfig{
+			Cron:                "0 2 * * *",
+			Concurrency:         3,
+			KeepVersionsDefault: 2,
+			Proxy:               "",
+		},
+		Sources: SourcesConfig{
+			Winget: WingetSourceConfig{
+				Enabled:  true,
+				RepoURL:  "https://github.com/microsoft/winget-pkgs.git",
+				CacheDir: "./storage/cache/winget-pkgs",
+			},
+			BrewCask: BrewCaskSourceConfig{
+				Enabled: true,
+				APIURL:  "https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api/cask.json",
+			},
+			Custom: CustomSourceConfig{
+				Enabled: true,
+				Apps:    []string{"wechat", "wpsoffice"},
+			},
+		},
+		Webhook: WebhookConfig{
+			SoftWebIngestURL: "http://127.0.0.1:8080/api/v1/internal/package/ingest",
+			InternalSecret:   "softweb-secure-internal-secret-token",
+		},
+		Notify: NotifyConfig{
+			WeComWebhook:    "",
+			DingTalkWebhook: "",
 		},
 	}
 }
@@ -129,6 +208,12 @@ func LoadConfig(path string) (*Config, error) {
 	if db := os.Getenv("SOFTWEB_DB_PATH"); db != "" {
 		cfg.Storage.DBPath = db
 	}
+	if secret := os.Getenv("SOFTWEB_INTERNAL_SECRET"); secret != "" {
+		cfg.Webhook.InternalSecret = secret
+	}
+	if proxy := os.Getenv("SOFTWEB_SYNC_PROXY"); proxy != "" {
+		cfg.Sync.Proxy = proxy
+	}
 
 	// Ensure directories exist
 	if err := os.MkdirAll(cfg.Storage.RootDir, 0755); err != nil {
@@ -142,6 +227,11 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if err := os.MkdirAll(cfg.Storage.IconsDir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create icons directory %s: %w", cfg.Storage.IconsDir, err)
+	}
+	if cfg.Sources.Winget.CacheDir != "" {
+		if err := os.MkdirAll(cfg.Sources.Winget.CacheDir, 0755); err != nil {
+			return nil, fmt.Errorf("failed to create winget cache directory %s: %w", cfg.Sources.Winget.CacheDir, err)
+		}
 	}
 
 	return cfg, nil

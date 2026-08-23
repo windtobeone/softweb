@@ -1,0 +1,114 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"softweb/internal/bus"
+	"softweb/internal/config"
+	"softweb/internal/database"
+	"softweb/internal/logger"
+	"softweb/internal/scheduler"
+)
+
+const AppVersion = "v1.0.0"
+
+func main() {
+	configPath := flag.String("config", "config.yaml", "配置文件路径")
+	runOnce := flag.Bool("run-once", false, "单次运行模式 (执行一轮同步后退出)")
+	targetsFlag := flag.String("targets", "", "指定同步的软件ID列表 (逗号分隔，如: 7zip.7zip,Microsoft.VisualStudioCode)")
+	showVer := flag.Bool("version", false, "查看版本号")
+	flag.Parse()
+
+	if *showVer {
+		fmt.Printf("soft-sync %s (Cross-Platform Software Sync Engine)\n", AppVersion)
+		return
+	}
+
+	log.Println("==================================================================")
+	log.Printf("  soft-sync %s - 全平台软件自动化同步引擎 (Sync Engine)  \n", AppVersion)
+	log.Println("==================================================================")
+
+	// 1. 加载全局配置
+	cfg, err := config.LoadConfig(*configPath)
+	if err != nil {
+		log.Fatalf("[Config] Failed to load config: %v", err)
+	}
+	log.Printf("[Config] Storage root: %s", cfg.Storage.RootDir)
+	log.Printf("[Config] SoftWeb Ingest URL: %s", cfg.Webhook.SoftWebIngestURL)
+	log.Printf("[Config] Winget Cache Dir: %s", cfg.Sources.Winget.CacheDir)
+	log.Printf("[Config] Max Concurrency: %d", cfg.Sync.Concurrency)
+
+	// 2. 初始化 SQLite 状态数据库
+	db, err := database.InitDB(cfg)
+	if err != nil {
+		log.Fatalf("[Database] Failed to init database: %v", err)
+	}
+	defer db.Close()
+
+	// 3. 初始化事件驱动总线 (EventBus)
+	eb := bus.NewEventBus(cfg.Sync.Concurrency * 10)
+	defer eb.Close()
+
+	// 4. 注册全局事件日志记录器
+	logger.NewEventLogger(eb)
+
+	// 5. 初始化调度器
+	sch := scheduler.NewScheduler(eb, cfg)
+
+	var targetList []string
+	if *targetsFlag != "" {
+		for _, t := range strings.Split(*targetsFlag, ",") {
+			t = strings.TrimSpace(t)
+			if t != "" {
+				targetList = append(targetList, t)
+			}
+		}
+	}
+
+	// 6. 执行模式判断
+	if *runOnce {
+		log.Println("[Main] Starting single-run sync mode...")
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+
+		doneChan := make(chan *bus.SyncDonePayload, 1)
+		eb.Subscribe(bus.EventSyncDone, func(ctx context.Context, event bus.Event) error {
+			if payload, ok := event.Payload.(*bus.SyncDonePayload); ok {
+				doneChan <- payload
+			}
+			return nil
+		})
+
+		_, err := sch.TriggerSync(ctx, "cli_run_once", targetList...)
+		if err != nil {
+			log.Fatalf("[Main] Failed to trigger sync: %v", err)
+		}
+
+		select {
+		case donePayload := <-doneChan:
+			log.Printf("[Main] Sync cycle completed: Total=%d, Success=%d, Failed=%d in %v",
+				donePayload.TotalTasks, donePayload.SucceedTasks, donePayload.FailedTasks, donePayload.Duration)
+		case <-ctx.Done():
+			log.Fatalf("[Main] Sync run-once timed out after 30 minutes")
+		}
+		return
+	}
+
+	// 常驻 Daemon 模式
+	log.Printf("[Main] soft-sync daemon started (Cron schedule: %s)", cfg.Sync.Cron)
+	stopChan := make(chan os.Signal, 1)
+	signal.Notify(stopChan, os.Interrupt, syscall.SIGTERM)
+
+	<-stopChan
+	log.Println("[Main] Shutting down soft-sync daemon...")
+	sch.Stop()
+	log.Println("[Main] soft-sync exited cleanly.")
+}

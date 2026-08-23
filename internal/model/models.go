@@ -64,3 +64,47 @@ type DownloadLog struct {
 	UserAgent    string    `json:"user_agent"`
 	DownloadedAt time.Time `json:"downloaded_at"`
 }
+
+// SyncCatalog 软件全量大盘元数据模型
+type SyncCatalog struct {
+	ID            string    `json:"id"`             // 如 Microsoft.VisualStudioCode / wechat
+	Name          string    `json:"name"`           // 软件名称
+	Publisher     string    `json:"publisher"`      // 厂商/作者
+	LatestVersion string    `json:"latest_version"` // 最新版本号
+	OS            string    `json:"os"`             // Windows / macOS / Custom
+	Source        string    `json:"source"`         // winget / brew_cask / custom
+	Description   string    `json:"description"`
+	Homepage      string    `json:"homepage"`
+	UpdateTime    time.Time `json:"update_time"`
+	IsSubscribed  bool      `json:"is_subscribed,omitempty"` // 辅助字段: 当前是否已订阅
+}
+
+// SyncSubscription 软件同步订阅模型
+type SyncSubscription struct {
+	SoftwareID     string     `json:"software_id"`
+	SoftwareName   string     `json:"software_name,omitempty"`
+	OS             string     `json:"os,omitempty"`
+	Source         string     `json:"source,omitempty"`
+	LatestVersion  string     `json:"latest_version,omitempty"`
+	Enabled        int        `json:"enabled"`       // 1: 启用, 0: 暂停
+	CategoryID     int64      `json:"category_id"`   // 关联到 SoftWeb 的分类 ID
+	CategoryName   string     `json:"category_name,omitempty"`
+	KeepVersions   int        `json:"keep_versions"` // 保留历史版本数
+	LastSyncTime   *time.Time `json:"last_sync_time"`
+	LastSyncStatus string     `json:"last_sync_status"` // PENDING / RUNNING / SUCCESS / FAILED
+	ErrorMsg       string     `json:"error_msg"`
+}
+
+// SyncState 同步状态与历史记录模型
+type SyncState struct {
+	ID           int64     `json:"id"`
+	SoftwareID   string    `json:"software_id"`
+	Version      string    `json:"version"`
+	OS           string    `json:"os"`
+	Arch         string    `json:"arch"`
+	SHA256       string    `json:"sha256"`
+	Status       string    `json:"status"` // SUCCESS / FAILED
+	ErrorMessage string    `json:"error_message"`
+	SyncedAt     time.Time `json:"synced_at"`
+}
+
