@@ -19,6 +19,7 @@ import (
 	"softweb/internal/fetcher"
 	"softweb/internal/ingester_client"
 	"softweb/internal/logger"
+	"softweb/internal/notify"
 	"softweb/internal/parser"
 	"softweb/internal/scheduler"
 	"softweb/internal/service"
@@ -95,8 +96,12 @@ func main() {
 	// Task Coordinator (统计本轮任务进度并广播 EventSyncDone)
 	coordinator.NewCoordinator(eb)
 
+	// Notifier (多渠道异常告警与汇总推送)
+	notify.NewNotifier(eb, cfg)
+
 	// Scheduler
 	sch := scheduler.NewScheduler(eb, cfg)
+
 
 	// 6. 如果是纯扫描大盘模式
 	if *syncCatalog {

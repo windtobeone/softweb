@@ -72,11 +72,38 @@ type WebhookConfig struct {
 	InternalSecret   string `yaml:"internal_secret"`
 }
 
+// WeComNotifyConfig 企业微信机器人配置
+type WeComNotifyConfig struct {
+	Enabled    bool   `yaml:"enabled"`
+	WebhookURL string `yaml:"webhook_url"`
+}
+
+// DingTalkNotifyConfig 钉钉机器人配置
+type DingTalkNotifyConfig struct {
+	Enabled    bool   `yaml:"enabled"`
+	WebhookURL string `yaml:"webhook_url"`
+}
+
+// EmailNotifyConfig 邮件通知配置
+type EmailNotifyConfig struct {
+	Enabled  bool     `yaml:"enabled"`
+	SMTPHost string   `yaml:"smtp_host"`
+	SMTPPort int      `yaml:"smtp_port"`
+	Username string   `yaml:"username"`
+	Password string   `yaml:"password"`
+	From     string   `yaml:"from"`
+	To       []string `yaml:"to"`
+}
+
 // NotifyConfig 告警推送配置
 type NotifyConfig struct {
-	WeComWebhook    string `yaml:"wecom_webhook"`
-	DingTalkWebhook string `yaml:"dingtalk_webhook"`
+	WeComWebhook    string               `yaml:"wecom_webhook"` // 兼容扁平字段
+	DingTalkWebhook string               `yaml:"dingtalk_webhook"`
+	WeCom           WeComNotifyConfig    `yaml:"wecom"`
+	DingTalk        DingTalkNotifyConfig `yaml:"dingtalk"`
+	Email           EmailNotifyConfig    `yaml:"email"`
 }
+
 
 type Config struct {
 	ConfigPath string        `yaml:"-"`

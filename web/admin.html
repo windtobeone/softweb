@@ -73,7 +73,9 @@
         <button class="tab-btn" data-tab="health" onclick="switchTab('health', this)">🔍 本地文件健康体检</button>
         <button class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)">🗂️ 分类管理</button>
         <button class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)">📢 公告管理</button>
+        <button class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)">🔄 自动化同步大盘</button>
       </div>
+
 
       <!-- Tab 1: 软件管理 -->
       <div id="tab-software" class="tab-content">
@@ -223,7 +225,79 @@
         </div>
       </div>
 
+      <!-- Tab 6: 自动化同步大盘 -->
+      <div id="tab-sync" class="tab-content" style="display: none;">
+        <div class="grid grid-cols-4 gap-4 mb-4">
+          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+            <div class="text-xs text-muted">🔄 同步引擎状态</div>
+            <div class="text-base font-bold flex items-center gap-2 mt-1" id="syncEngineStatusBadge">
+              <span class="badge badge-success">运行就绪 (Idle)</span>
+            </div>
+          </div>
+          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+            <div class="text-xs text-muted">🌐 全平台大盘总收录</div>
+            <div class="text-lg font-bold text-primary mt-1" id="syncCatalogTotalCount">- 款</div>
+          </div>
+          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+            <div class="text-xs text-muted">📌 已开启自动同步</div>
+            <div class="text-lg font-bold text-warning mt-1" id="syncSubscribedCount">- 款</div>
+          </div>
+          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+            <div class="text-xs text-muted">⚡ 批量操作</div>
+            <button class="btn btn-primary btn-sm mt-1 w-full" onclick="triggerManualSync()">🚀 立即触发全量同步</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <div class="flex items-center gap-3">
+            <input type="text" id="syncSearchKeyword" class="form-input" placeholder="搜索软件 ID、名称、发行商..." style="width: 18rem;" oninput="debounceLoadSyncCatalog()">
+            <select id="syncOSFilter" class="form-select" style="width: 9rem;" onchange="loadSyncCatalog(1)">
+              <option value="">全部操作系统</option>
+              <option value="Windows">Windows</option>
+              <option value="macOS">macOS</option>
+            </select>
+            <select id="syncSourceFilter" class="form-select" style="width: 9.5rem;" onchange="loadSyncCatalog(1)">
+              <option value="">全部元数据源</option>
+              <option value="winget">Winget (官方)</option>
+              <option value="brew_cask">Homebrew Cask</option>
+              <option value="custom">国内源 (微信/WPS)</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)">🔄 刷新大盘列表</button>
+          </div>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>软件 ID</th>
+                <th>软件名称</th>
+                <th>发行商</th>
+                <th>平台</th>
+                <th>来源</th>
+                <th>最新可用版本</th>
+                <th>同步订阅状态</th>
+                <th style="text-align: right;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="adminSyncCatalogTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="flex items-center justify-between mt-4">
+          <div class="text-xs text-muted" id="syncCatalogPaginationInfo">显示第 0 至 0 条</div>
+          <div class="flex items-center gap-2">
+            <button class="btn btn-secondary btn-sm" id="syncCatalogPrevBtn" onclick="changeSyncPage(-1)">上一页</button>
+            <span class="text-sm" id="syncCatalogPageNum" style="padding: 0 0.5rem;">1</span>
+            <button class="btn btn-secondary btn-sm" id="syncCatalogNextBtn" onclick="changeSyncPage(1)">下一页</button>
+          </div>
+        </div>
+      </div>
+
     </div>
+
 
   </main>
 
@@ -637,7 +711,9 @@
       if (tabName === 'categories') loadAdminCategories();
       if (tabName === 'notices') loadAdminNotices();
       if (tabName === 'software') loadAdminSoftwares();
+      if (tabName === 'sync') loadSyncTab();
     }
+
 
     function closeModal(id) {
       document.getElementById(id).style.display = 'none';
@@ -1441,6 +1517,178 @@
         showToast(err.message, 'error');
       }
     }
+
+    // --- Sync Tab (自动化同步大盘) ---
+    let syncCurrentPage = 1;
+    const syncPageSize = 15;
+    let syncTotalCount = 0;
+    let syncDebounceTimer = null;
+    let subscribedMap = new Map();
+
+    async function loadSyncTab() {
+      await loadSyncStatus();
+      await loadSyncCatalog(1);
+    }
+
+    async function loadSyncStatus() {
+      try {
+        const [statusRes, subRes] = await Promise.all([
+          fetchAPI('/api/v1/admin/sync/status'),
+          fetchAPI('/api/v1/admin/sync/subscriptions')
+        ]);
+
+        const isRunning = statusRes?.data?.is_running;
+        const statusBadge = document.getElementById('syncEngineStatusBadge');
+        if (statusBadge) {
+          statusBadge.innerHTML = isRunning 
+            ? '<span class="badge badge-warning">🔄 同步进行中 (Running)</span>' 
+            : '<span class="badge badge-success">运行就绪 (Idle)</span>';
+        }
+
+        subscribedMap.clear();
+        const subs = subRes?.data || [];
+        subs.forEach(s => subscribedMap.set(s.software_id, s));
+
+        const subCountEl = document.getElementById('syncSubscribedCount');
+        if (subCountEl) subCountEl.innerText = `${subs.length} 款`;
+      } catch (err) {
+        console.warn('Failed to load sync status:', err);
+      }
+    }
+
+    function debounceLoadSyncCatalog() {
+      if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = setTimeout(() => {
+        loadSyncCatalog(1);
+      }, 350);
+    }
+
+    async function loadSyncCatalog(page = 1) {
+      syncCurrentPage = page;
+      const keyword = document.getElementById('syncSearchKeyword')?.value.trim() || '';
+      const os = document.getElementById('syncOSFilter')?.value || '';
+      const source = document.getElementById('syncSourceFilter')?.value || '';
+
+      const tbody = document.getElementById('adminSyncCatalogTableBody');
+      if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">正在载入大盘数据...</td></tr>';
+
+      try {
+        const url = `/api/v1/admin/sync/catalog?keyword=${encodeURIComponent(keyword)}&os=${encodeURIComponent(os)}&source=${encodeURIComponent(source)}&page=${page}&page_size=${syncPageSize}`;
+        const res = await fetchAPI(url);
+        const list = res?.data?.list || [];
+        syncTotalCount = res?.data?.total || 0;
+
+        const totalCountEl = document.getElementById('syncCatalogTotalCount');
+        if (totalCountEl) totalCountEl.innerText = `${syncTotalCount.toLocaleString()} 款`;
+
+        const pageInfo = document.getElementById('syncCatalogPaginationInfo');
+        const startIdx = syncTotalCount === 0 ? 0 : (page - 1) * syncPageSize + 1;
+        const endIdx = Math.min(page * syncPageSize, syncTotalCount);
+        if (pageInfo) pageInfo.innerText = `显示第 ${startIdx} 至 ${endIdx} 条，共 ${syncTotalCount.toLocaleString()} 款`;
+
+        const pageNumEl = document.getElementById('syncCatalogPageNum');
+        if (pageNumEl) pageNumEl.innerText = `${page} / ${Math.max(1, Math.ceil(syncTotalCount / syncPageSize))}`;
+
+        document.getElementById('syncCatalogPrevBtn').disabled = page <= 1;
+        document.getElementById('syncCatalogNextBtn').disabled = page >= Math.ceil(syncTotalCount / syncPageSize);
+
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        if (list.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+          return;
+        }
+
+        list.forEach(item => {
+          const isSubscribed = subscribedMap.has(item.id);
+          const tr = document.createElement('tr');
+
+          let sourceBadge = '<span class="badge badge-info">Winget</span>';
+          if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew Cask</span>';
+          if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">国内官方源</span>';
+
+          let osBadge = '<span class="badge badge-info">Windows</span>';
+          if (item.os === 'macOS' || item.os === 'Mac') osBadge = '<span class="badge badge-warning">macOS</span>';
+
+          tr.innerHTML = `
+            <td><code>${item.id}</code></td>
+            <td class="font-bold">${item.name}</td>
+            <td class="text-xs text-muted">${item.publisher || '-'}</td>
+            <td>${osBadge}</td>
+            <td>${sourceBadge}</td>
+            <td><span class="badge badge-secondary">${item.latest_version || '-'}</span></td>
+            <td>${isSubscribed ? '<span class="badge badge-success">✅ 已开启自动同步</span>' : '<span class="badge badge-secondary">未订阅</span>'}</td>
+            <td style="text-align: right;">
+              <div class="flex items-center justify-end gap-2">
+                ${isSubscribed 
+                  ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${item.id}', false)">取消订阅</button>` 
+                  : `<button class="btn btn-primary btn-sm" onclick="toggleSyncSubscription('${item.id}', true)">+ 开启同步</button>`}
+                <button class="btn btn-secondary btn-sm" title="单独同步此软件" onclick="triggerManualSync('${item.id}')">⚡ 同步</button>
+              </div>
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (err) {
+        if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
+      }
+    }
+
+    function changeSyncPage(delta) {
+      const maxPage = Math.max(1, Math.ceil(syncTotalCount / syncPageSize));
+      const newPage = syncCurrentPage + delta;
+      if (newPage >= 1 && newPage <= maxPage) {
+        loadSyncCatalog(newPage);
+      }
+    }
+
+    async function toggleSyncSubscription(softwareId, subscribe) {
+      try {
+        if (subscribe) {
+          // 默认分类与保留版本
+          await fetchAPI('/api/v1/admin/sync/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              software_id: softwareId,
+              category_id: 1,
+              keep_versions: 2
+            })
+          });
+          showToast(`已成功订阅软件 [${softwareId}]`, 'success');
+        } else {
+          await fetchAPI('/api/v1/admin/sync/unsubscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ software_id: softwareId })
+          });
+          showToast(`已取消订阅软件 [${softwareId}]`, 'info');
+        }
+
+        await loadSyncStatus();
+        await loadSyncCatalog(syncCurrentPage);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function triggerManualSync(targetId = '') {
+      try {
+        const body = targetId ? { target_software_ids: [targetId] } : { target_software_ids: [] };
+        const res = await fetchAPI('/api/v1/admin/sync/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+
+        showToast(res.msg || '同步任务已成功触发并在后台执行！', 'success');
+        loadSyncStatus();
+      } catch (err) {
+        showToast(err.message, 'warning');
+      }
+    }
   </script>
 </body>
 </html>
+
