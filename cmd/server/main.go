@@ -11,11 +11,21 @@ import (
 	"syscall"
 	"time"
 
+	"softweb/internal/bus"
 	"softweb/internal/config"
+	"softweb/internal/coordinator"
 	"softweb/internal/database"
+	"softweb/internal/downloader"
+	"softweb/internal/fetcher"
 	"softweb/internal/handler"
+	"softweb/internal/ingester_client"
+	"softweb/internal/logger"
 	"softweb/internal/middleware"
+	"softweb/internal/notify"
+	"softweb/internal/parser"
+	"softweb/internal/scheduler"
 	"softweb/internal/service"
+	"softweb/internal/storage"
 	"softweb/web"
 )
 
@@ -55,7 +65,7 @@ func main() {
 	defer db.Close()
 	log.Println("[Database] SQLite initialized and schema verified successfully.")
 
-	// 3. Initialize Services
+	// 3. Initialize Core Services
 	storageSvc := service.NewStorageService(cfg)
 	categorySvc := service.NewCategoryService(db)
 	softwareSvc := service.NewSoftwareService(db, storageSvc)
@@ -64,7 +74,33 @@ func main() {
 	statsSvc := service.NewStatsService(db, storageSvc)
 	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc)
 
-	// 4. Initialize Middlewares & Handlers
+	// 4. Initialize EventBus & Automated Sync Pipeline
+	eb := bus.NewEventBus(cfg.Sync.Concurrency * 10)
+	defer eb.Close()
+
+	logger.NewEventLogger(eb)
+
+	// Fetchers: Winget, BrewCask, Custom
+	fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
+	fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
+	fetcher.NewCustomFetcher(eb, cfg, db, syncSvc)
+
+	// Parsers: Winget, BrewCask, Custom
+	parser.NewWingetParser(eb, db)
+	parser.NewBrewCaskParser(eb, db)
+	parser.NewCustomParser(eb, db)
+
+	// Downloader & Archiver
+	downloader.NewDownloader(eb, cfg)
+	storage.NewStorageArchiver(eb, cfg, db)
+	ingester_client.NewIngesterClient(eb, cfg)
+	coordinator.NewCoordinator(eb)
+	notify.NewNotifier(eb, cfg)
+
+	// Scheduler
+	sch := scheduler.NewScheduler(eb, cfg)
+
+	// 5. Initialize Middlewares & Handlers
 	ipFilter := middleware.NewIPFilter(cfg)
 	sessionStore := middleware.NewSessionStore(cfg)
 
@@ -74,9 +110,9 @@ func main() {
 	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter)
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
-	syncHandler := handler.NewSyncHandler(cfg, syncSvc, nil) // scheduler can be attached when sync daemon runs
+	syncHandler := handler.NewSyncHandler(cfg, syncSvc, sch) // Scheduler properly wired
 
-	// 5. Setup Router & Embedded Static Files
+	// 6. Setup Router & Embedded Static Files
 	router := handler.NewRouter(
 		cfg,
 		ipFilter,
@@ -91,7 +127,6 @@ func main() {
 		web.GetSubFS(),
 	)
 
-
 	serverAddr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	srv := &http.Server{
 		Addr:         serverAddr,
@@ -101,27 +136,28 @@ func main() {
 		IdleTimeout:  120 * time.Second,
 	}
 
-	// 6. Graceful Shutdown listener
-	stopChan := make(chan os.Signal, 1)
-	signal.Notify(stopChan, os.Interrupt, syscall.SIGTERM)
-
+	// 7. Start HTTP Server with Graceful Shutdown
 	go func() {
-		log.Printf("[Server] Starting HTTP server on http://%s", serverAddr)
-		log.Printf("[Server] Admin dashboard available at http://%s/admin.html", serverAddr)
+		log.Printf("[Server] SoftWeb listening on http://%s (LAN Distribution Hub Ready)", serverAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("[Server] Listen error: %v", err)
+			log.Fatalf("[Server] Failed to listen: %v", err)
 		}
 	}()
 
-	<-stopChan
-	log.Println("[Server] Shutting down gracefully...")
+	// Wait for interrupt signal to gracefully shutdown the server
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	log.Println("[Server] Shutting down SoftWeb server...")
+	sch.Stop()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Printf("[Server] Shutdown error: %v", err)
+		log.Fatalf("[Server] Forced to shutdown: %v", err)
 	}
 
-	log.Println("[Server] Stopped.")
+	log.Println("[Server] SoftWeb exited cleanly.")
 }
