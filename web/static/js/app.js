@@ -16,7 +16,7 @@ function toggleTheme() {
   localStorage.setItem('softweb_theme', isDark ? 'dark' : 'light');
 }
 
-// Toast Notifications
+// Toast Notifications (Component-Level Top-Center Floating Capsule)
 function showToast(message, type = 'info') {
   let container = document.getElementById('toast-container');
   if (!container) {
@@ -26,33 +26,61 @@ function showToast(message, type = 'info') {
     document.body.appendChild(container);
   }
 
+  // 组件级内联强制锁定顶部居中位置（彻底免疫任何外部 CSS 浏览器缓存）
+  container.style.cssText = 'position: fixed !important; top: 1.5rem !important; left: 50% !important; transform: translateX(-50%) !important; z-index: 99999 !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 0.6rem !important; pointer-events: none !important; width: auto !important; max-width: 90vw !important;';
+
   const toast = document.createElement('div');
   toast.className = 'toast';
   
   let icon = 'ℹ️';
-  let border = 'var(--border-color)';
+  let border = 'var(--border-color, #e5e7eb)';
+  let bg = 'var(--bg-card, #ffffff)';
   if (type === 'success') {
     icon = '✅';
-    border = 'var(--color-success)';
+    border = 'var(--color-success, #10b981)';
   } else if (type === 'error') {
     icon = '❌';
-    border = 'var(--color-danger)';
+    border = 'var(--color-danger, #ef4444)';
   } else if (type === 'warning') {
     icon = '⚠️';
-    border = 'var(--color-warning)';
+    border = 'var(--color-warning, #f59e0b)';
   }
 
-  toast.style.borderColor = border;
-  toast.innerHTML = `<span>${icon}</span> <span>${message}</span>`;
+  toast.style.cssText = `
+    pointer-events: auto !important;
+    padding: 0.65rem 1.5rem !important;
+    border-radius: 9999px !important;
+    background-color: ${bg} !important;
+    border: 1px solid ${border} !important;
+    box-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.18), 0 4px 6px -2px rgba(0, 0, 0, 0.08) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.5rem !important;
+    font-size: 0.875rem !important;
+    font-weight: 500 !important;
+    backdrop-filter: blur(8px) !important;
+    transform: translateY(-20px) scale(0.96);
+    opacity: 0;
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  `;
+  
+  toast.innerHTML = `<span style="font-size: 1rem; line-height: 1;">${icon}</span> <span>${message}</span>`;
   container.appendChild(toast);
+
+  // 触发入场平滑过渡
+  requestAnimationFrame(() => {
+    toast.style.transform = 'translateY(0) scale(1)';
+    toast.style.opacity = '1';
+  });
 
   setTimeout(() => {
     toast.style.opacity = '0';
-    toast.style.transform = 'translateY(-12px) scale(0.96)';
-    toast.style.transition = 'all 0.25s cubic-bezier(0.4, 0, 1, 1)';
-    setTimeout(() => toast.remove(), 250);
+    toast.style.transform = 'translateY(-16px) scale(0.95)';
+    toast.style.transition = 'all 0.22s cubic-bezier(0.4, 0, 1, 1)';
+    setTimeout(() => toast.remove(), 220);
   }, 2600);
 }
+
 
 
 // Copy SHA256 with robust dual-mode fallback (Secure Contexts + execCommand) and 1.2s feedback transition
