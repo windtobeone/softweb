@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
-title 触发单次软件自动化同步
+title Trigger Software Sync Once
 
 echo ===================================================================
-echo     正在执行一轮全自动软件同步 (拉取 -> 解析 -> 下载 -> 校验 -> 入库)
+echo   Running single-pass sync for subscribed targets...
 echo ===================================================================
 echo.
 
@@ -11,5 +11,5 @@ cd /d "%~dp0\.."
 .\soft-sync.exe -run-once
 
 echo.
-echo 本轮同步完成！
+echo Sync round complete.
 pause

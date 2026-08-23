@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
-title 全平台软件大盘元数据扫描与更新
+title Sync Software Catalog
 
 echo ===================================================================
-echo     正在扫描 Windows/macOS/国内源全量软件元数据并更新至大盘表...
+echo   Scanning all platform metadata and updating catalog table...
 echo ===================================================================
 echo.
 
@@ -11,5 +11,5 @@ cd /d "%~dp0\.."
 .\soft-sync.exe -sync-catalog
 
 echo.
-echo 扫描更新完毕！请在 SoftWeb 管理后台 [自动化同步大盘] 刷新查看。
+echo Catalog update complete.
 pause
