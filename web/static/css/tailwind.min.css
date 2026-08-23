@@ -343,34 +343,41 @@ tbody tr:hover {
   backdrop-filter: blur(8px);
 }
 
-/* Toast */
+/* Toast (Top-Center Capsule) */
 .toast-container {
   position: fixed;
-  bottom: 1.5rem;
-  right: 1.5rem;
-  z-index: 100;
+  top: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.6rem;
+  pointer-events: none;
 }
 
 .toast {
-  padding: 0.75rem 1.25rem;
-  border-radius: 0.5rem;
+  pointer-events: auto;
+  padding: 0.6rem 1.4rem;
+  border-radius: 9999px;
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.18), 0 4px 6px -2px rgba(0, 0, 0, 0.08);
   display: flex;
   align-items: center;
   gap: 0.5rem;
   font-size: 0.875rem;
-  animation: slideIn 0.2s ease-out;
+  font-weight: 500;
+  backdrop-filter: blur(8px);
+  animation: toastSlideDown 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes slideIn {
-  from { transform: translateY(20px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+@keyframes toastSlideDown {
+  from { transform: translateY(-24px) scale(0.96); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
 }
+
 
 /* Modal */
 .modal-backdrop {

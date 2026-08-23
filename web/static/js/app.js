@@ -48,10 +48,12 @@ function showToast(message, type = 'info') {
 
   setTimeout(() => {
     toast.style.opacity = '0';
-    toast.style.transition = 'opacity 0.3s ease';
-    setTimeout(() => toast.remove(), 300);
-  }, 2500);
+    toast.style.transform = 'translateY(-12px) scale(0.96)';
+    toast.style.transition = 'all 0.25s cubic-bezier(0.4, 0, 1, 1)';
+    setTimeout(() => toast.remove(), 250);
+  }, 2600);
 }
+
 
 // Copy SHA256 with robust dual-mode fallback (Secure Contexts + execCommand) and 1.2s feedback transition
 function copySHA256(text, btnElement) {
