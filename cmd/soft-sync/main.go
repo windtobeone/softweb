@@ -13,9 +13,16 @@ import (
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
+	"softweb/internal/coordinator"
 	"softweb/internal/database"
+	"softweb/internal/downloader"
+	"softweb/internal/fetcher"
+	"softweb/internal/ingester_client"
 	"softweb/internal/logger"
+	"softweb/internal/parser"
 	"softweb/internal/scheduler"
+	"softweb/internal/service"
+	"softweb/internal/storage"
 )
 
 const AppVersion = "v1.0.0"
@@ -24,6 +31,7 @@ func main() {
 	configPath := flag.String("config", "config.yaml", "配置文件路径")
 	runOnce := flag.Bool("run-once", false, "单次运行模式 (执行一轮同步后退出)")
 	targetsFlag := flag.String("targets", "", "指定同步的软件ID列表 (逗号分隔，如: 7zip.7zip,Microsoft.VisualStudioCode)")
+	syncCatalog := flag.Bool("sync-catalog", false, "仅扫描本地元数据并更新大盘表 tool_sync_catalog 后退出")
 	showVer := flag.Bool("version", false, "查看版本号")
 	flag.Parse()
 
@@ -60,8 +68,43 @@ func main() {
 	// 4. 注册全局事件日志记录器
 	logger.NewEventLogger(eb)
 
-	// 5. 初始化调度器
+	// 5. 初始化业务组件并挂载到 EventBus
+	storageSvc := service.NewStorageService(cfg)
+	softwareSvc := service.NewSoftwareService(db, storageSvc)
+	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc)
+
+	// Fetcher: Winget
+	wingetFetcher := fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
+
+	// Parser: Winget
+	parser.NewWingetParser(eb, db)
+
+	// Downloader
+	downloader.NewDownloader(eb, cfg)
+
+	// Storage Archiver
+	storage.NewStorageArchiver(eb, cfg, db)
+
+	// Ingester Webhook Client (向 SoftWeb 即时推送上架)
+	ingester_client.NewIngesterClient(eb, cfg)
+
+	// Task Coordinator (统计本轮任务进度并广播 EventSyncDone)
+	coordinator.NewCoordinator(eb)
+
+	// Scheduler
 	sch := scheduler.NewScheduler(eb, cfg)
+
+	// 6. 如果是纯扫描大盘模式
+	if *syncCatalog {
+		log.Println("[Main] Running catalog sync mode...")
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		if err := wingetFetcher.SyncCatalog(ctx); err != nil {
+			log.Fatalf("[Main] Catalog sync failed: %v", err)
+		}
+		log.Println("[Main] Catalog sync completed successfully.")
+		return
+	}
 
 	var targetList []string
 	if *targetsFlag != "" {
@@ -73,7 +116,7 @@ func main() {
 		}
 	}
 
-	// 6. 执行模式判断
+	// 7. 单次执行模式
 	if *runOnce {
 		log.Println("[Main] Starting single-run sync mode...")
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
@@ -102,7 +145,7 @@ func main() {
 		return
 	}
 
-	// 常驻 Daemon 模式
+	// 8. 常驻 Daemon 模式
 	log.Printf("[Main] soft-sync daemon started (Cron schedule: %s)", cfg.Sync.Cron)
 	stopChan := make(chan os.Signal, 1)
 	signal.Notify(stopChan, os.Interrupt, syscall.SIGTERM)
