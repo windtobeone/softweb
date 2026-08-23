@@ -38,7 +38,31 @@
       0%, 100% { opacity: 0.7; }
       50% { opacity: 1; }
     }
+
+    /* 表格与角标防换行排版优化 */
+    .table-container {
+      overflow-x: auto;
+    }
+    .table-container table {
+      width: 100%;
+      border-collapse: collapse;
+      white-space: nowrap;
+    }
+    .table-container table th,
+    .table-container table td {
+      white-space: nowrap;
+      vertical-align: middle;
+      padding: 0.75rem 0.85rem;
+    }
+    .badge {
+      white-space: nowrap !important;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.2;
+    }
   </style>
+
 </head>
 
 <body>
@@ -150,6 +174,9 @@
             <select id="packageSoftwareFilter" class="form-select" style="width: 14rem;" onchange="loadAdminPackages()">
               <option value="0">全部软件的版本包</option>
             </select>
+            <button id="batchDeletePackagesBtn" class="btn btn-danger btn-sm" style="display: none;" onclick="batchDeleteSelectedPackages()">
+              🗑️ 批量删除 (<span id="selectedPkgCount">0</span>)
+            </button>
           </div>
           <div class="flex items-center gap-2">
             <button class="btn btn-secondary" onclick="openScanLocalModal()">📂 扫盘导入已有文件</button>
@@ -161,21 +188,23 @@
           <table>
             <thead>
               <tr>
-                <th>ID</th>
-                <th>所属软件</th>
-                <th>版本号</th>
-                <th>系统 / 架构</th>
-                <th>文件大小</th>
-                <th>版本类型</th>
-                <th>文件状态</th>
-                <th>SHA256 哈希</th>
-                <th style="text-align: right;">操作</th>
+                <th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllPackagesCheckbox" onchange="toggleSelectAllPackages(this)" title="全选/取消全选"></th>
+                <th style="width: 60px;">ID</th>
+                <th style="min-width: 160px;">所属软件</th>
+                <th style="min-width: 110px;">版本号</th>
+                <th style="min-width: 130px; text-align: center;">系统 / 架构</th>
+                <th style="min-width: 100px; text-align: center;">文件大小</th>
+                <th style="min-width: 90px; text-align: center;">版本类型</th>
+                <th style="min-width: 100px; text-align: center;">文件状态</th>
+                <th style="min-width: 180px;">SHA256 哈希</th>
+                <th style="min-width: 160px; text-align: right;">操作</th>
               </tr>
             </thead>
             <tbody id="adminPackageTableBody"></tbody>
           </table>
         </div>
       </div>
+
 
       <!-- Tab 3: 本地文件健康体检 -->
       <div id="tab-health" class="tab-content" style="display: none;">
@@ -998,24 +1027,111 @@
       }
     }
 
+    function toggleSelectAllPackages(masterCheckbox) {
+      const checkboxes = document.querySelectorAll('.pkg-checkbox');
+      checkboxes.forEach(cb => {
+        cb.checked = masterCheckbox.checked;
+      });
+      updateSelectedPackageCount();
+    }
+
+    function updateSelectedPackageCount() {
+      const checkboxes = document.querySelectorAll('.pkg-checkbox:checked');
+      const count = checkboxes.length;
+      const allCheckboxes = document.querySelectorAll('.pkg-checkbox');
+      const masterCheckbox = document.getElementById('selectAllPackagesCheckbox');
+      if (masterCheckbox) {
+        masterCheckbox.checked = allCheckboxes.length > 0 && count === allCheckboxes.length;
+      }
+
+      const batchBtn = document.getElementById('batchDeletePackagesBtn');
+      const countSpan = document.getElementById('selectedPkgCount');
+      if (batchBtn && countSpan) {
+        countSpan.innerText = count;
+        batchBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+      }
+    }
+
+    async function batchDeleteSelectedPackages() {
+      const checkboxes = Array.from(document.querySelectorAll('.pkg-checkbox:checked'));
+      const ids = checkboxes.map(cb => cb.value);
+      if (ids.length === 0) {
+        showToast('请先勾选需要删除的版本包', 'warning');
+        return;
+      }
+
+      if (!confirm(`确定要批量删除选中的 ${ids.length} 个版本包吗？\n\n点击【确定】将同步清除服务器磁盘上的对应安装包物理文件；点击【取消】中止操作。`)) {
+        return;
+      }
+
+      const batchBtn = document.getElementById('batchDeletePackagesBtn');
+      if (batchBtn) {
+        batchBtn.disabled = true;
+        batchBtn.innerText = '正在批量删除...';
+      }
+
+      let successCount = 0;
+      let failCount = 0;
+
+      for (const id of ids) {
+        try {
+          await fetchAPI(`/api/v1/package?id=${id}&delete_file=true`, { method: 'DELETE' });
+          successCount++;
+        } catch (err) {
+          failCount++;
+          console.error(`Failed to delete package ${id}:`, err);
+        }
+      }
+
+      if (batchBtn) {
+        batchBtn.disabled = false;
+        batchBtn.style.display = 'none';
+        batchBtn.innerHTML = `🗑️ 批量删除 (<span id="selectedPkgCount">0</span>)`;
+      }
+
+      if (failCount === 0) {
+        showToast(`成功批量删除 ${successCount} 个版本包`, 'success');
+      } else {
+        showToast(`批量删除完成: 成功 ${successCount} 个, 失败 ${failCount} 个`, 'warning');
+      }
+
+      const masterCheckbox = document.getElementById('selectAllPackagesCheckbox');
+      if (masterCheckbox) masterCheckbox.checked = false;
+
+      await loadAdminPackages();
+      await loadAdminSoftwares();
+      await loadStats();
+    }
+
     function renderAdminPackageTable() {
       const tbody = document.getElementById('adminPackageTableBody');
       tbody.innerHTML = '';
+
+      const masterCheckbox = document.getElementById('selectAllPackagesCheckbox');
+      if (masterCheckbox) masterCheckbox.checked = false;
+      const batchBtn = document.getElementById('batchDeletePackagesBtn');
+      if (batchBtn) batchBtn.style.display = 'none';
+
+      if (adminPackages.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-6 text-muted">暂无版本包数据</td></tr>';
+        return;
+      }
 
       adminPackages.forEach(pkg => {
         const tr = document.createElement('tr');
         const shortSHA = pkg.sha256 ? `${pkg.sha256.substring(0, 8)}...${pkg.sha256.substring(pkg.sha256.length - 6)}` : '-';
 
         tr.innerHTML = `
-          <td>${pkg.id}</td>
+          <td style="text-align: center;"><input type="checkbox" class="pkg-checkbox" value="${pkg.id}" onchange="updateSelectedPackageCount()"></td>
+          <td><code>#${pkg.id}</code></td>
           <td><b>${pkg.software_name || '软件#'+pkg.software_id}</b></td>
           <td><b class="text-primary">${pkg.version}</b></td>
-          <td><span class="badge badge-gray">${pkg.os} / ${pkg.arch}</span></td>
-          <td>${pkg.size}</td>
-          <td>${getTagBadge(pkg.tag_type)}</td>
-          <td>${getFileStatusBadge(pkg.file_status)}</td>
+          <td style="text-align: center;"><span class="badge badge-gray">${pkg.os} / ${pkg.arch}</span></td>
+          <td style="text-align: center; font-weight: 500;">${pkg.size}</td>
+          <td style="text-align: center;">${getTagBadge(pkg.tag_type)}</td>
+          <td style="text-align: center;">${getFileStatusBadge(pkg.file_status)}</td>
           <td>
-            <button class="btn btn-secondary btn-sm font-mono text-xs" onclick="copySHA256('${pkg.sha256}', this)" title="${pkg.sha256}">
+            <button class="btn btn-secondary btn-sm font-mono text-xs" onclick="copySHA256('${pkg.sha256}', this)" title="点击复制完整哈希: ${pkg.sha256}">
               📋 ${shortSHA}
             </button>
           </td>
@@ -1030,6 +1146,7 @@
         tbody.appendChild(tr);
       });
     }
+
 
     function openUploadPackageModal() {
       document.getElementById('pkgFormPublishTime').value = new Date().toISOString().substring(0, 10);

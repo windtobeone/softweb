@@ -53,29 +53,54 @@ function showToast(message, type = 'info') {
   }, 2500);
 }
 
-// Copy SHA256 with 1.2s feedback transition
+// Copy SHA256 with robust dual-mode fallback (Secure Contexts + execCommand) and 1.2s feedback transition
 function copySHA256(text, btnElement) {
   if (!text) return;
-  navigator.clipboard.writeText(text).then(() => {
+
+  function onSuccess() {
     if (btnElement) {
       const originalHTML = btnElement.innerHTML;
       btnElement.innerHTML = `
-        <svg class="w-5 h-5 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-        </svg>
-        <span class="text-xs text-success font-semibold">已复制</span>
+        <span class="text-xs text-success font-bold">✓ 已复制</span>
       `;
       setTimeout(() => {
         btnElement.innerHTML = originalHTML;
       }, 1200);
-    } else {
-      showToast('SHA256 校验码已复制到剪贴板', 'success');
     }
-  }).catch(err => {
-    console.error('Copy failed:', err);
-    showToast('复制失败，请手动选择复制', 'error');
-  });
+    showToast('SHA256 校验码已复制到剪贴板', 'success');
+  }
+
+  function fallbackCopy() {
+    try {
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      textArea.style.position = 'fixed';
+      textArea.style.left = '-9999px';
+      textArea.style.top = '0';
+      textArea.style.opacity = '0';
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      const successful = document.execCommand('copy');
+      document.body.removeChild(textArea);
+      if (successful) {
+        onSuccess();
+      } else {
+        showToast('复制失败，请手动选择复制', 'error');
+      }
+    } catch (err) {
+      console.error('Fallback copy failed:', err);
+      showToast('复制失败，请手动选择复制', 'error');
+    }
+  }
+
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(onSuccess).catch(() => fallbackCopy());
+  } else {
+    fallbackCopy();
+  }
 }
+
 
 // API Helper
 async function fetchAPI(url, options = {}) {
