@@ -123,6 +123,18 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 		hasGit = true
 	}
 
+	manifestsDir := filepath.Join(cacheDir, "manifests")
+	hasManifests := false
+	if fi, err := os.Stat(manifestsDir); err == nil && fi.IsDir() {
+		hasManifests = true
+	}
+
+	// 如果没有 .git，但是已有本地 manifests/ 缓存，直接使用本地缓存，避免由于目录非空导致 git clone 报 128 错误
+	if !hasGit && hasManifests {
+		log.Printf("[WingetFetcher] Using existing local manifests cache in %s.", cacheDir)
+		return nil
+	}
+
 	timeoutCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 
@@ -135,6 +147,7 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 		log.Printf("[WingetFetcher] Pulling latest winget-pkgs incremental changes...")
 		cmd = exec.CommandContext(timeoutCtx, "git", "-C", cacheDir, "pull", "--depth=1")
 	}
+
 
 	if f.cfg.Sync.Proxy != "" {
 		cmd.Env = append(os.Environ(),

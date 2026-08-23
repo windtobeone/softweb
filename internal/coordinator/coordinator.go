@@ -45,13 +45,15 @@ func (c *Coordinator) handleSyncStart(ctx context.Context, event bus.Event) erro
 		batchID = payload.BatchID
 	}
 
-	c.currentBatch = batchID
-	c.startTime = time.Now()
-	c.totalTasks = 0
-	c.succeedTasks = 0
-	c.failedTasks = 0
+	if c.currentBatch != batchID {
+		c.currentBatch = batchID
+		c.startTime = time.Now()
+		c.totalTasks = 0
+		c.succeedTasks = 0
+		c.failedTasks = 0
+	}
 
-	// 设立 10 秒空闲兜底超时，防止没有任务派发时流程卡住
+	// 设立 15 秒空闲兜底超时，防止没有任务派发时流程卡住
 	if c.timer != nil {
 		c.timer.Stop()
 	}
@@ -66,8 +68,14 @@ func (c *Coordinator) handleTaskReady(ctx context.Context, event bus.Event) erro
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	payload, _ := event.Payload.(*bus.DownloadTaskPayload)
+	if payload != nil && payload.BatchID != "" && c.currentBatch == "" {
+		c.currentBatch = payload.BatchID
+		c.startTime = time.Now()
+	}
+
 	c.totalTasks++
-	// 重置兜底超时
+	// 重置兜底超时为大文件合理超时
 	if c.timer != nil {
 		c.timer.Stop()
 		c.timer = time.AfterFunc(30*time.Minute, func() {
