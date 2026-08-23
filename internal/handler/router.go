@@ -166,7 +166,9 @@ func (rt *Router) Setup() http.Handler {
 		mux.Handle("/api/v1/admin/sync/subscriptions", adminAuth(http.HandlerFunc(rt.syncHandler.ListSubscriptions)))
 		mux.Handle("/api/v1/admin/sync/trigger", adminAuth(http.HandlerFunc(rt.syncHandler.TriggerSync)))
 		mux.Handle("/api/v1/admin/sync/status", adminAuth(http.HandlerFunc(rt.syncHandler.GetStatus)))
+		mux.Handle("/api/v1/admin/sync/progress", adminAuth(http.HandlerFunc(rt.syncHandler.GetProgress)))
 	}
+
 
 	// 4. Static Web Pages & Assets from embedded FS
 	if rt.webFS != nil {

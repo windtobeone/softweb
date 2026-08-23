@@ -1,0 +1,80 @@
+package downloader
+
+import (
+	"io"
+	"sync"
+	"time"
+)
+
+// TaskProgress 描述单个下载任务的实时进度模型
+type TaskProgress struct {
+	TaskID          string    `json:"task_id"`
+	SoftwareID      string    `json:"software_id"`
+	SoftwareName    string    `json:"software_name"`
+	Version         string    `json:"version"`
+	Stage           string    `json:"stage"` // "prepare", "downloading", "verifying", "success", "failed"
+	DownloadedBytes int64     `json:"downloaded_bytes"`
+	TotalBytes      int64     `json:"total_bytes"`
+	Percent         float64   `json:"percent"`
+	ErrorMsg        string    `json:"error_msg,omitempty"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+type ProgressTracker struct {
+	mu    sync.RWMutex
+	tasks map[string]*TaskProgress
+}
+
+var GlobalProgress = NewProgressTracker()
+
+func NewProgressTracker() *ProgressTracker {
+	return &ProgressTracker{
+		tasks: make(map[string]*TaskProgress),
+	}
+}
+
+func (pt *ProgressTracker) Update(softwareID string, p *TaskProgress) {
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+	p.UpdatedAt = time.Now()
+	pt.tasks[softwareID] = p
+}
+
+func (pt *ProgressTracker) GetAll() []*TaskProgress {
+	pt.mu.RLock()
+	defer pt.mu.RUnlock()
+	list := make([]*TaskProgress, 0, len(pt.tasks))
+	for _, t := range pt.tasks {
+		list = append(list, t)
+	}
+	return list
+}
+
+func (pt *ProgressTracker) Clear(softwareID string) {
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+	delete(pt.tasks, softwareID)
+}
+
+// progressWriter 流式写入计数器
+type progressWriter struct {
+	writer     io.Writer
+	total      int64
+	copied     int64
+	lastUpdate time.Time
+	onProgress func(copied, total int64)
+}
+
+func (pw *progressWriter) Write(p []byte) (int, error) {
+	n, err := pw.writer.Write(p)
+	if n > 0 {
+		pw.copied += int64(n)
+		now := time.Now()
+		// 限制更新频率约每 100ms 触发一次
+		if pw.onProgress != nil && (now.Sub(pw.lastUpdate) >= 100*time.Millisecond || pw.copied == pw.total) {
+			pw.lastUpdate = now
+			pw.onProgress(pw.copied, pw.total)
+		}
+	}
+	return n, err
+}

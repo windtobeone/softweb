@@ -6,7 +6,41 @@
   <title>控制台 - SoftWeb 局域网本地软件分发站</title>
   <link rel="stylesheet" href="/static/css/tailwind.min.css">
   <script src="/static/js/app.js"></script>
+  <style>
+    .sync-progress-container {
+      min-width: 190px;
+      padding: 0.35rem 0.6rem;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 0.375rem;
+      text-align: left;
+    }
+    .sync-progress-track {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 3px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .sync-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #10b981, #059669);
+      border-radius: 3px;
+      transition: width 0.25s ease-out;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
+    }
+    .sync-progress-fill.verifying {
+      background: linear-gradient(90deg, #3b82f6, #6366f1);
+      animation: pulse-bar 1.2s infinite ease-in-out;
+    }
+    @keyframes pulse-bar {
+      0%, 100% { opacity: 0.7; }
+      50% { opacity: 1; }
+    }
+  </style>
 </head>
+
 <body>
 
   <!-- Top Fixed Navbar -->
@@ -1518,16 +1552,31 @@
       }
     }
 
-    // --- Sync Tab (自动化同步大盘) ---
+    // --- Sync Tab (自动化同步大盘 & 行内实时进度条) ---
     let syncCurrentPage = 1;
     const syncPageSize = 15;
     let syncTotalCount = 0;
     let syncDebounceTimer = null;
     let subscribedMap = new Map();
+    let syncProgressMap = new Map();
+    let syncProgressPollTimer = null;
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return (bytes / Math.pow(k, i)).toFixed(1) + ' ' + sizes[i];
+    }
+
+    function sanitizeSoftwareDomId(id) {
+      return (id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+    }
 
     async function loadSyncTab() {
       await loadSyncStatus();
       await loadSyncCatalog(1);
+      startProgressPolling();
     }
 
     async function loadSyncStatus() {
@@ -1553,6 +1602,115 @@
         if (subCountEl) subCountEl.innerText = `${subs.length} 款`;
       } catch (err) {
         console.warn('Failed to load sync status:', err);
+      }
+    }
+
+    function startProgressPolling() {
+      if (syncProgressPollTimer) return;
+      syncProgressPollTimer = setInterval(pollSyncProgress, 800);
+      pollSyncProgress();
+    }
+
+    async function pollSyncProgress() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/sync/progress');
+        const tasks = res?.data || [];
+
+        let hasActiveTasks = false;
+        tasks.forEach(t => {
+          syncProgressMap.set(t.software_id, t);
+          if (t.stage === 'prepare' || t.stage === 'downloading' || t.stage === 'verifying') {
+            hasActiveTasks = true;
+          }
+          renderRowActionOrProgress(t.software_id, t);
+        });
+
+        const statusBadge = document.getElementById('syncEngineStatusBadge');
+        if (statusBadge) {
+          statusBadge.innerHTML = hasActiveTasks
+            ? '<span class="badge badge-warning">🔄 同步进行中 (Running)</span>' 
+            : '<span class="badge badge-success">运行就绪 (Idle)</span>';
+        }
+
+        // 如果全部完成，在一段时间后停止高频轮询并刷新大盘
+        if (!hasActiveTasks && tasks.length === 0 && syncProgressPollTimer) {
+          // keep polling every 3s when idle
+          clearInterval(syncProgressPollTimer);
+          syncProgressPollTimer = setInterval(pollSyncProgress, 3000);
+        }
+      } catch (err) {
+        // silent polling error
+      }
+    }
+
+    function renderRowActionOrProgress(softwareId, task) {
+      const container = document.getElementById(`sync-action-${sanitizeSoftwareDomId(softwareId)}`);
+      if (!container) return;
+
+      const isSubscribed = subscribedMap.has(softwareId);
+
+      if (!task) {
+        container.innerHTML = `
+          <div class="flex items-center justify-end gap-2">
+            ${isSubscribed 
+              ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${softwareId}', false)">取消订阅</button>` 
+              : `<button class="btn btn-primary btn-sm" onclick="toggleSyncSubscription('${softwareId}', true)">+ 开启同步</button>`}
+            <button class="btn btn-secondary btn-sm" title="单独同步此软件" onclick="triggerManualSync('${softwareId}')">⚡ 同步</button>
+          </div>
+        `;
+        return;
+      }
+
+      if (task.stage === 'prepare') {
+        container.innerHTML = `
+          <div class="sync-progress-container">
+            <div class="text-xs text-muted flex items-center justify-between">
+              <span>⏳ 准备下载...</span>
+            </div>
+            <div class="sync-progress-track"><div class="sync-progress-fill" style="width: 15%;"></div></div>
+          </div>
+        `;
+      } else if (task.stage === 'downloading') {
+        const percent = Math.min(100, Math.max(0, task.percent || 0)).toFixed(1);
+        const dlStr = formatBytes(task.downloaded_bytes);
+        const totalStr = task.total_bytes > 0 ? formatBytes(task.total_bytes) : '流式下载';
+        container.innerHTML = `
+          <div class="sync-progress-container">
+            <div class="text-xs flex items-center justify-between font-mono" style="color: var(--color-primary);">
+              <span>📥 下载中 ${percent}%</span>
+              <span class="text-muted text-[10px]">${dlStr}/${totalStr}</span>
+            </div>
+            <div class="sync-progress-track">
+              <div class="sync-progress-fill" style="width: ${percent}%;"></div>
+            </div>
+          </div>
+        `;
+      } else if (task.stage === 'verifying') {
+        container.innerHTML = `
+          <div class="sync-progress-container">
+            <div class="text-xs flex items-center justify-between text-warning font-mono">
+              <span>🔒 校验 SHA256 哈希...</span>
+              <span>99%</span>
+            </div>
+            <div class="sync-progress-track">
+              <div class="sync-progress-fill verifying" style="width: 100%;"></div>
+            </div>
+          </div>
+        `;
+      } else if (task.stage === 'success') {
+        container.innerHTML = `
+          <div class="flex items-center justify-end gap-2">
+            <span class="badge badge-success text-xs py-1 px-2">✅ 已成功上架</span>
+            <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">⚡ 再次同步</button>
+          </div>
+        `;
+      } else if (task.stage === 'failed') {
+        container.innerHTML = `
+          <div class="flex items-center justify-end gap-2">
+            <span class="badge badge-danger text-xs" title="${task.error_msg || '未知失败'}">❌ 失败: ${(task.error_msg || '').substring(0, 12)}...</span>
+            <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">🔄 重试</button>
+          </div>
+        `;
       }
     }
 
@@ -1611,6 +1769,8 @@
           let osBadge = '<span class="badge badge-info">Windows</span>';
           if (item.os === 'macOS' || item.os === 'Mac') osBadge = '<span class="badge badge-warning">macOS</span>';
 
+          const domId = `sync-action-${sanitizeSoftwareDomId(item.id)}`;
+
           tr.innerHTML = `
             <td><code>${item.id}</code></td>
             <td class="font-bold">${item.name}</td>
@@ -1619,7 +1779,7 @@
             <td>${sourceBadge}</td>
             <td><span class="badge badge-secondary">${item.latest_version || '-'}</span></td>
             <td>${isSubscribed ? '<span class="badge badge-success">✅ 已开启自动同步</span>' : '<span class="badge badge-secondary">未订阅</span>'}</td>
-            <td style="text-align: right;">
+            <td style="text-align: right;" id="${domId}">
               <div class="flex items-center justify-end gap-2">
                 ${isSubscribed 
                   ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${item.id}', false)">取消订阅</button>` 
@@ -1629,6 +1789,11 @@
             </td>
           `;
           tbody.appendChild(tr);
+
+          // 如果该软件刚好处于活动任务中，立即渲染进度条
+          if (syncProgressMap.has(item.id)) {
+            renderRowActionOrProgress(item.id, syncProgressMap.get(item.id));
+          }
         });
       } catch (err) {
         if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
@@ -1675,6 +1840,18 @@
 
     async function triggerManualSync(targetId = '') {
       try {
+        // 先在前端将该行置为准备状态
+        if (targetId) {
+          syncProgressMap.set(targetId, {
+            software_id: targetId,
+            stage: 'prepare',
+            percent: 10
+          });
+          renderRowActionOrProgress(targetId, syncProgressMap.get(targetId));
+        }
+
+        startProgressPolling();
+
         const body = targetId ? { target_software_ids: [targetId] } : { target_software_ids: [] };
         const res = await fetchAPI('/api/v1/admin/sync/trigger', {
           method: 'POST',
@@ -1683,12 +1860,16 @@
         });
 
         showToast(res.msg || '同步任务已成功触发并在后台执行！', 'success');
-        loadSyncStatus();
       } catch (err) {
+        if (targetId) {
+          syncProgressMap.delete(targetId);
+          renderRowActionOrProgress(targetId, null);
+        }
         showToast(err.message, 'warning');
       }
     }
   </script>
 </body>
 </html>
+
 

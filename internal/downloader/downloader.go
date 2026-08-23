@@ -87,6 +87,17 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	log.Printf("[Downloader] Starting download for [%s %s %s] from: %s",
 		task.SoftwareName, task.Version, task.Arch, task.DownloadURL)
 
+	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+		TaskID:          task.TaskID,
+		SoftwareID:      task.SoftwareID,
+		SoftwareName:    task.SoftwareName,
+		Version:         task.Version,
+		Stage:           "prepare",
+		DownloadedBytes: 0,
+		TotalBytes:      0,
+		Percent:         0,
+	})
+
 	// 1. 确定存储临时文件名
 	fileName := extractFileNameFromURL(task.DownloadURL, task.SoftwareName, task.Version, task.Arch, task.OS)
 	incomingDir := d.cfg.Storage.IncomingDir
@@ -118,7 +129,19 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		return
 	}
 
-	// 3. 打开临时文件并流式计算 SHA256
+	totalBytes := resp.ContentLength
+	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+		TaskID:          task.TaskID,
+		SoftwareID:      task.SoftwareID,
+		SoftwareName:    task.SoftwareName,
+		Version:         task.Version,
+		Stage:           "downloading",
+		DownloadedBytes: 0,
+		TotalBytes:      totalBytes,
+		Percent:         0,
+	})
+
+	// 3. 打开临时文件并流式计算 SHA256 与下载进度
 	outFile, err := os.Create(tmpFilePath)
 	if err != nil {
 		d.emitFailed(ctx, task, "file_create", err.Error())
@@ -128,7 +151,28 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	hasher := sha256.New()
 	writer := io.MultiWriter(outFile, hasher)
 
-	copiedBytes, err := io.Copy(writer, resp.Body)
+	pw := &progressWriter{
+		writer: writer,
+		total:  totalBytes,
+		onProgress: func(copied, total int64) {
+			var pct float64
+			if total > 0 {
+				pct = float64(int64((float64(copied)/float64(total))*1000)) / 10.0
+			}
+			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+				TaskID:          task.TaskID,
+				SoftwareID:      task.SoftwareID,
+				SoftwareName:    task.SoftwareName,
+				Version:         task.Version,
+				Stage:           "downloading",
+				DownloadedBytes: copied,
+				TotalBytes:      total,
+				Percent:         pct,
+			})
+		},
+	}
+
+	copiedBytes, err := io.Copy(pw, resp.Body)
 	outFile.Close()
 
 	if err != nil {
@@ -138,6 +182,17 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	}
 
 	// 4. 强制 SHA256 强校验
+	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+		TaskID:          task.TaskID,
+		SoftwareID:      task.SoftwareID,
+		SoftwareName:    task.SoftwareName,
+		Version:         task.Version,
+		Stage:           "verifying",
+		DownloadedBytes: copiedBytes,
+		TotalBytes:      copiedBytes,
+		Percent:         99.9,
+	})
+
 	calculatedHash := hex.EncodeToString(hasher.Sum(nil))
 	expectedHash := strings.ToLower(strings.TrimSpace(task.SHA256))
 
@@ -152,6 +207,17 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 
 	log.Printf("[Downloader] Success for [%s %s]: %d bytes, SHA256 verified (%s)",
 		task.SoftwareName, task.Version, copiedBytes, calculatedHash)
+
+	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+		TaskID:          task.TaskID,
+		SoftwareID:      task.SoftwareID,
+		SoftwareName:    task.SoftwareName,
+		Version:         task.Version,
+		Stage:           "success",
+		DownloadedBytes: copiedBytes,
+		TotalBytes:      copiedBytes,
+		Percent:         100.0,
+	})
 
 	// 5. 发布 EventDownloadSucceed
 	d.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadSucceed, &bus.DownloadSuccessPayload{
@@ -175,6 +241,18 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 }
 
 func (d *Downloader) emitFailed(ctx context.Context, task *bus.DownloadTaskPayload, stage, errMsg string) {
+	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+		TaskID:          task.TaskID,
+		SoftwareID:      task.SoftwareID,
+		SoftwareName:    task.SoftwareName,
+		Version:         task.Version,
+		Stage:           "failed",
+		DownloadedBytes: 0,
+		TotalBytes:      0,
+		Percent:         0,
+		ErrorMsg:        errMsg,
+	})
+
 	d.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
 		BatchID:      task.BatchID,
 		TaskID:       task.TaskID,
@@ -190,6 +268,7 @@ func (d *Downloader) emitFailed(ctx context.Context, task *bus.DownloadTaskPaylo
 }
 
 // extractFileNameFromURL 从下载 URL 提取清晰规范的文件名
+
 func extractFileNameFromURL(rawURL, softwareName, version, arch, osName string) string {
 	parsed, err := url.Parse(rawURL)
 	if err == nil {

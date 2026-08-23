@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	"softweb/internal/config"
+	"softweb/internal/downloader"
 	"softweb/internal/scheduler"
 	"softweb/internal/service"
+
 )
 
 type SyncHandler struct {
@@ -200,3 +202,16 @@ func (h *SyncHandler) GetStatus(w http.ResponseWriter, r *http.Request) {
 
 	Success(w, h.scheduler.GetStatus())
 }
+
+// GetProgress 获取当前所有下载任务实时进度与流式百分比
+// 路由: GET /api/v1/admin/sync/progress
+func (h *SyncHandler) GetProgress(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	progressList := downloader.GlobalProgress.GetAll()
+	Success(w, progressList)
+}
+
