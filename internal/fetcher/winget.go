@@ -322,12 +322,12 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 			return nil
 		}
 		parts := strings.Split(rel, string(filepath.Separator))
-		// 格式类似: m/Microsoft/VisualStudioCode/1.87.0 (4级)
-		if len(parts) == 4 {
+		// 格式类似: m/Microsoft/VisualStudioCode/1.87.0 (4级及以上)
+		if len(parts) >= 4 {
+			version := parts[len(parts)-1]
+			appName := parts[len(parts)-2]
 			publisher := parts[1]
-			appName := parts[2]
-			version := parts[3]
-			pkgID := fmt.Sprintf("%s.%s", publisher, appName)
+			pkgID := strings.Join(parts[1:len(parts)-1], ".")
 
 			if parser.IsStableVersion(version) {
 				catalogBatch = append(catalogBatch, &model.SyncCatalog{
@@ -342,6 +342,7 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 				})
 			}
 		}
+
 
 		if len(catalogBatch) >= 1000 {
 			if f.syncSvc != nil {
