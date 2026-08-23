@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -10,8 +11,8 @@ import (
 	"softweb/internal/downloader"
 	"softweb/internal/scheduler"
 	"softweb/internal/service"
-
 )
+
 
 type SyncHandler struct {
 	cfg       *config.Config
@@ -174,7 +175,10 @@ func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 
-	payload, err := h.scheduler.TriggerSync(r.Context(), "manual_api", body.TargetSoftwareIDs...)
+	// 使用独立的后台长周期上下文，彻底与单次短命的 HTTP 请求断开，避免 net/http 自动取消上下文导致下载被误杀
+	bgCtx := context.Background()
+
+	payload, err := h.scheduler.TriggerSync(bgCtx, "manual_api", body.TargetSoftwareIDs...)
 	if err != nil {
 		if err == scheduler.ErrSyncAlreadyRunning {
 			BadRequest(w, "同步任务已在执行中，请等待本轮结束")
@@ -186,6 +190,7 @@ func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
 
 	SuccessMsg(w, "sync task triggered successfully", payload)
 }
+
 
 // GetStatus 查询调度器与同步状态
 // 路由: GET /api/v1/admin/sync/status

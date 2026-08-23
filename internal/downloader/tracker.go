@@ -12,6 +12,7 @@ type TaskProgress struct {
 	SoftwareID      string    `json:"software_id"`
 	SoftwareName    string    `json:"software_name"`
 	Version         string    `json:"version"`
+	DownloadURL     string    `json:"download_url,omitempty"`
 	Stage           string    `json:"stage"` // "prepare", "downloading", "verifying", "success", "failed"
 	DownloadedBytes int64     `json:"downloaded_bytes"`
 	TotalBytes      int64     `json:"total_bytes"`
@@ -19,6 +20,7 @@ type TaskProgress struct {
 	ErrorMsg        string    `json:"error_msg,omitempty"`
 	UpdatedAt       time.Time `json:"updated_at"`
 }
+
 
 type ProgressTracker struct {
 	mu    sync.RWMutex

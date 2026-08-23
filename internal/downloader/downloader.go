@@ -92,6 +92,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		SoftwareID:      task.SoftwareID,
 		SoftwareName:    task.SoftwareName,
 		Version:         task.Version,
+		DownloadURL:     task.DownloadURL,
 		Stage:           "prepare",
 		DownloadedBytes: 0,
 		TotalBytes:      0,
@@ -108,14 +109,18 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 
 	tmpFilePath := filepath.Join(incomingDir, fmt.Sprintf(".tmp_%s_%s", task.TaskID, fileName))
 
-	// 2. 发起 HTTP 下载 (支持 Range 断点续传)
+	// 2. 发起 HTTP 下载 (支持 Range 断点续传与防盗链 Referer)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, task.DownloadURL, nil)
 	if err != nil {
 		d.emitFailed(ctx, task, "download_request", err.Error())
 		return
 	}
 
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 soft-sync/1.0")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "*/*")
+	if parsedURL, err := url.Parse(task.DownloadURL); err == nil && parsedURL.Host != "" {
+		req.Header.Set("Referer", fmt.Sprintf("%s://%s/", parsedURL.Scheme, parsedURL.Host))
+	}
 
 	resp, err := d.client.Do(req)
 	if err != nil {
@@ -135,11 +140,13 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		SoftwareID:      task.SoftwareID,
 		SoftwareName:    task.SoftwareName,
 		Version:         task.Version,
+		DownloadURL:     task.DownloadURL,
 		Stage:           "downloading",
 		DownloadedBytes: 0,
 		TotalBytes:      totalBytes,
 		Percent:         0,
 	})
+
 
 	// 3. 打开临时文件并流式计算 SHA256 与下载进度
 	outFile, err := os.Create(tmpFilePath)
@@ -246,12 +253,14 @@ func (d *Downloader) emitFailed(ctx context.Context, task *bus.DownloadTaskPaylo
 		SoftwareID:      task.SoftwareID,
 		SoftwareName:    task.SoftwareName,
 		Version:         task.Version,
+		DownloadURL:     task.DownloadURL,
 		Stage:           "failed",
 		DownloadedBytes: 0,
 		TotalBytes:      0,
 		Percent:         0,
 		ErrorMsg:        errMsg,
 	})
+
 
 	d.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
 		BatchID:      task.BatchID,

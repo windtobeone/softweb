@@ -645,7 +645,46 @@
     </div>
   </div>
 
+  <!-- Sync Task Error Detail Modal -->
+  <div id="syncErrorModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6" style="max-width: 38rem;">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-danger flex items-center gap-2">
+          <span>❌ 软件自动化同步失败详情</span>
+        </h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('syncErrorModal')">✕</button>
+      </div>
+
+      <div class="flex flex-col gap-4 text-xs">
+        <div>
+          <div class="text-muted mb-1">🎯 目标软件</div>
+          <div class="font-bold text-sm" id="syncErrorSoftwareInfo">-</div>
+        </div>
+
+        <div>
+          <div class="text-muted mb-1">🔗 官方原始下载直链 URL</div>
+          <div class="font-mono p-2 rounded break-all select-all text-info" style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-color);" id="syncErrorURL">-</div>
+        </div>
+
+        <div>
+          <div class="text-muted mb-1">⚠️ 拦截阶段与失败日志</div>
+          <pre class="font-mono p-3 rounded text-danger overflow-auto max-h-48 whitespace-pre-wrap select-all" style="background: rgba(0,0,0,0.35); border: 1px solid rgba(239, 68, 68, 0.3);" id="syncErrorDetail">-</pre>
+        </div>
+
+        <div class="p-3 rounded text-muted leading-relaxed" style="background: var(--bg-subtle);">
+          💡 <b>排查提示</b>：如果是国外 GitHub/CDN 网络抖动，可稍后点击重试；若为特定企业防火墙/内网隔离，可在 <code>config.yaml</code> 的 <code>sync.proxy</code> 中配置 HTTP/SOCKS5 代理。
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-3 mt-6">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copySyncError()">📋 复制错误信息</button>
+        <button type="button" class="btn btn-primary btn-sm" id="syncErrorRetryBtn" onclick="">🔄 立即重试同步</button>
+      </div>
+    </div>
+  </div>
+
   <script>
+
     let adminSoftwares = [];
     let adminCategories = [];
     let adminPackages = [];
@@ -1707,12 +1746,46 @@
       } else if (task.stage === 'failed') {
         container.innerHTML = `
           <div class="flex items-center justify-end gap-2">
-            <span class="badge badge-danger text-xs" title="${task.error_msg || '未知失败'}">❌ 失败: ${(task.error_msg || '').substring(0, 12)}...</span>
+            <button class="btn btn-danger btn-sm" onclick="openSyncErrorModal('${softwareId}')" title="点击查看完整失败原因">❌ 失败 (查看详情)</button>
             <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">🔄 重试</button>
           </div>
         `;
       }
     }
+
+    let currentViewingErrorTask = null;
+
+    function openSyncErrorModal(softwareId) {
+      const task = syncProgressMap.get(softwareId);
+      if (!task) return;
+      currentViewingErrorTask = task;
+
+      const swName = task.software_name || softwareId;
+      document.getElementById('syncErrorSoftwareInfo').innerText = `${swName} (${softwareId}) - ${task.version || '最新版'}`;
+      document.getElementById('syncErrorURL').innerText = task.download_url || '未获取到直链';
+      document.getElementById('syncErrorDetail').innerText = task.error_msg || '未知异常错误';
+
+      const retryBtn = document.getElementById('syncErrorRetryBtn');
+      if (retryBtn) {
+        retryBtn.onclick = () => {
+          closeModal('syncErrorModal');
+          triggerManualSync(softwareId);
+        };
+      }
+
+      document.getElementById('syncErrorModal').style.display = 'flex';
+    }
+
+    function copySyncError() {
+      if (!currentViewingErrorTask) return;
+      const text = `【SoftWeb 软件同步失败详情】\n软件名称: ${currentViewingErrorTask.software_name || currentViewingErrorTask.software_id}\n软件ID: ${currentViewingErrorTask.software_id}\n版本: ${currentViewingErrorTask.version}\n下载直链: ${currentViewingErrorTask.download_url}\n失败原因: ${currentViewingErrorTask.error_msg}`;
+      navigator.clipboard.writeText(text).then(() => {
+        showToast('失败日志已复制到剪贴板', 'success');
+      }).catch(() => {
+        showToast('复制失败，请手动选取文字复制', 'warning');
+      });
+    }
+
 
     function debounceLoadSyncCatalog() {
       if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
