@@ -1954,10 +1954,14 @@
 
     function getCatalogPackageSizeBadge(item) {
       if (item.downloaded_size) {
-        return `<span class="badge badge-success" title="本地物理安装包已入库">💾 ${item.downloaded_size}</span>`;
+        return `<span class="badge badge-success" title="局域网本地已缓存物理安装包">💾 ${item.downloaded_size}</span>`;
+      }
+      if (item.upstream_size) {
+        return `<span class="badge badge-secondary" title="官方声明安装包体积" style="background: rgba(148, 163, 184, 0.2); color: inherit;">☁️ ${item.upstream_size}</span>`;
       }
       return `<span class="badge badge-secondary" style="opacity: 0.65;">待同步</span>`;
     }
+
 
     function debounceLoadSyncCatalog() {
       if (syncDebounceTimer) clearTimeout(syncDebounceTimer);

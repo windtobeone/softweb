@@ -84,8 +84,10 @@ type SyncCatalog struct {
 	UpdateTime     time.Time `json:"update_time"`
 	IsSubscribed   bool      `json:"is_subscribed,omitempty"`   // 辅助字段: 当前是否已订阅
 	DownloadedSize string    `json:"downloaded_size,omitempty"` // 辅助字段: 本地已入库的安装包物理大小 (如 "1.62 MB")
+	UpstreamSize   string    `json:"upstream_size,omitempty"`   // 辅助字段: 上游官方声明的安装包体积 (如 "300.53 MB")
 	MatchReason    string    `json:"match_reason,omitempty"`    // 辅助字段: 搜索命中原因 (如 "ProductCode: 企业微信", "Tag: 360")
 }
+
 
 
 

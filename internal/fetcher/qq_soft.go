@@ -70,6 +70,10 @@ type QQSoftProxyResp struct {
 		SoftList []struct {
 			SoftID           interface{} `json:"soft_id"`
 			SoftName         string      `json:"soft_name"`
+			VerName          string      `json:"ver_name"`
+			FileName         string      `json:"file_name"`
+			FileSize         string      `json:"file_size"`
+			Logo48File       string      `json:"Logo48File"`
 			DownloadHTTPSURL string      `json:"download_https_url"`
 			DownloadURL      string      `json:"download_url"`
 		} `json:"soft_list"`
@@ -171,8 +175,8 @@ func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 			latestVer = "1.0.0"
 		}
 
-		// 2. 实时向腾讯请求最新带 Token 的官方 HTTPS 直链
-		dlURL := f.getLiveDownloadURL(pureID, 3)
+		// 2. 实时向腾讯请求最新带 Token 的官方 HTTPS 直链及完整细分版本号
+		dlURL, verName, liveLogo := f.getLiveSoftwareDetail(pureID, 3)
 		if dlURL == "" {
 			log.Printf("[QQSoftFetcher] ERROR: Failed to get live download URL for app [%s (%s)]", canonicalID, swName)
 			f.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
@@ -186,7 +190,20 @@ func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 			continue
 		}
 
-		if iconURL == "" {
+		// 如果换链拿到了更精准的细分版本号 (如 12.1.0.28043)，优先采用并反向回填大盘
+		effectiveVersion := latestVer
+		if verName != "" {
+			effectiveVersion = verName
+			if verName != latestVer {
+				_, _ = f.db.Exec(`UPDATE tool_sync_catalog SET latest_version = ? WHERE id = ?`, verName, canonicalID)
+				log.Printf("[QQSoftFetcher] Upgraded catalog version for [%s (%s)] from [%s] to full version [%s]",
+					canonicalID, swName, latestVer, verName)
+			}
+		}
+
+		if liveLogo != "" {
+			iconURL = liveLogo
+		} else if iconURL == "" {
 			iconURL = fmt.Sprintf("https://pc3.gtimg.com/softmgr/logo/48/%s_48.png", pureID)
 		}
 
@@ -195,14 +212,15 @@ func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 			"id":           canonicalID,
 			"pure_id":      pureID,
 			"name":         swName,
-			"version":      latestVer,
+			"version":      effectiveVersion,
 			"download_url": dlURL,
 			"icon_url":     iconURL,
 			"desc":         desc,
 		}
 		rawBytes, _ := json.Marshal(metaMap)
 
-		log.Printf("[QQSoftFetcher] Successfully fetched fresh live link for [%s (%s)]: %s", canonicalID, swName, dlURL)
+		log.Printf("[QQSoftFetcher] Successfully fetched fresh live link for [%s (%s) %s]: %s",
+			canonicalID, swName, effectiveVersion, dlURL)
 
 		f.eb.Publish(ctx, bus.NewEvent(bus.EventRawMetaReady, &bus.RawMetaPayload{
 			BatchID:      batchID,
@@ -211,7 +229,7 @@ func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 			SoftwareName: swName,
 			RawBytes:     rawBytes,
 			Format:       "json",
-			MetaVersion:  latestVer,
+			MetaVersion:  effectiveVersion,
 			CreatedAt:    time.Now(),
 		}))
 	}
@@ -219,8 +237,8 @@ func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 	return nil
 }
 
-// getLiveDownloadURL 毫秒级换取腾讯实时带 Token 的 CDN 直链
-func (f *QQSoftFetcher) getLiveDownloadURL(pureID string, retry int) string {
+// getLiveSoftwareDetail 毫秒级换取腾讯实时带 Token 的 CDN 直链、完整细分版本号与高清图标
+func (f *QQSoftFetcher) getLiveSoftwareDetail(pureID string, retry int) (dlURL, verName, logoFile string) {
 	apiURL := "https://luban.m.qq.com/api/public/software-manager/softwareProxy"
 
 	formData := url.Values{}
@@ -230,7 +248,7 @@ func (f *QQSoftFetcher) getLiveDownloadURL(pureID string, retry int) string {
 	for attempt := 1; attempt <= retry; attempt++ {
 		req, err := http.NewRequest("POST", apiURL, strings.NewReader(formData.Encode()))
 		if err != nil {
-			return ""
+			return "", "", ""
 		}
 		f.setHeaders(req)
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
@@ -250,20 +268,26 @@ func (f *QQSoftFetcher) getLiveDownloadURL(pureID string, retry int) string {
 		var proxyResp QQSoftProxyResp
 		if err := json.Unmarshal(bodyBytes, &proxyResp); err == nil {
 			if len(proxyResp.Resp.SoftList) > 0 {
-				dlURL := proxyResp.Resp.SoftList[0].DownloadHTTPSURL
-				if dlURL == "" {
-					dlURL = proxyResp.Resp.SoftList[0].DownloadURL
+				item := proxyResp.Resp.SoftList[0]
+				dl := item.DownloadHTTPSURL
+				if dl == "" {
+					dl = item.DownloadURL
 				}
-				if dlURL != "" {
-					return dlURL
+				if dl != "" {
+					logo := item.Logo48File
+					if strings.HasPrefix(logo, "//") {
+						logo = "https:" + logo
+					}
+					return dl, item.VerName, logo
 				}
 			}
 		}
 		time.Sleep(time.Duration(300+rand.Intn(400)) * time.Millisecond)
 	}
 
-	return ""
+	return "", "", ""
 }
+
 
 func (f *QQSoftFetcher) fetchCategoryPage(ctx context.Context, cid int, offset, limit int) (*QQSoftListPage, error) {
 	pageURL := fmt.Sprintf("https://luban.m.qq.com/api/public/softReportApi/getSoftList?callback=loadList&c=%d&sort=0&offset=%d&limit=%d&noplugin=0",
