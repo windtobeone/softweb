@@ -22,6 +22,7 @@ type Router struct {
 	noticeHandler   *NoticeHandler
 	statsHandler    *StatsHandler
 	syncHandler     *SyncHandler
+	logHandler      *LogHandler
 	webFS           fs.FS
 }
 
@@ -36,6 +37,7 @@ func NewRouter(
 	noticeHandler *NoticeHandler,
 	statsHandler *StatsHandler,
 	syncHandler *SyncHandler,
+	logHandler *LogHandler,
 	webFS fs.FS,
 ) *Router {
 	return &Router{
@@ -49,6 +51,7 @@ func NewRouter(
 		noticeHandler:   noticeHandler,
 		statsHandler:    statsHandler,
 		syncHandler:     syncHandler,
+		logHandler:      logHandler,
 		webFS:           webFS,
 	}
 }
@@ -177,6 +180,13 @@ func (rt *Router) Setup() http.Handler {
 		mux.Handle("/api/v1/admin/sync/progress", adminAuth(http.HandlerFunc(rt.syncHandler.GetProgress)))
 	}
 
+	// Admin Logs & Auditing
+	if rt.logHandler != nil {
+		mux.Handle("/api/v1/admin/logs/download", adminAuth(http.HandlerFunc(rt.logHandler.ListDownloadLogs)))
+		mux.Handle("/api/v1/admin/logs/download/clear", adminAuth(http.HandlerFunc(rt.logHandler.ClearDownloadLogs)))
+		mux.Handle("/api/v1/admin/logs/sync", adminAuth(http.HandlerFunc(rt.logHandler.ListSyncLogs)))
+		mux.Handle("/api/v1/admin/notify/test", adminAuth(http.HandlerFunc(rt.logHandler.TestNotification)))
+	}
 
 	// 4. Static Web Pages & Assets from embedded FS
 	if rt.webFS != nil {

@@ -98,7 +98,7 @@ func main() {
 	storage.NewStorageArchiver(eb, cfg, db)
 	ingester_client.NewIngesterClient(eb, cfg)
 	coordinator.NewCoordinator(eb)
-	notify.NewNotifier(eb, cfg)
+	notifier := notify.NewNotifier(eb, cfg)
 
 	// Scheduler
 	sch := scheduler.NewScheduler(eb, cfg)
@@ -107,13 +107,16 @@ func main() {
 	ipFilter := middleware.NewIPFilter(cfg)
 	sessionStore := middleware.NewSessionStore(cfg)
 
+	logSvc := service.NewLogService(db, cfg, notifier)
+
 	authHandler := handler.NewAuthHandler(cfg, sessionStore)
 	categoryHandler := handler.NewCategoryHandler(categorySvc)
 	softwareHandler := handler.NewSoftwareHandler(softwareSvc, storageSvc)
 	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter)
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
-	syncHandler := handler.NewSyncHandler(cfg, syncSvc, sch) // Scheduler properly wired
+	syncHandler := handler.NewSyncHandler(cfg, syncSvc, sch)
+	logHandler := handler.NewLogHandler(logSvc)
 
 	// 6. Setup Router & Embedded Static Files
 	router := handler.NewRouter(
@@ -127,6 +130,7 @@ func main() {
 		noticeHandler,
 		statsHandler,
 		syncHandler,
+		logHandler,
 		web.GetSubFS(),
 	)
 

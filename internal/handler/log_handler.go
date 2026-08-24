@@ -1,0 +1,119 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"softweb/internal/service"
+)
+
+type LogHandler struct {
+	logSvc *service.LogService
+}
+
+func NewLogHandler(logSvc *service.LogService) *LogHandler {
+	return &LogHandler{
+		logSvc: logSvc,
+	}
+}
+
+// ListDownloadLogs 获取用户下载审计日志
+// GET /api/v1/admin/logs/download?keyword=...&page=1&page_size=20
+func (h *LogHandler) ListDownloadLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	keyword := r.URL.Query().Get("keyword")
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+
+	list, total, stats, err := h.logSvc.GetDownloadLogs(keyword, page, pageSize)
+	if err != nil {
+		ServerError(w, "获取下载日志失败: "+err.Error())
+		return
+	}
+
+	Success(w, map[string]interface{}{
+		"list":      list,
+		"total":     total,
+		"page":      page,
+		"page_size": pageSize,
+		"stats":     stats,
+	})
+}
+
+// ListSyncLogs 获取同步与调度执行日志
+// GET /api/v1/admin/logs/sync?keyword=...&status=ALL&page=1&page_size=20
+func (h *LogHandler) ListSyncLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	keyword := r.URL.Query().Get("keyword")
+	status := r.URL.Query().Get("status")
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+
+	list, total, stats, err := h.logSvc.GetSyncLogs(keyword, status, page, pageSize)
+	if err != nil {
+		ServerError(w, "获取同步日志失败: "+err.Error())
+		return
+	}
+
+	Success(w, map[string]interface{}{
+		"list":      list,
+		"total":     total,
+		"page":      page,
+		"page_size": pageSize,
+		"stats":     stats,
+	})
+}
+
+// ClearDownloadLogs 清理指定天数前的下载审计日志
+// POST /api/v1/admin/logs/download/clear
+func (h *LogHandler) ClearDownloadLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req struct {
+		KeepDays int `json:"keep_days"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	if err := h.logSvc.ClearDownloadLogs(req.KeepDays); err != nil {
+		ServerError(w, "清理下载日志失败: "+err.Error())
+		return
+	}
+
+	SuccessMsg(w, "日志清理成功", nil)
+}
+
+// TestNotification 发送测试告警通知
+// POST /api/v1/admin/notify/test
+func (h *LogHandler) TestNotification(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req struct {
+		Channel string `json:"channel"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.Channel == "" {
+		req.Channel = "所有已配置通道"
+	}
+
+	if err := h.logSvc.TestNotification(req.Channel); err != nil {
+		ServerError(w, "测试通知发送失败: "+err.Error())
+		return
+	}
+
+	SuccessMsg(w, "测试告警广播已触发", nil)
+}

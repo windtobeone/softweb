@@ -133,6 +133,7 @@
         <button class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)">🗂️ 分类管理</button>
         <button class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)">📢 公告管理</button>
         <button class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)">🔄 自动化同步大盘</button>
+        <button class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)">📜 日志与审计中心</button>
       </div>
 
 
@@ -360,6 +361,164 @@
             <button class="btn btn-secondary btn-sm" id="syncCatalogPrevBtn" onclick="changeSyncPage(-1)">上一页</button>
             <span class="text-sm" id="syncCatalogPageNum" style="padding: 0 0.5rem;">1</span>
             <button class="btn btn-secondary btn-sm" id="syncCatalogNextBtn" onclick="changeSyncPage(1)">下一页</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 7: 日志与审计中心 -->
+      <div id="tab-logs" class="tab-content" style="display: none;">
+        <!-- Sub Tabs Navigation -->
+        <div class="flex items-center justify-between mb-4 pb-2" style="border-bottom: 1px solid var(--border-color); flex-wrap: wrap; gap: 0.5rem;">
+          <div class="flex items-center gap-2">
+            <button class="btn btn-primary btn-sm log-subtab-btn" id="subtab-btn-download" onclick="switchLogSubTab('download')">📥 用户下载审计日志</button>
+            <button class="btn btn-secondary btn-sm log-subtab-btn" id="subtab-btn-sync" onclick="switchLogSubTab('sync')">🔄 同步与调度任务日志</button>
+            <button class="btn btn-secondary btn-sm log-subtab-btn" id="subtab-btn-notify" onclick="switchLogSubTab('notify')">🔔 告警通知连通性测试</button>
+          </div>
+          <div class="text-xs text-muted">实时审计数据由 SQLite 持久化记录</div>
+        </div>
+
+        <!-- Sub-panel 1: 用户下载审计日志 -->
+        <div id="log-subtab-download">
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">📅 今日下载次数</div>
+              <div class="text-xl font-bold text-success mt-1" id="logStatTodayDownloads">- 次</div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">📊 历史累计下载记录</div>
+              <div class="text-xl font-bold text-primary mt-1" id="logStatTotalDownloads">- 条</div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">🌐 独立客户端 IP 数</div>
+              <div class="text-xl font-bold text-warning mt-1" id="logStatUniqueIPs">- 个</div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">🔥 最受欢迎热门软件</div>
+              <div class="text-base font-bold text-truncate mt-1" id="logStatTopSoftware" style="max-width: 180px;">-</div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+            <div class="flex items-center gap-3">
+              <input type="text" id="downloadLogKeyword" class="form-input" placeholder="搜索客户端 IP / 软件名称 / 版本..." style="width: 20rem;" oninput="debounceLoadDownloadLogs()">
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="btn btn-secondary btn-sm" onclick="clearDownloadLogsModal()">🧹 清理历史日志</button>
+              <button class="btn btn-secondary btn-sm" onclick="loadDownloadLogs(1)">🔄 刷新日志</button>
+            </div>
+          </div>
+
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th style="min-width: 160px;">下载时间</th>
+                  <th style="min-width: 180px;">软件名称</th>
+                  <th style="min-width: 120px; text-align: center;">版本 / 架构</th>
+                  <th style="min-width: 140px;">客户端真实 IP</th>
+                  <th style="min-width: 240px;">User-Agent (浏览器/客户端)</th>
+                </tr>
+              </thead>
+              <tbody id="downloadLogTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="flex items-center justify-between mt-4">
+            <div class="text-xs text-muted" id="downloadLogPaginationInfo">显示第 0 至 0 条</div>
+            <div class="flex items-center gap-2">
+              <button class="btn btn-secondary btn-sm" id="downloadLogPrevBtn" onclick="changeDownloadLogPage(-1)">上一页</button>
+              <span class="text-sm" id="downloadLogPageNum" style="padding: 0 0.5rem;">1</span>
+              <button class="btn btn-secondary btn-sm" id="downloadLogNextBtn" onclick="changeDownloadLogPage(1)">下一页</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sub-panel 2: 同步与调度任务日志 -->
+        <div id="log-subtab-sync" style="display: none;">
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">🔄 累计同步执行记录</div>
+              <div class="text-xl font-bold text-primary mt-1" id="syncLogStatTotal">- 次</div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">✅ 成功入库任务</div>
+              <div class="text-xl font-bold text-success mt-1" id="syncLogStatSuccess">- 个</div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">⚠️ 失败/异常任务</div>
+              <div class="text-xl font-bold text-danger mt-1" id="syncLogStatFailed">- 个</div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">📈 同步成功率</div>
+              <div class="text-xl font-bold text-warning mt-1" id="syncLogStatRate">-%</div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+            <div class="flex items-center gap-3">
+              <input type="text" id="syncLogKeyword" class="form-input" placeholder="搜索软件 ID / 名称 / 报错信息..." style="width: 20rem;" oninput="debounceLoadSyncLogs()">
+              <select id="syncLogStatusFilter" class="form-select" style="width: 10rem;" onchange="loadSyncLogs(1)">
+                <option value="ALL">全部状态</option>
+                <option value="SUCCESS">✅ 仅看成功</option>
+                <option value="FAILED">❌ 仅看失败 (Failed)</option>
+                <option value="PENDING">⏳ 仅看进行中</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="btn btn-secondary btn-sm" onclick="loadSyncLogs(1)">🔄 刷新同步日志</button>
+            </div>
+          </div>
+
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th style="min-width: 160px;">执行时间</th>
+                  <th style="min-width: 180px;">软件名称 / 标识</th>
+                  <th style="min-width: 120px; text-align: center;">版本 / 平台</th>
+                  <th style="min-width: 110px; text-align: center;">状态</th>
+                  <th style="min-width: 280px;">执行结果 / 异常错误明细</th>
+                </tr>
+              </thead>
+              <tbody id="syncLogTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="flex items-center justify-between mt-4">
+            <div class="text-xs text-muted" id="syncLogPaginationInfo">显示第 0 至 0 条</div>
+            <div class="flex items-center gap-2">
+              <button class="btn btn-secondary btn-sm" id="syncLogPrevBtn" onclick="changeSyncLogPage(-1)">上一页</button>
+              <span class="text-sm" id="syncLogPageNum" style="padding: 0 0.5rem;">1</span>
+              <button class="btn btn-secondary btn-sm" id="syncLogNextBtn" onclick="changeSyncLogPage(1)">下一页</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sub-panel 3: 告警通知连通性测试 -->
+        <div id="log-subtab-notify" style="display: none;">
+          <div class="card p-6" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); max-width: 680px;">
+            <h4 class="text-base font-bold mb-2">🔔 多渠道告警广播连通性测试</h4>
+            <p class="text-xs text-muted mb-4">点击下方按钮可向当前在 <code>config.yaml</code> 中已开启配置的告警通道（企业微信群机器人、钉钉机器人、飞书机器人、SMTP 邮件）推送一条即时测试消息，用于验证网络连通性与 Webhook 准确性。</p>
+
+            <div class="flex flex-col gap-4">
+              <div>
+                <label class="form-label">指定测试渠道</label>
+                <select id="notifyTestChannelSelect" class="form-select" style="max-width: 320px;">
+                  <option value="全部已启用通道">📢 全部已启用通道 (企业微信 / 钉钉 / 飞书 / 邮件)</option>
+                  <option value="企业微信机器人 (WeCom)">💬 企业微信群机器人</option>
+                  <option value="钉钉群机器人 (DingTalk)">💬 钉钉群机器人</option>
+                  <option value="飞书群机器人 (FeiShu)">💬 飞书群机器人</option>
+                  <option value="SMTP 邮件通知 (Email)">📧 SMTP 邮件通知</option>
+                </select>
+              </div>
+
+              <div class="flex items-center gap-3 mt-2">
+                <button type="button" class="btn btn-primary" id="sendNotifyTestBtn" onclick="triggerNotificationTest()">
+                  🚀 立即发送测试告警消息
+                </button>
+                <span class="text-xs text-muted" id="notifyTestResultTip"></span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -819,6 +978,7 @@
       if (tabName === 'notices') loadAdminNotices();
       if (tabName === 'software') loadAdminSoftwares();
       if (tabName === 'sync') loadSyncTab();
+      if (tabName === 'logs') loadLogsTab();
     }
 
 
@@ -2220,6 +2380,301 @@
           renderRowActionOrProgress(targetId, null);
         }
         showToast(err.message, 'warning');
+      }
+    }
+
+    // ==========================================
+    // --- Tab 7: 日志与审计监控中心 JavaScript ---
+    // ==========================================
+    let currentLogSubTab = 'download';
+    let downloadLogPage = 1;
+    let downloadLogPageSize = 20;
+    let downloadLogTotal = 0;
+    let downloadLogDebounceTimer = null;
+
+    let syncLogPage = 1;
+    let syncLogPageSize = 20;
+    let syncLogTotal = 0;
+    let syncLogDebounceTimer = null;
+
+    function loadLogsTab() {
+      switchLogSubTab(currentLogSubTab);
+    }
+
+    function switchLogSubTab(subTab) {
+      currentLogSubTab = subTab;
+      document.querySelectorAll('.log-subtab-btn').forEach(btn => {
+        btn.classList.remove('btn-primary');
+        btn.classList.add('btn-secondary');
+      });
+
+      const activeBtn = document.getElementById(`subtab-btn-${subTab}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('btn-secondary');
+        activeBtn.classList.add('btn-primary');
+      }
+
+      document.getElementById('log-subtab-download').style.display = (subTab === 'download') ? 'block' : 'none';
+      document.getElementById('log-subtab-sync').style.display = (subTab === 'sync') ? 'block' : 'none';
+      document.getElementById('log-subtab-notify').style.display = (subTab === 'notify') ? 'block' : 'none';
+
+      if (subTab === 'download') {
+        loadDownloadLogs(downloadLogPage);
+      } else if (subTab === 'sync') {
+        loadSyncLogs(syncLogPage);
+      }
+    }
+
+    // --- 1. 用户下载审计日志 ---
+    function debounceLoadDownloadLogs() {
+      clearTimeout(downloadLogDebounceTimer);
+      downloadLogDebounceTimer = setTimeout(() => {
+        loadDownloadLogs(1);
+      }, 300);
+    }
+
+    async function loadDownloadLogs(page = 1) {
+      downloadLogPage = page;
+      const keyword = (document.getElementById('downloadLogKeyword')?.value || '').trim();
+      const tbody = document.getElementById('downloadLogTableBody');
+      if (!tbody) return;
+
+      tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-muted">⏳ 正在加载下载审计数据...</td></tr>`;
+
+      try {
+        const url = `/api/v1/admin/logs/download?keyword=${encodeURIComponent(keyword)}&page=${page}&page_size=${downloadLogPageSize}`;
+        const res = await fetchAPI(url);
+        const data = res.data || {};
+        const list = data.list || [];
+        downloadLogTotal = data.total || 0;
+
+        // 渲染统计指标
+        if (data.stats) {
+          document.getElementById('logStatTodayDownloads').innerText = `${data.stats.today_downloads || 0} 次`;
+          document.getElementById('logStatTotalDownloads').innerText = `${data.stats.total_downloads || 0} 条`;
+          document.getElementById('logStatUniqueIPs').innerText = `${data.stats.unique_ips_count || 0} 个`;
+          document.getElementById('logStatTopSoftware').innerText = data.stats.top_software || '暂无';
+        }
+
+        if (list.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5" class="text-center py-8 text-muted">暂无符合条件的下载记录</td></tr>`;
+          updateDownloadLogPagination();
+          return;
+        }
+
+        tbody.innerHTML = list.map(item => {
+          const uaDisplay = item.user_agent ? `<span class="text-xs text-muted" title="${item.user_agent}">${item.user_agent.length > 55 ? item.user_agent.substring(0, 55) + '...' : item.user_agent}</span>` : '<span class="text-xs text-muted">未知</span>';
+          return `
+            <tr>
+              <td><span class="text-xs font-mono">${item.downloaded_at}</span></td>
+              <td><strong>${item.software_name}</strong></td>
+              <td style="text-align: center;">
+                <span class="badge badge-primary">${item.version}</span>
+                <span class="badge badge-gray text-xs">${item.os}/${item.arch}</span>
+              </td>
+              <td>
+                <span class="badge badge-gray font-mono cursor-pointer" onclick="copySHA256('${item.client_ip}', this)" title="点击复制 IP">
+                  📍 ${item.client_ip}
+                </span>
+              </td>
+              <td>${uaDisplay}</td>
+            </tr>
+          `;
+        }).join('');
+
+        updateDownloadLogPagination();
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-danger">加载失败: ${err.message}</td></tr>`;
+      }
+    }
+
+    function updateDownloadLogPagination() {
+      const start = downloadLogTotal === 0 ? 0 : (downloadLogPage - 1) * downloadLogPageSize + 1;
+      const end = Math.min(downloadLogTotal, downloadLogPage * downloadLogPageSize);
+      const totalPages = Math.max(1, Math.ceil(downloadLogTotal / downloadLogPageSize));
+
+      const info = document.getElementById('downloadLogPaginationInfo');
+      if (info) info.innerText = `显示第 ${start} 至 ${end} 条，共 ${downloadLogTotal} 条记录 (第 ${downloadLogPage}/${totalPages} 页)`;
+
+      const prevBtn = document.getElementById('downloadLogPrevBtn');
+      const nextBtn = document.getElementById('downloadLogNextBtn');
+      const numSpan = document.getElementById('downloadLogPageNum');
+
+      if (prevBtn) prevBtn.disabled = (downloadLogPage <= 1);
+      if (nextBtn) nextBtn.disabled = (downloadLogPage >= totalPages);
+      if (numSpan) numSpan.innerText = downloadLogPage;
+    }
+
+    function changeDownloadLogPage(delta) {
+      const maxPage = Math.max(1, Math.ceil(downloadLogTotal / downloadLogPageSize));
+      const newPage = downloadLogPage + delta;
+      if (newPage >= 1 && newPage <= maxPage) {
+        loadDownloadLogs(newPage);
+      }
+    }
+
+    async function clearDownloadLogsModal() {
+      if (!confirm('确定要清理历史下载审计日志吗？此操作不可逆！\n\n点击【确定】将清除所有历史下载记录。')) {
+        return;
+      }
+      try {
+        await fetchAPI('/api/v1/admin/logs/download/clear', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keep_days: 0 })
+        });
+        showToast('历史下载日志清理成功！', 'success');
+        loadDownloadLogs(1);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // --- 2. 同步与调度任务日志 ---
+    function debounceLoadSyncLogs() {
+      clearTimeout(syncLogDebounceTimer);
+      syncLogDebounceTimer = setTimeout(() => {
+        loadSyncLogs(1);
+      }, 300);
+    }
+
+    async function loadSyncLogs(page = 1) {
+      syncLogPage = page;
+      const keyword = (document.getElementById('syncLogKeyword')?.value || '').trim();
+      const status = document.getElementById('syncLogStatusFilter')?.value || 'ALL';
+      const tbody = document.getElementById('syncLogTableBody');
+      if (!tbody) return;
+
+      tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-muted">⏳ 正在加载同步任务日志...</td></tr>`;
+
+      try {
+        const url = `/api/v1/admin/logs/sync?keyword=${encodeURIComponent(keyword)}&status=${encodeURIComponent(status)}&page=${page}&page_size=${syncLogPageSize}`;
+        const res = await fetchAPI(url);
+        const data = res.data || {};
+        const list = data.list || [];
+        syncLogTotal = data.total || 0;
+
+        // 渲染统计指标
+        if (data.stats) {
+          document.getElementById('syncLogStatTotal').innerText = `${data.stats.total_count || 0} 次`;
+          document.getElementById('syncLogStatSuccess').innerText = `${data.stats.success_count || 0} 个`;
+          document.getElementById('syncLogStatFailed').innerText = `${data.stats.failed_count || 0} 个`;
+          document.getElementById('syncLogStatRate').innerText = `${(data.stats.success_rate || 0).toFixed(1)}%`;
+        }
+
+        if (list.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5" class="text-center py-8 text-muted">暂无符合条件的同步执行记录</td></tr>`;
+          updateSyncLogPagination();
+          return;
+        }
+
+        tbody.innerHTML = list.map(item => {
+          const isSuccess = (item.status || '').toUpperCase() === 'SUCCESS';
+          const isPending = (item.status || '').toUpperCase() === 'PENDING';
+          
+          let statusBadge = `<span class="badge badge-success">● 成功 (SUCCESS)</span>`;
+          if (isPending) {
+            statusBadge = `<span class="badge badge-warning">⏳ 进行中 (PENDING)</span>`;
+          } else if (!isSuccess) {
+            statusBadge = `<span class="badge badge-danger">✕ 失败 (${item.status})</span>`;
+          }
+
+          let resultHTML = '<span class="text-xs text-success">文件落盘与 SHA256 校验完毕</span>';
+          if (!isSuccess && item.error_message) {
+            const shortErr = item.error_message.length > 60 ? item.error_message.substring(0, 60) + '...' : item.error_message;
+            resultHTML = `
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-danger font-mono">${shortErr}</span>
+                <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.35rem; font-size: 0.7rem;" onclick="alert('【异常完整详情】\\n\\n' + '${item.error_message.replace(/'/g, "\\'")}')">查看明细</button>
+              </div>
+            `;
+          }
+
+          return `
+            <tr>
+              <td><span class="text-xs font-mono">${item.synced_at}</span></td>
+              <td>
+                <div class="font-bold text-sm leading-tight">${item.software_name}</div>
+                <div class="text-xs text-muted font-mono">${item.software_id}</div>
+              </td>
+              <td style="text-align: center;">
+                <span class="badge badge-primary">${item.version}</span>
+                <span class="badge badge-gray text-xs">${item.os}/${item.arch}</span>
+              </td>
+              <td style="text-align: center;">${statusBadge}</td>
+              <td>${resultHTML}</td>
+            </tr>
+          `;
+        }).join('');
+
+        updateSyncLogPagination();
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-danger">加载失败: ${err.message}</td></tr>`;
+      }
+    }
+
+    function updateSyncLogPagination() {
+      const start = syncLogTotal === 0 ? 0 : (syncLogPage - 1) * syncLogPageSize + 1;
+      const end = Math.min(syncLogTotal, syncLogPage * syncLogPageSize);
+      const totalPages = Math.max(1, Math.ceil(syncLogTotal / syncLogPageSize));
+
+      const info = document.getElementById('syncLogPaginationInfo');
+      if (info) info.innerText = `显示第 ${start} 至 ${end} 条，共 ${syncLogTotal} 条记录 (第 ${syncLogPage}/${totalPages} 页)`;
+
+      const prevBtn = document.getElementById('syncLogPrevBtn');
+      const nextBtn = document.getElementById('syncLogNextBtn');
+      const numSpan = document.getElementById('syncLogPageNum');
+
+      if (prevBtn) prevBtn.disabled = (syncLogPage <= 1);
+      if (nextBtn) nextBtn.disabled = (syncLogPage >= totalPages);
+      if (numSpan) numSpan.innerText = syncLogPage;
+    }
+
+    function changeSyncLogPage(delta) {
+      const maxPage = Math.max(1, Math.ceil(syncLogTotal / syncLogPageSize));
+      const newPage = syncLogPage + delta;
+      if (newPage >= 1 && newPage <= maxPage) {
+        loadSyncLogs(newPage);
+      }
+    }
+
+    // --- 3. 告警通知连通性测试 ---
+    async function triggerNotificationTest() {
+      const channel = document.getElementById('notifyTestChannelSelect')?.value || '全部通道';
+      const tipSpan = document.getElementById('notifyTestResultTip');
+      const btn = document.getElementById('sendNotifyTestBtn');
+
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = '⏳ 正在广播测试消息...';
+      }
+      if (tipSpan) {
+        tipSpan.innerText = '正在向 Webhook / SMTP 发送请求...';
+        tipSpan.className = 'text-xs text-muted';
+      }
+
+      try {
+        const res = await fetchAPI('/api/v1/admin/notify/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channel: channel })
+        });
+        showToast(res.msg || '测试告警广播已触发！请检查群机器人或收件箱', 'success');
+        if (tipSpan) {
+          tipSpan.innerText = `✅ 测试消息已成功发出 (${new Date().toLocaleTimeString()})`;
+          tipSpan.className = 'text-xs text-success font-bold';
+        }
+      } catch (err) {
+        showToast(err.message, 'error');
+        if (tipSpan) {
+          tipSpan.innerText = `❌ 发送失败: ${err.message}`;
+          tipSpan.className = 'text-xs text-danger';
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = '🚀 立即发送测试告警消息';
+        }
       }
     }
   </script>
