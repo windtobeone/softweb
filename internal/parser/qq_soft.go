@@ -1,0 +1,157 @@
+package parser
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"time"
+
+
+	"softweb/internal/bus"
+	"softweb/internal/database"
+)
+
+type QQSoftMetaPayload struct {
+	ID          string `json:"id"`
+	PureID      string `json:"pure_id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	DownloadURL string `json:"download_url"`
+	IconURL     string `json:"icon_url"`
+	Desc        string `json:"desc"`
+}
+
+type QQSoftParser struct {
+	eb bus.EventBus
+	db *database.DB
+}
+
+func NewQQSoftParser(eb bus.EventBus, db *database.DB) *QQSoftParser {
+	p := &QQSoftParser{
+		eb: eb,
+		db: db,
+	}
+
+	if eb != nil {
+		eb.Subscribe(bus.EventRawMetaReady, p.handleRawMetaReady)
+	}
+
+	return p
+}
+
+func (p *QQSoftParser) Name() string {
+	return "qq_soft_parser"
+}
+
+func (p *QQSoftParser) handleRawMetaReady(ctx context.Context, event bus.Event) error {
+	payload, ok := event.Payload.(*bus.RawMetaPayload)
+	if !ok || payload == nil || payload.Source != "qq_soft" {
+		return nil
+	}
+
+	task, err := p.ParseQQSoftMeta(payload)
+	if err != nil {
+		log.Printf("[QQSoftParser] Failed to parse QQSoft meta for [%s]: %v", payload.SoftwareID, err)
+		p.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
+			BatchID:      payload.BatchID,
+			SoftwareID:   payload.SoftwareID,
+			SoftwareName: payload.SoftwareName,
+			Stage:        "parse",
+			ErrorMsg:     err.Error(),
+			FailedAt:     time.Now(),
+		}))
+		return err
+	}
+
+	// 幂等性判断：如果数据库已存在该版本且文件正常可用
+	if p.isAlreadyDownloaded(task.SoftwareName, task.Version, task.Arch) {
+		log.Printf("[QQSoftParser] Idempotency: [%s %s %s] already exists and active, skipping download.",
+			task.SoftwareName, task.Version, task.Arch)
+		return nil
+	}
+
+	p.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadTaskReady, task))
+	return nil
+}
+
+func (p *QQSoftParser) ParseQQSoftMeta(raw *bus.RawMetaPayload) (*bus.DownloadTaskPayload, error) {
+	var meta QQSoftMetaPayload
+	if err := json.Unmarshal(raw.RawBytes, &meta); err != nil {
+		return nil, fmt.Errorf("invalid qqsoft meta json: %w", err)
+	}
+
+	if meta.DownloadURL == "" {
+		return nil, fmt.Errorf("qqsoft app [%s] has empty download url", meta.Name)
+	}
+
+	version := meta.Version
+	if version == "" {
+		version = raw.MetaVersion
+	}
+	if version == "" {
+		version = "latest"
+	}
+
+	// 查找分类
+	catID, catName := p.findBestCategory(meta.Name)
+
+	task := &bus.DownloadTaskPayload{
+		BatchID:      raw.BatchID,
+		TaskID:       fmt.Sprintf("%s-%s-%d", meta.ID, version, time.Now().UnixNano()),
+		SoftwareID:   meta.ID,
+		SoftwareName: meta.Name,
+		CategoryID:   catID,
+		CategoryName: catName,
+		Version:      version,
+		OS:           "windows",
+		Arch:         "x64",
+		DownloadURL:  meta.DownloadURL,
+		SHA256:       "", // 腾讯直链无预计算哈希，下载完成后流式计算并写入
+		Changelog:    meta.Desc,
+		KeepVersions: 2,
+	}
+
+	return task, nil
+}
+
+func (p *QQSoftParser) isAlreadyDownloaded(softwareName, version, arch string) bool {
+	if p.db == nil {
+		return false
+	}
+	var count int
+	err := p.db.QueryRow(`
+		SELECT COUNT(1) FROM tool_package tp
+		JOIN tool_software ts ON tp.software_id = ts.id
+		WHERE ts.name = ? AND tp.version = ? AND tp.arch = ? AND tp.file_status = 1
+	`, softwareName, version, arch).Scan(&count)
+	return err == nil && count > 0
+}
+
+func (p *QQSoftParser) findBestCategory(softwareName string) (int64, string) {
+	if p.db == nil {
+		return 1, "常用工具"
+	}
+
+	var catID int64
+	var catName string
+
+	// 1. 尝试匹配已存在的同名软件分类
+	err := p.db.QueryRow(`
+		SELECT ts.category_id, tc.name 
+		FROM tool_software ts 
+		JOIN tool_category tc ON ts.category_id = tc.id 
+		WHERE ts.name = ? LIMIT 1
+	`, softwareName).Scan(&catID, &catName)
+	if err == nil && catID > 0 {
+		return catID, catName
+	}
+
+	// 2. 默认分类
+	err = p.db.QueryRow("SELECT id, name FROM tool_category WHERE status = 1 ORDER BY sort_order ASC, id ASC LIMIT 1").Scan(&catID, &catName)
+	if err == nil && catID > 0 {
+		return catID, catName
+	}
+
+	return 1, "常用工具"
+}

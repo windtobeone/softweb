@@ -320,11 +320,13 @@
               <option value="Windows">Windows</option>
               <option value="macOS">macOS</option>
             </select>
-            <select id="syncSourceFilter" class="form-select" style="width: 9.5rem;" onchange="loadSyncCatalog(1)">
+            <select id="syncSourceFilter" class="form-select" style="width: 10.5rem;" onchange="loadSyncCatalog(1)">
               <option value="">全部元数据源</option>
+              <option value="qq_soft">腾讯官方源 (QQSoft)</option>
               <option value="winget">Winget (官方)</option>
               <option value="brew_cask">Homebrew Cask</option>
             </select>
+
 
           </div>
           <div class="flex items-center gap-2">
@@ -2007,6 +2009,7 @@
 
           let sourceBadge = '<span class="badge badge-info">Winget</span>';
           if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew</span>';
+          if (item.source === 'qq_soft') sourceBadge = '<span class="badge badge-success">腾讯源</span>';
           if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">官方直源</span>';
 
           const domId = `sync-action-${sanitizeSoftwareDomId(item.id)}`;
@@ -2019,10 +2022,20 @@
             matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.75rem;">💡 匹配: ${item.match_reason}</span></div>`;
           }
 
+          let logoHtml = '';
+          if (item.icon_url) {
+            logoHtml = `<img src="${item.icon_url}" style="width: 28px; height: 28px; border-radius: 6px; object-fit: contain; flex-shrink: 0; background: rgba(0,0,0,0.03);" onerror="this.style.display='none'">`;
+          }
+
           tr.innerHTML = `
             <td>
-              <div class="font-bold text-sm leading-tight">${displayName}</div>
-              <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
+              <div class="flex items-center gap-2.5">
+                ${logoHtml}
+                <div style="min-width: 0;">
+                  <div class="font-bold text-sm leading-tight">${displayName}</div>
+                  <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
+                </div>
+              </div>
               ${matchTagHtml}
             </td>
             <td style="text-align: center;">${archBadge}</td>
@@ -2032,6 +2045,7 @@
             </td>
             <td style="text-align: center;">${sourceBadge}</td>
             <td style="text-align: right;" id="${domId}">
+
               <div class="flex items-center justify-end gap-2">
                 ${isSubscribed 
                   ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${item.id}', false)">取消订阅</button>` 

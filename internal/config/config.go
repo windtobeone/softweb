@@ -59,12 +59,19 @@ type CustomSourceConfig struct {
 	Apps    []string `yaml:"apps"`
 }
 
+// QQSoftSourceConfig 腾讯软件中心官方源配置
+type QQSoftSourceConfig struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 // SourcesConfig 多平台数据源配置
 type SourcesConfig struct {
 	Winget   WingetSourceConfig   `yaml:"winget"`
 	BrewCask BrewCaskSourceConfig `yaml:"brew_cask"`
 	Custom   CustomSourceConfig   `yaml:"custom"`
+	QQSoft   QQSoftSourceConfig   `yaml:"qq_soft"`
 }
+
 
 // WebhookConfig 内部通信 Webhook 配置
 type WebhookConfig struct {

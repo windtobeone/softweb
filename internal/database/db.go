@@ -56,11 +56,14 @@ func (d *DB) migrate() error {
 	if _, err := d.Exec(model.SchemaSQL); err != nil {
 		return err
 	}
-	// 动态迁移 tool_sync_catalog 索引列
+	// 动态迁移 tool_sync_catalog 索引与扩展列
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN moniker VARCHAR(100) DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN tags TEXT DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN norm_names TEXT DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN commands TEXT DEFAULT ''")
+	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN icon_url VARCHAR(255) DEFAULT ''")
+	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN raw_meta TEXT DEFAULT ''")
+
 
 	// Normalize any invalid zero dates in existing database
 

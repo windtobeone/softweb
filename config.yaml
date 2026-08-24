@@ -35,6 +35,9 @@ sources:
     custom:
         enabled: false
         apps: []
+    qq_soft:
+        enabled: true
+
 
 webhook:
     softweb_ingest_url: "http://127.0.0.1:8080/api/v1/internal/package/ingest"

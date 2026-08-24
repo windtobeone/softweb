@@ -261,7 +261,7 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 	// 查询列表，左联 tool_sync_subscription 判断是否已订阅，并关联合并本地已有安装包物理大小
 	query := fmt.Sprintf(`
 		SELECT c.id, c.name, c.publisher, c.latest_version, c.os, c.source, c.description, c.homepage,
-		       COALESCE(c.moniker, ''), COALESCE(c.tags, ''), COALESCE(c.norm_names, ''), COALESCE(c.commands, ''), c.update_time,
+		       COALESCE(c.icon_url, ''), COALESCE(c.moniker, ''), COALESCE(c.tags, ''), COALESCE(c.norm_names, ''), COALESCE(c.commands, ''), c.update_time,
 		       CASE WHEN s.software_id IS NOT NULL THEN 1 ELSE 0 END AS is_subscribed,
 		       COALESCE((
 		           SELECT p.size 
@@ -291,12 +291,13 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 		if err := rows.Scan(
 			&item.ID, &item.Name, &item.Publisher, &item.LatestVersion,
 			&item.OS, &item.Source, &item.Description, &item.Homepage,
-			&item.Moniker, &item.Tags, &item.NormNames, &item.Commands,
+			&item.IconURL, &item.Moniker, &item.Tags, &item.NormNames, &item.Commands,
 			&item.UpdateTime, &isSub, &item.DownloadedSize,
 		); err != nil {
 			return nil, 0, err
 		}
 		item.IsSubscribed = (isSub == 1)
+
 
 		// 动态计算智能匹配原因
 		if keyword != "" {

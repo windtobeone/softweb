@@ -80,15 +80,18 @@ func main() {
 
 	logger.NewEventLogger(eb)
 
-	// Fetchers: Winget, BrewCask, Custom
+	// Fetchers: Winget, BrewCask, Custom, QQSoft
 	fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
 	fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
 	fetcher.NewCustomFetcher(eb, cfg, db, syncSvc)
+	fetcher.NewQQSoftFetcher(eb, cfg, db, syncSvc)
 
-	// Parsers: Winget, BrewCask, Custom
+	// Parsers: Winget, BrewCask, Custom, QQSoft
 	parser.NewWingetParser(eb, db)
 	parser.NewBrewCaskParser(eb, db)
 	parser.NewCustomParser(eb, db)
+	parser.NewQQSoftParser(eb, db)
+
 
 	// Downloader & Archiver
 	downloader.NewDownloader(eb, cfg)

@@ -74,15 +74,17 @@ func main() {
 	softwareSvc := service.NewSoftwareService(db, storageSvc)
 	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc)
 
-	// Fetchers: Winget, BrewCask, Custom
+	// Fetchers: Winget, BrewCask, Custom, QQSoft
 	wingetFetcher := fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
 	brewCaskFetcher := fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
 	customFetcher := fetcher.NewCustomFetcher(eb, cfg, db, syncSvc)
+	qqSoftFetcher := fetcher.NewQQSoftFetcher(eb, cfg, db, syncSvc)
 
-	// Parsers: Winget, BrewCask, Custom
+	// Parsers: Winget, BrewCask, Custom, QQSoft
 	parser.NewWingetParser(eb, db)
 	parser.NewBrewCaskParser(eb, db)
 	parser.NewCustomParser(eb, db)
+	parser.NewQQSoftParser(eb, db)
 
 	// Downloader
 	downloader.NewDownloader(eb, cfg)
@@ -105,7 +107,7 @@ func main() {
 
 	// 6. 如果是纯扫描大盘模式
 	if *syncCatalog {
-		log.Println("[Main] Running catalog sync mode across all platforms (Windows, macOS, Custom)...")
+		log.Println("[Main] Running catalog sync mode across all platforms (Windows, macOS, QQSoft, Custom)...")
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 
@@ -115,6 +117,9 @@ func main() {
 		if cfg.Sources.BrewCask.Enabled {
 			_ = brewCaskFetcher.SyncCatalog(ctx)
 		}
+		if cfg.Sources.QQSoft.Enabled {
+			_ = qqSoftFetcher.SyncCatalog(ctx)
+		}
 		if cfg.Sources.Custom.Enabled {
 			_ = customFetcher.SyncCatalog(ctx)
 		}
@@ -122,6 +127,7 @@ func main() {
 		log.Println("[Main] All platform catalogs synced successfully.")
 		return
 	}
+
 
 
 	var targetList []string

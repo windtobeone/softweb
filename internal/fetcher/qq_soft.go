@@ -1,0 +1,484 @@
+package fetcher
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"math/rand"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"softweb/internal/bus"
+	"softweb/internal/config"
+	"softweb/internal/database"
+	"softweb/internal/service"
+)
+
+
+// QQSoftCategories 17个核心高价值纯净软件分类映射表 (排除 0:全部, 14:股票网银, 16:游戏)
+var QQSoftCategories = map[int]string{
+	1:  "聊天",
+	2:  "输入法",
+	3:  "浏览器",
+	4:  "下载",
+	5:  "视频",
+	6:  "音乐",
+	7:  "图片",
+	8:  "安全",
+	9:  "解压刻录",
+	10: "系统",
+	11: "驱动",
+	12: "办公",
+	13: "编程",
+	15: "剪辑",
+	17: "网络",
+	18: "桌面",
+	99: "腾讯专区",
+}
+
+var qqJsonpRegex = regexp.MustCompile(`loadList\(([\s\S]*)\)`)
+
+// QQSoftRawItem 列表接口原始数据
+type QQSoftRawItem struct {
+	S         interface{} `json:"s"`         // 软件 ID (string 或 int)
+	Sn        string      `json:"sn"`        // 软件名称
+	Ver       string      `json:"ver"`       // 最新版本号
+	Fs        string      `json:"fs"`        // 文件大小
+	Fe        string      `json:"fe"`        // 简介
+	DetailURL string      `json:"detailUrl"` // 详情页链接
+	IC        string      `json:"ic"`        // 图标相对路径或名称
+}
+
+// QQSoftListPage 列表分页响应
+type QQSoftListPage struct {
+	Code  int             `json:"code"`
+	Msg   string          `json:"msg"`
+	Total int             `json:"total"`
+	List  []QQSoftRawItem `json:"list"`
+}
+
+// QQSoftProxyResp 直链查询响应
+type QQSoftProxyResp struct {
+	Code int `json:"code"`
+	Resp struct {
+		SoftList []struct {
+			SoftID           interface{} `json:"soft_id"`
+			SoftName         string      `json:"soft_name"`
+			DownloadHTTPSURL string      `json:"download_https_url"`
+			DownloadURL      string      `json:"download_url"`
+		} `json:"soft_list"`
+	} `json:"resp"`
+}
+
+// QQSoftFetcher 腾讯软件中心官方源获取器
+type QQSoftFetcher struct {
+	eb      bus.EventBus
+	cfg     *config.Config
+	db      *database.DB
+	syncSvc *service.SyncService
+	client  *http.Client
+}
+
+func NewQQSoftFetcher(eb bus.EventBus, cfg *config.Config, db *database.DB, syncSvc *service.SyncService) *QQSoftFetcher {
+	f := &QQSoftFetcher{
+		eb:      eb,
+		cfg:     cfg,
+		db:      db,
+		syncSvc: syncSvc,
+		client: &http.Client{
+			Timeout: 30 * time.Second,
+		},
+	}
+
+	if eb != nil {
+		eb.Subscribe(bus.EventSyncStart, f.handleSyncStart)
+	}
+
+	return f
+}
+
+func (f *QQSoftFetcher) Name() string {
+	return "qq_soft"
+}
+
+func (f *QQSoftFetcher) handleSyncStart(ctx context.Context, event bus.Event) error {
+	if !f.cfg.Sources.QQSoft.Enabled {
+		return nil
+	}
+
+	payload, ok := event.Payload.(*bus.SyncStartPayload)
+	if !ok || payload == nil {
+		return fmt.Errorf("invalid SyncStartPayload")
+	}
+
+	return f.Fetch(ctx, payload.BatchID, payload.TargetSoftwareIDs)
+}
+
+func (f *QQSoftFetcher) setHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36")
+	req.Header.Set("Referer", "https://pc.qq.com/")
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	req.Header.Set("Cookie", "RK=4Sq6YHcw5A; ptcz=bc9a526697c5fa73b1ff65832ce51346e3c31e31a7786337193f70f1ad36832c; qq_domain_video_guid_verify=3967101534882ddd; _qimei_uuid42=1a7160c1f38100a9a43130542e56f82f4479d9b4b5; pgv_pvid=8896279058; _qimei_fingerprint=8a9b8edf89986c0756bfa88fc1881d54; _qimei_h38=fded9489a43130542e56f82f0200000e41a716; pgv_info=ssid=s1818069044;")
+}
+
+// Fetch 触发按需换取实时 CDN 直链 (JIT 实时授权，绝不过期)
+func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []string) error {
+	targets := targetIDs
+	if len(targets) == 0 && f.syncSvc != nil {
+		subs, err := f.syncSvc.GetEnabledSubscriptions()
+		if err == nil {
+			for _, sub := range subs {
+				if sub.Source == "qq_soft" {
+					targets = append(targets, sub.SoftwareID)
+				}
+			}
+		}
+	}
+
+	var qqTargets []string
+	for _, id := range targets {
+		if strings.HasPrefix(id, "qqsoft.") || isAllDigits(id) {
+			qqTargets = append(qqTargets, id)
+		}
+	}
+
+	if len(qqTargets) == 0 {
+		return nil
+	}
+
+	log.Printf("[QQSoftFetcher] Starting live JIT fetch for %d Tencent apps in batch [%s]...", len(qqTargets), batchID)
+
+	for _, rawID := range qqTargets {
+		pureID := strings.TrimPrefix(rawID, "qqsoft.")
+		canonicalID := "qqsoft." + pureID
+
+		// 1. 从大盘获取元数据基本信息（软件名、版本、图标）
+		var swName, latestVer, iconURL, desc string
+		err := f.db.QueryRow(`
+			SELECT name, latest_version, icon_url, description 
+			FROM tool_sync_catalog 
+			WHERE id = ? OR id = ? LIMIT 1
+		`, canonicalID, pureID).Scan(&swName, &latestVer, &iconURL, &desc)
+		if err != nil {
+			swName = "QQSoft App " + pureID
+			latestVer = "1.0.0"
+		}
+
+		// 2. 实时向腾讯请求最新带 Token 的官方 HTTPS 直链
+		dlURL := f.getLiveDownloadURL(pureID, 3)
+		if dlURL == "" {
+			log.Printf("[QQSoftFetcher] ERROR: Failed to get live download URL for app [%s (%s)]", canonicalID, swName)
+			f.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
+				BatchID:      batchID,
+				SoftwareID:   canonicalID,
+				SoftwareName: swName,
+				Stage:        "fetch",
+				ErrorMsg:     "获取腾讯官方实时下载直链失败（可能已下架或风控拦截）",
+				FailedAt:     time.Now(),
+			}))
+			continue
+		}
+
+		if iconURL == "" {
+			iconURL = fmt.Sprintf("https://pc3.gtimg.com/softmgr/logo/48/%s_48.png", pureID)
+		}
+
+		// 3. 构建元数据载荷发布到 EventRawMetaReady
+		metaMap := map[string]interface{}{
+			"id":           canonicalID,
+			"pure_id":      pureID,
+			"name":         swName,
+			"version":      latestVer,
+			"download_url": dlURL,
+			"icon_url":     iconURL,
+			"desc":         desc,
+		}
+		rawBytes, _ := json.Marshal(metaMap)
+
+		log.Printf("[QQSoftFetcher] Successfully fetched fresh live link for [%s (%s)]: %s", canonicalID, swName, dlURL)
+
+		f.eb.Publish(ctx, bus.NewEvent(bus.EventRawMetaReady, &bus.RawMetaPayload{
+			BatchID:      batchID,
+			Source:       "qq_soft",
+			SoftwareID:   canonicalID,
+			SoftwareName: swName,
+			RawBytes:     rawBytes,
+			Format:       "json",
+			MetaVersion:  latestVer,
+			CreatedAt:    time.Now(),
+		}))
+	}
+
+	return nil
+}
+
+// getLiveDownloadURL 毫秒级换取腾讯实时带 Token 的 CDN 直链
+func (f *QQSoftFetcher) getLiveDownloadURL(pureID string, retry int) string {
+	apiURL := "https://luban.m.qq.com/api/public/software-manager/softwareProxy"
+
+	formData := url.Values{}
+	formData.Set("cmdid", "3318")
+	formData.Set("jprxReq[req][soft_id_list][]", pureID)
+
+	for attempt := 1; attempt <= retry; attempt++ {
+		req, err := http.NewRequest("POST", apiURL, strings.NewReader(formData.Encode()))
+		if err != nil {
+			return ""
+		}
+		f.setHeaders(req)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+
+		resp, err := f.client.Do(req)
+		if err != nil {
+			time.Sleep(time.Duration(300+rand.Intn(400)) * time.Millisecond)
+			continue
+		}
+
+		bodyBytes, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			continue
+		}
+
+		var proxyResp QQSoftProxyResp
+		if err := json.Unmarshal(bodyBytes, &proxyResp); err == nil {
+			if len(proxyResp.Resp.SoftList) > 0 {
+				dlURL := proxyResp.Resp.SoftList[0].DownloadHTTPSURL
+				if dlURL == "" {
+					dlURL = proxyResp.Resp.SoftList[0].DownloadURL
+				}
+				if dlURL != "" {
+					return dlURL
+				}
+			}
+		}
+		time.Sleep(time.Duration(300+rand.Intn(400)) * time.Millisecond)
+	}
+
+	return ""
+}
+
+// SyncCatalog 极速秒级同步全量 17 个大分类元数据（ID、名称、版本、大小、介绍、Logo）
+func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
+	log.Println("[QQSoftFetcher] Starting high-speed full catalog sync for 17 categories...")
+	startTime := time.Now()
+
+	// 收集并去重所有分类软件
+	type CatalogEntry struct {
+		ID          string
+		Name        string
+		Version     string
+		Size        string
+		Desc        string
+		IconURL     string
+		Categories  []string
+		DetailURL   string
+	}
+
+	var mu sync.Mutex
+	catalogMap := make(map[string]*CatalogEntry)
+
+	var wg sync.WaitGroup
+	semaphore := make(chan struct{}, 4) // 4并发平稳采集
+
+	for catID, catName := range QQSoftCategories {
+		wg.Add(1)
+		go func(cid int, cname string) {
+			defer wg.Done()
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+
+			offset := 0
+			limit := 28
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				default:
+				}
+
+				pageURL := fmt.Sprintf("https://luban.m.qq.com/api/public/softReportApi/getSoftList?callback=loadList&c=%d&sort=0&offset=%d&limit=%d&noplugin=0",
+					cid, offset, limit)
+
+				req, err := http.NewRequestWithContext(ctx, "GET", pageURL, nil)
+				if err != nil {
+					break
+				}
+				f.setHeaders(req)
+
+				resp, err := f.client.Do(req)
+				if err != nil {
+					break
+				}
+
+				bodyBytes, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil {
+					break
+				}
+
+				matches := qqJsonpRegex.FindSubmatch(bodyBytes)
+				if len(matches) < 2 {
+					break
+				}
+
+				var pageData QQSoftListPage
+				if err := json.Unmarshal(matches[1], &pageData); err != nil {
+					break
+				}
+
+				if len(pageData.List) == 0 {
+					break
+				}
+
+				for _, raw := range pageData.List {
+					pureID := fmt.Sprintf("%v", raw.S)
+					if pureID == "" || pureID == "<nil>" || pureID == "0" {
+						continue
+					}
+
+					canonicalID := "qqsoft." + pureID
+
+					iconURL := ""
+					if strings.HasPrefix(raw.IC, "http") {
+						iconURL = raw.IC
+					} else if raw.IC != "" {
+						iconURL = "https://pc3.gtimg.com/" + raw.IC
+					} else {
+						iconURL = fmt.Sprintf("https://pc3.gtimg.com/softmgr/logo/48/%s_48.png", pureID)
+					}
+
+					mu.Lock()
+					if existing, exists := catalogMap[canonicalID]; exists {
+						// 跨分类追加分类名
+						hasCat := false
+						for _, c := range existing.Categories {
+							if c == cname {
+								hasCat = true
+								break
+							}
+						}
+						if !hasCat {
+							existing.Categories = append(existing.Categories, cname)
+						}
+					} else {
+						catalogMap[canonicalID] = &CatalogEntry{
+							ID:         canonicalID,
+							Name:       raw.Sn,
+							Version:    raw.Ver,
+							Size:       raw.Fs,
+							Desc:       raw.Fe,
+							IconURL:    iconURL,
+							Categories: []string{cname},
+							DetailURL:  fmt.Sprintf("https://soft.qq.com%s", raw.DetailURL),
+						}
+					}
+					mu.Unlock()
+				}
+
+				offset += limit
+				if offset >= pageData.Total {
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}(catID, catName)
+	}
+
+	wg.Wait()
+
+	log.Printf("[QQSoftFetcher] Collected %d unique software items from 17 categories in %v. Writing to SQLite...",
+		len(catalogMap), time.Since(startTime))
+
+	// 批量写入 SQLite 数据库
+	tx, err := f.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT INTO tool_sync_catalog (
+			id, name, publisher, latest_version, os, source, description, homepage,
+			icon_url, moniker, tags, norm_names, commands, raw_meta, update_time
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name,
+			publisher = excluded.publisher,
+			latest_version = excluded.latest_version,
+			os = excluded.os,
+			source = excluded.source,
+			description = excluded.description,
+			homepage = excluded.homepage,
+			icon_url = excluded.icon_url,
+			tags = excluded.tags,
+			raw_meta = excluded.raw_meta,
+			update_time = excluded.update_time
+	`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare catalog insert stmt: %w", err)
+	}
+	defer stmt.Close()
+
+	now := time.Now().Format("2006-01-02 15:04:05")
+	for _, entry := range catalogMap {
+		catTag := strings.Join(entry.Categories, ", ")
+		rawMetaObj := map[string]interface{}{
+			"id":         entry.ID,
+			"name":       entry.Name,
+			"categories": entry.Categories,
+			"size":       entry.Size,
+			"detail_url": entry.DetailURL,
+		}
+		rawMetaJSON, _ := json.Marshal(rawMetaObj)
+
+		if _, err := stmt.Exec(
+			entry.ID,
+			entry.Name,
+			"腾讯软件中心",
+			entry.Version,
+			"windows",
+			"qq_soft",
+			entry.Desc,
+			entry.DetailURL,
+			entry.IconURL,
+			"",
+			catTag,
+			"",
+			"",
+			string(rawMetaJSON),
+			now,
+		); err != nil {
+			log.Printf("[QQSoftFetcher] Warning: failed to insert item %s: %v", entry.ID, err)
+		}
+	}
+
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit catalog transaction: %w", err)
+	}
+
+	log.Printf("[QQSoftFetcher] Successfully ingested %d Tencent software items into tool_sync_catalog in %v!",
+		len(catalogMap), time.Since(startTime))
+
+	return nil
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
