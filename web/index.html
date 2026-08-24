@@ -159,12 +159,14 @@
       const filtered = allSoftwares.filter(sw => {
         const matchCategory = currentCategoryId === 0 || sw.category_id === currentCategoryId;
         const matchSearch = !searchKeyword || 
-          sw.name.toLowerCase().includes(searchKeyword) ||
-          (sw.desc && sw.desc.toLowerCase().includes(searchKeyword)) ||
+          PinyinUtil.match(sw.name, searchKeyword) ||
+          PinyinUtil.match(sw.desc, searchKeyword) ||
+          PinyinUtil.match(sw.category_name, searchKeyword) ||
           (sw.latest_ver && sw.latest_ver.toLowerCase().includes(searchKeyword)) ||
-          (sw.remark && sw.remark.toLowerCase().includes(searchKeyword));
+          (sw.remark && PinyinUtil.match(sw.remark, searchKeyword));
         return matchCategory && matchSearch;
       });
+
 
       if (filtered.length === 0) {
         grid.style.display = 'none';

@@ -330,6 +330,8 @@
 
           </div>
           <div class="flex items-center gap-2">
+            <button class="btn btn-primary btn-sm" id="batchSyncBtn" style="display: none;" onclick="batchTriggerSelectedSync()">⚡ 批量同步所选 (<span id="selectedSyncCount">0</span>)</button>
+            <button class="btn btn-secondary btn-sm" id="batchSubscribeBtn" style="display: none;" onclick="batchSubscribeSelectedSync()">+ 批量开启订阅</button>
             <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)">🔄 刷新大盘列表</button>
           </div>
         </div>
@@ -338,6 +340,7 @@
           <table>
             <thead>
               <tr>
+                <th style="width: 42px; text-align: center;"><input type="checkbox" id="syncMasterCheckbox" onchange="toggleAllSyncCheckboxes(this)" title="全选当前页"></th>
                 <th style="min-width: 220px;">软件名称 / 唯一标识</th>
                 <th style="min-width: 140px; text-align: center;">支持平台 / 架构</th>
                 <th style="min-width: 120px; text-align: center;">最新版本 / 体积</th>
@@ -348,6 +351,7 @@
             <tbody id="adminSyncCatalogTableBody"></tbody>
           </table>
         </div>
+
 
 
         <div class="flex items-center justify-between mt-4">
@@ -2002,8 +2006,12 @@
         if (!tbody) return;
         tbody.innerHTML = '';
 
+        const master = document.getElementById('syncMasterCheckbox');
+        if (master) master.checked = false;
+        updateSelectedSyncCount();
+
         if (list.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="5" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
           return;
         }
 
@@ -2027,6 +2035,9 @@
           }
 
           tr.innerHTML = `
+            <td style="text-align: center;">
+              <input type="checkbox" class="sync-row-checkbox" value="${item.id}" onchange="updateSelectedSyncCount()">
+            </td>
             <td>
               <div class="font-bold text-sm leading-tight">${displayName}</div>
               <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
@@ -2062,6 +2073,86 @@
       }
     }
 
+    function toggleAllSyncCheckboxes(master) {
+      const checkboxes = document.querySelectorAll('.sync-row-checkbox');
+      checkboxes.forEach(cb => cb.checked = master.checked);
+      updateSelectedSyncCount();
+    }
+
+    function updateSelectedSyncCount() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
+      const count = checkedBoxes.length;
+      const countSpan = document.getElementById('selectedSyncCount');
+      if (countSpan) countSpan.innerText = count;
+
+      const batchSyncBtn = document.getElementById('batchSyncBtn');
+      const batchSubBtn = document.getElementById('batchSubscribeBtn');
+      if (batchSyncBtn) batchSyncBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+      if (batchSubBtn) batchSubBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+    }
+
+    async function batchTriggerSelectedSync() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
+      const ids = checkedBoxes.map(cb => cb.value);
+      if (ids.length === 0) {
+        showToast('请先勾选需要批量同步的软件', 'warning');
+        return;
+      }
+
+      ids.forEach(id => {
+        syncProgressMap.set(id, {
+          software_id: id,
+          stage: 'prepare',
+          percent: 10
+        });
+        renderRowActionOrProgress(id, syncProgressMap.get(id));
+      });
+
+      startProgressPolling();
+
+      try {
+        const res = await fetchAPI('/api/v1/admin/sync/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target_software_ids: ids })
+        });
+        showToast(`已成功启动 ${ids.length} 款软件的批量并发同步！`, 'success');
+      } catch (err) {
+        showToast(err.message, 'warning');
+      }
+
+      const master = document.getElementById('syncMasterCheckbox');
+      if (master) master.checked = false;
+      updateSelectedSyncCount();
+    }
+
+    async function batchSubscribeSelectedSync() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
+      const ids = checkedBoxes.map(cb => cb.value);
+      if (ids.length === 0) {
+        showToast('请先勾选需要批量订阅的软件', 'warning');
+        return;
+      }
+
+      let successCount = 0;
+      for (const id of ids) {
+        try {
+          await fetchAPI('/api/v1/admin/sync/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ software_id: id, category_id: 1, keep_versions: 2 })
+          });
+          successCount++;
+        } catch (_) {}
+      }
+
+      showToast(`已成功批量订阅 ${successCount} 款软件！`, 'success');
+      const master = document.getElementById('syncMasterCheckbox');
+      if (master) master.checked = false;
+      updateSelectedSyncCount();
+      await loadSyncStatus();
+      await loadSyncCatalog(syncCurrentPage);
+    }
 
     function changeSyncPage(delta) {
       const maxPage = Math.max(1, Math.ceil(syncTotalCount / syncPageSize));
@@ -2133,6 +2224,7 @@
     }
   </script>
 </body>
+
 </html>
 
 

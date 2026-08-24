@@ -195,3 +195,57 @@ function getFileStatusBadge(status) {
       return '<span class="badge badge-gray">● 未知</span>';
   }
 }
+
+// Pinyin & Fuzzy Match Utilities (Pure Offline & Zero Dependency)
+const PinyinUtil = {
+  getInitials: function(str) {
+    if (!str) return '';
+    let result = '';
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charAt(i);
+      if (/^[a-zA-Z0-9]$/.test(ch)) {
+        result += ch.toLowerCase();
+      } else if (/^[\u4e00-\u9fa5]$/.test(ch)) {
+        result += this.charToInitial(ch);
+      }
+    }
+    return result;
+  },
+
+  charToInitial: function(ch) {
+    const specialMap = {
+      '重': 'c', '长': 'c', '乐': 'y', '行': 'x', '微': 'w', '信': 'x', '腾': 't', '讯': 'x',
+      '网': 'w', '易': 'y', '云': 'y', '音': 'y', '酷': 'k', '狗': 'g', '我': 'w', '爱': 'a',
+      '浏': 'l', '览': 'l', '器': 'q', '管': 'g', '家': 'j', '助': 'z', '手': 's', '办': 'b',
+      '公': 'g', '图': 't', '片': 'p', '安': 'a', '全': 'q', '卫': 'w', '士': 's', '杀': 's',
+      '毒': 'd', '下': 'x', '载': 'z', '视': 's', '频': 'p', '剪': 'j', '辑': 'j', '影': 'y',
+      '播': 'b', '放': 'f', '解': 'j', '压': 'y', '编': 'b', '程': 'c', '开': 'k', '发': 'f',
+      '驱': 'q', '动': 'd', '系': 'x', '统': 't', '字': 'z', '体': 't', '输': 's', '入': 'r',
+      '法': 'f', '订': 'd', '票': 'p', '抽': 'c', '屉': 't', '论': 'l', '文': 'w', '知': 'z',
+      '识': 's', '会': 'h', '议': 'y'
+    };
+    if (specialMap[ch]) return specialMap[ch];
+
+    const boundaries = '八嚓哒妸发旮哈讥咔垃妈拏噢妑七呥扨它穵夕丫帀';
+    for (let i = 0; i < boundaries.length; i++) {
+      if (ch.localeCompare(boundaries[i], 'zh-CN-u-co-pinyin') < 0) {
+        return 'abcdefghjklmnopqrstwxyz'[i] || '';
+      }
+    }
+    return 'z';
+  },
+
+  match: function(text, keyword) {
+    if (!text || !keyword) return false;
+    const lowerText = text.toLowerCase();
+    const lowerKeyword = keyword.toLowerCase().trim();
+    if (lowerText.includes(lowerKeyword)) return true;
+
+    // 拼音首字母匹配 (如: wx 匹配 微信, txhy 匹配 腾讯会议, wyy 匹配 网易云音乐)
+    const initials = this.getInitials(text);
+    if (initials.includes(lowerKeyword)) return true;
+
+    return false;
+  }
+};
+
