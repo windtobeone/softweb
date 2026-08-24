@@ -2098,16 +2098,13 @@
     }
 
     async function cancelSyncTask(softwareId) {
-      if (!confirm(`确定要取消软件 [${softwareId}] 的下载任务并清理临时分片吗？`)) {
-        return;
-      }
       try {
         await fetchAPI('/api/v1/admin/sync/cancel', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ software_id: softwareId })
         });
-        showToast(`已取消软件 [${softwareId}] 的同步任务并清理分片`, 'info');
+        showToast(`已取消软件 [${softwareId}] 的同步任务并清理临时分片`, 'info');
         syncProgressMap.delete(softwareId);
         renderRowActionOrProgress(softwareId, null);
       } catch (err) {
