@@ -1926,9 +1926,14 @@
       }
     }
 
-    function startProgressPolling() {
-      if (syncProgressPollTimer) return;
-      syncProgressPollTimer = setInterval(pollSyncProgress, 800);
+    function startProgressPolling(forceHighSpeed = true) {
+      if (forceHighSpeed && syncProgressPollTimer) {
+        clearInterval(syncProgressPollTimer);
+        syncProgressPollTimer = null;
+      }
+      if (!syncProgressPollTimer) {
+        syncProgressPollTimer = setInterval(pollSyncProgress, 500); // 500ms 极速高频刷新
+      }
       pollSyncProgress();
     }
 
@@ -1953,11 +1958,10 @@
             : '<span class="badge badge-success">运行就绪 (Idle)</span>';
         }
 
-        // 如果全部完成，在一段时间后停止高频轮询并刷新大盘
-        if (!hasActiveTasks && tasks.length === 0 && syncProgressPollTimer) {
-          // keep polling every 3s when idle
+        // 若当前没有任何活跃下载任务，降频至 2000ms 节省资源
+        if (!hasActiveTasks && syncProgressPollTimer) {
           clearInterval(syncProgressPollTimer);
-          syncProgressPollTimer = setInterval(pollSyncProgress, 3000);
+          syncProgressPollTimer = setInterval(pollSyncProgress, 2000);
         }
       } catch (err) {
         // silent polling error
@@ -1983,12 +1987,16 @@
       }
 
       if (task.stage === 'prepare') {
+        const tip = task.customTip || '⏳ 正在连接官网 CDN...';
         container.innerHTML = `
           <div class="sync-progress-container">
-            <div class="text-xs text-muted flex items-center justify-between">
-              <span>⏳ 准备下载...</span>
+            <div class="text-xs text-muted flex items-center justify-between font-mono">
+              <span style="color: var(--color-primary);">${tip}</span>
+              <span class="text-muted text-[10px]">连接中</span>
             </div>
-            <div class="sync-progress-track"><div class="sync-progress-fill" style="width: 15%;"></div></div>
+            <div class="sync-progress-track">
+              <div class="sync-progress-fill" style="width: 25%; background: var(--color-primary);"></div>
+            </div>
           </div>
         `;
       } else if (task.stage === 'downloading') {
@@ -2066,6 +2074,12 @@
     }
 
     async function pauseSyncTask(softwareId) {
+      // 0ms 乐观更新：瞬间在界面上将状态设为暂停
+      const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 50 };
+      p.stage = 'paused';
+      syncProgressMap.set(softwareId, p);
+      renderRowActionOrProgress(softwareId, p);
+
       try {
         await fetchAPI('/api/v1/admin/sync/pause', {
           method: 'POST',
@@ -2073,17 +2087,23 @@
           body: JSON.stringify({ software_id: softwareId })
         });
         showToast(`已成功暂停软件 [${softwareId}] 的同步任务`, 'info');
-        if (syncProgressMap.has(softwareId)) {
-          const p = syncProgressMap.get(softwareId);
-          p.stage = 'paused';
-          renderRowActionOrProgress(softwareId, p);
-        }
       } catch (err) {
         showToast('暂停失败: ' + err.message, 'error');
+        startProgressPolling(true);
       }
     }
 
     async function resumeSyncTask(softwareId) {
+      // 0ms 乐观更新：瞬间在界面上显示恢复连接中，给用户最强确定感
+      const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 50 };
+      p.stage = 'prepare';
+      p.customTip = '⏳ 正在恢复断点续传...';
+      syncProgressMap.set(softwareId, p);
+      renderRowActionOrProgress(softwareId, p);
+
+      // 立即重置为 500ms 极速轮询
+      startProgressPolling(true);
+
       try {
         await fetchAPI('/api/v1/admin/sync/resume', {
           method: 'POST',
@@ -2091,13 +2111,18 @@
           body: JSON.stringify({ software_id: softwareId })
         });
         showToast(`已恢复软件 [${softwareId}] 的断点续传任务！`, 'success');
-        startProgressPolling();
       } catch (err) {
         showToast('恢复失败: ' + err.message, 'error');
+        p.stage = 'paused';
+        renderRowActionOrProgress(softwareId, p);
       }
     }
 
     async function cancelSyncTask(softwareId) {
+      // 0ms 乐观更新：瞬间从本地列表中清空并恢复默认按钮，零卡顿
+      syncProgressMap.delete(softwareId);
+      renderRowActionOrProgress(softwareId, null);
+
       try {
         await fetchAPI('/api/v1/admin/sync/cancel', {
           method: 'POST',
@@ -2105,8 +2130,6 @@
           body: JSON.stringify({ software_id: softwareId })
         });
         showToast(`已取消软件 [${softwareId}] 的同步任务并清理临时分片`, 'info');
-        syncProgressMap.delete(softwareId);
-        renderRowActionOrProgress(softwareId, null);
       } catch (err) {
         showToast('取消失败: ' + err.message, 'error');
       }
@@ -2431,17 +2454,19 @@
 
     async function triggerManualSync(targetId = '') {
       try {
-        // 先在前端将该行置为准备状态
+        // 0ms 乐观更新：瞬间在行内呈现连接中状态
         if (targetId) {
           syncProgressMap.set(targetId, {
             software_id: targetId,
             stage: 'prepare',
-            percent: 10
+            percent: 10,
+            customTip: '⏳ 正在连接官网 CDN...'
           });
           renderRowActionOrProgress(targetId, syncProgressMap.get(targetId));
         }
 
-        startProgressPolling();
+        // 立即以 500ms 极速频率唤醒轮询器
+        startProgressPolling(true);
 
         const body = targetId ? { target_software_ids: [targetId] } : { target_software_ids: [] };
         const res = await fetchAPI('/api/v1/admin/sync/trigger', {
