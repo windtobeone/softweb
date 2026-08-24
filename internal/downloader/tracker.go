@@ -43,10 +43,18 @@ func (pt *ProgressTracker) Update(softwareID string, p *TaskProgress) {
 }
 
 func (pt *ProgressTracker) GetAll() []*TaskProgress {
-	pt.mu.RLock()
-	defer pt.mu.RUnlock()
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+
+	now := time.Now()
 	list := make([]*TaskProgress, 0, len(pt.tasks))
 	for _, t := range pt.tasks {
+		// 🛡️ 看门狗超时熔断保护：若任务处于 prepare 状态超过 30 秒无任何字节流入，自动转为超时失败并输出原因
+		if t.Stage == "prepare" && !t.UpdatedAt.IsZero() && now.Sub(t.UpdatedAt) > 30*time.Second {
+			t.Stage = "failed"
+			t.ErrorMsg = "连接官网 CDN 接口超时（源站无响应或该软件在官方已下架）"
+			t.UpdatedAt = now
+		}
 		list = append(list, t)
 	}
 	return list

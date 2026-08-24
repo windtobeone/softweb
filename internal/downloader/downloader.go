@@ -80,6 +80,7 @@ func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
 
 	if eb != nil {
 		eb.Subscribe(bus.EventDownloadTaskReady, d.handleDownloadTaskReady)
+		eb.Subscribe(bus.EventDownloadFailed, d.handleDownloadFailedEvent)
 	}
 
 	return d
@@ -260,6 +261,31 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 
 		d.executeDownload(ctx, task)
 	}()
+
+	return nil
+}
+
+func (d *Downloader) handleDownloadFailedEvent(ctx context.Context, event bus.Event) error {
+	payload, ok := event.Payload.(*bus.DownloadFailedPayload)
+	if !ok || payload == nil || payload.SoftwareID == "" {
+		return nil
+	}
+
+	errMsg := payload.ErrorMsg
+	if errMsg == "" {
+		errMsg = "获取官网下载直链失败（软件可能已下架或网络不可达）"
+	}
+
+	log.Printf("[Downloader] ❌ 收到失败事件: 软件 [%s (%s)] 在 [%s] 阶段失败: %s",
+		payload.SoftwareName, payload.SoftwareID, payload.Stage, errMsg)
+
+	GlobalProgress.Update(payload.SoftwareID, &TaskProgress{
+		SoftwareID:   payload.SoftwareID,
+		SoftwareName: payload.SoftwareName,
+		Stage:        "failed",
+		ErrorMsg:     errMsg,
+		Percent:      0,
+	})
 
 	return nil
 }

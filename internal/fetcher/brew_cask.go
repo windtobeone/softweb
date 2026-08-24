@@ -145,11 +145,24 @@ func (f *BrewCaskFetcher) Fetch(ctx context.Context, batchID string, targetIDs [
 			UsingCache:  false,
 			TriggeredAt: time.Now(),
 		}))
+
+		for _, t := range targets {
+			f.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
+				BatchID:      batchID,
+				SoftwareID:   t,
+				SoftwareName: t,
+				Stage:        "fetch",
+				ErrorMsg:     fmt.Sprintf("拉取清华 Homebrew Cask 镜像索引失败: %v", err),
+				FailedAt:     time.Now(),
+			}))
+		}
 		return err
 	}
 
+	foundMap := make(map[string]bool)
 	for _, cask := range casks {
 		if targetMap[strings.ToLower(cask.Token)] {
+			foundMap[strings.ToLower(cask.Token)] = true
 			rawBytes, _ := json.Marshal(cask)
 			name := formatCaskDisplayName(cask)
 
@@ -162,6 +175,20 @@ func (f *BrewCaskFetcher) Fetch(ctx context.Context, batchID string, targetIDs [
 				Format:       "json",
 				MetaVersion:  cask.Version,
 				CreatedAt:    time.Now(),
+			}))
+		}
+	}
+
+	// 对于在 Homebrew 官方源中未收录的目标，发出明确的失败原因
+	for _, t := range targets {
+		if !foundMap[strings.ToLower(t)] {
+			f.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
+				BatchID:      batchID,
+				SoftwareID:   t,
+				SoftwareName: t,
+				Stage:        "fetch",
+				ErrorMsg:     fmt.Sprintf("在 Homebrew Cask 官方源中未检索到此软件 [%s]", t),
+				FailedAt:     time.Now(),
 			}))
 		}
 	}
