@@ -26,7 +26,6 @@ function showToast(message, type = 'info') {
     document.body.appendChild(container);
   }
 
-  // 组件级内联强制锁定顶部居中位置（彻底免疫任何外部 CSS 浏览器缓存）
   container.style.cssText = 'position: fixed !important; top: 1.5rem !important; left: 50% !important; transform: translateX(-50%) !important; z-index: 99999 !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 0.6rem !important; pointer-events: none !important; width: auto !important; max-width: 90vw !important;';
 
   const toast = document.createElement('div');
@@ -67,7 +66,6 @@ function showToast(message, type = 'info') {
   toast.innerHTML = `<span style="font-size: 1rem; line-height: 1;">${icon}</span> <span>${message}</span>`;
   container.appendChild(toast);
 
-  // 触发入场平滑过渡
   requestAnimationFrame(() => {
     toast.style.transform = 'translateY(0) scale(1)';
     toast.style.opacity = '1';
@@ -80,8 +78,6 @@ function showToast(message, type = 'info') {
     setTimeout(() => toast.remove(), 220);
   }, 2600);
 }
-
-
 
 // Copy SHA256 with robust dual-mode fallback (Secure Contexts + execCommand) and 1.2s feedback transition
 function copySHA256(text, btnElement) {
@@ -131,7 +127,6 @@ function copySHA256(text, btnElement) {
   }
 }
 
-
 // API Helper
 async function fetchAPI(url, options = {}) {
   try {
@@ -168,7 +163,6 @@ async function fetchAPI(url, options = {}) {
   }
 }
 
-
 // Format Utilities
 function getTagBadge(type) {
   switch (type) {
@@ -196,7 +190,7 @@ function getFileStatusBadge(status) {
   }
 }
 
-// Pinyin & Fuzzy Match Utilities (High Precision & Zero False-Positive)
+// Pinyin & Fuzzy Match Utilities (ES-Style Pinyin Matcher with Highlighting)
 const PinyinUtil = (function() {
   const groups = {
     'a': '阿啊腌埃哀哎唉皑癌蔼矮艾爱隘碍鞍氨胺安暗岸案按',
@@ -221,7 +215,7 @@ const PinyinUtil = (function() {
     'w': '穵挖哇蛙娃瓦歪外弯湾玩顽挽晚碗万腕汪亡王网往忘旺望危威微巍韦围违唯维伟伪尾纬委卫未味畏位胃谓喂慰魏温闻文纹稳问翁嗡窝我涡卧握沃屋巫乌污呜武五舞务物勿戊误洼袜伍侮悟雾',
     'x': '夕西吸希昔析息悉惜稀溪锡熄膝喜洗戏系细隙虾瞎峡狭夏下吓仙先纤鲜闲弦贤咸衔显险选现线限宪相香乡箱降祥详享响想向项象像橡萧硝销消霄小晓孝校笑效肖楔些歇鞋协斜携挟写泄泻卸屑械谢心辛新欣信星腥猩刑形型行醒杏性凶兄匈汹胸休修秀羞朽嗅叙序续恤蓄宣悬玄癣靴学穴雪血熏循旬询寻巡训迅讯逊',
     'y': '丫压呀鸭牙芽崖雅哑亚讶咽烟盐严研岩延炎沿言颜掩眼演厌雁宴样验秧扬羊阳洋仰养氧痒夭腰邀摇遥咬药要耀椰噎爷野业叶页夜液医衣依伊姨移遗胰疑已倚椅乙以矣义亿忆议艺役译易异益谊意溢毅鹰英迎盈莹营蝇硬用优忧幽悠尤由油游友有又幼右诱于余鱼愚愉羽雨宇语预玉遇御愈喻寓育誉域欲峪冤元员园原圆援缘远怨院约月钥悦跃越云匀陨运晕韵孕押鸦淹艳央娱狱音',
-    'z': '帀匝杂砸灾哉栽宰载再仔在咱暂赞脏葬遭糟早枣蚤澡躁造皂噪燥灶贼怎曾增赠扎喳渣札炸摘宅窄债沾斩崭展战占站张章彰掌丈仗账障胀招昭找沼照爪遮折哲者这浙针侦珍枕诊阵振震镇争征正挣整睁拯政证帧芝支吱汁枝知织肢脂蜘直植殖执值侄职止指纸旨至志制致智置中忠终钟肿种仲宙舟州周洲轴肘昼皱骤朱诛株猪诸珠主柱助祝著注贮铸驻抓拽专砖转赚桩庄装壮状撞追准捉桌灼茁浊卓着孜咨姿资兹滋籽子姊自宗综棕踪总纵邹走奏揍租足卒族祖阻组钻嘴最罪醉尊遵昨左佐做作坐座眨帐真'
+    'z': '帀匝杂砸灾哉栽宰载再仔在咱暂赞脏葬遭糟早枣蚤澡躁造皂噪燥灶贼怎曾增赠扎喳渣札炸摘宅窄债沾斩崭展战占站张章彰掌丈仗账障胀招昭找沼照爪遮折哲者这浙针侦珍枕诊阵振震镇争征正挣整睁拯政证帧芝支吱汁枝知织肢脂蜘直植殖执值侄职止指纸旨至志制致智置中忠终钟肿种重仲宙舟州周洲轴肘昼皱骤朱诛株猪诸珠主柱助祝著注贮铸驻抓拽专砖转赚桩庄装壮状撞追准捉桌灼茁浊卓着孜咨姿资兹滋籽子姊自宗综棕踪总纵邹走奏揍租足卒族祖阻组钻嘴最罪醉尊遵昨左佐做作坐座眨帐真'
   };
 
   const lookup = {};
@@ -232,42 +226,106 @@ const PinyinUtil = (function() {
     }
   }
 
+  function getCharInitial(ch) {
+    if (/^[a-zA-Z0-9]$/.test(ch)) return ch.toLowerCase();
+    return lookup[ch] || '';
+  }
+
   return {
     getInitials: function(str) {
       if (!str) return '';
       let result = '';
       for (let i = 0; i < str.length; i++) {
-        const ch = str.charAt(i);
-        if (/^[a-zA-Z0-9]$/.test(ch)) {
-          result += ch.toLowerCase();
-        } else if (lookup[ch]) {
-          result += lookup[ch];
-        }
+        const init = getCharInitial(str.charAt(i));
+        if (init) result += init;
       }
       return result;
     },
 
-    match: function(text, keyword) {
-      if (!text || !keyword) return false;
+    // 类似 ES 拼音分词匹配：返回匹配区间 [start, end] 或 null
+    matchRange: function(text, keyword) {
+      if (!text || !keyword) return null;
       const lowerText = text.toLowerCase();
-      const lowerKeyword = keyword.toLowerCase().trim();
-      if (lowerText.includes(lowerKeyword)) return true;
+      const lowerKey = keyword.toLowerCase().trim();
+      if (!lowerKey) return null;
 
-      // 拼音首字母匹配
-      const initials = this.getInitials(text);
-      if (initials.includes(lowerKeyword)) return true;
+      // 1. 直接中英文字符串命中
+      const directIdx = lowerText.indexOf(lowerKey);
+      if (directIdx !== -1) {
+        return [directIdx, directIdx + lowerKey.length - 1];
+      }
 
-      // 精确常用词别名扩展
-      if ((lowerKeyword === 'wyy' || lowerKeyword === 'wyyyy') && (lowerText.includes('网易云') || lowerText.includes('netease'))) return true;
-      if (lowerKeyword === 'wx' && (lowerText.includes('微信') || lowerText.includes('wechat'))) return true;
-      if (lowerKeyword === 'qywx' && (lowerText.includes('企业微信') || lowerText.includes('wechatwork'))) return true;
-      if (lowerKeyword === 'txhy' && (lowerText.includes('腾讯会议') || lowerText.includes('tencent meeting') || lowerText.includes('wemeet'))) return true;
-      if (lowerKeyword === 'txsp' && (lowerText.includes('腾讯视频') || lowerText.includes('qqlive'))) return true;
-      if (lowerKeyword === 'llq' && (lowerText.includes('浏览器') || lowerText.includes('browser'))) return true;
+      // 2. 首字母缩写连续匹配 (e.g. "wx" 匹配 "微信 Mac 版" 的第 0 到 1 个汉字)
+      const textLen = text.length;
+      const keyLen = lowerKey.length;
 
-      return false;
+      for (let i = 0; i <= textLen - keyLen; i++) {
+        let matched = true;
+        let lastCharIdx = i;
+
+        for (let j = 0; j < keyLen; j++) {
+          const targetChar = text.charAt(i + j);
+          const init = getCharInitial(targetChar);
+          if (init !== lowerKey.charAt(j)) {
+            matched = false;
+            break;
+          }
+          lastCharIdx = i + j;
+        }
+
+        if (matched) {
+          return [i, lastCharIdx];
+        }
+      }
+
+      // 3. 核心官方简称定向扩展匹配
+      if ((lowerKey === 'wyy' || lowerKey === 'wyyyy') && lowerText.includes('网易云')) {
+        const wyIdx = lowerText.indexOf('网易云');
+        return [wyIdx, wyIdx + 2];
+      }
+      if (lowerKey === 'wx' && lowerText.includes('微信')) {
+        const wxIdx = lowerText.indexOf('微信');
+        return [wxIdx, wxIdx + 1];
+      }
+      if (lowerKey === 'qywx' && lowerText.includes('企业微信')) {
+        const qyIdx = lowerText.indexOf('企业微信');
+        return [qyIdx, qyIdx + 3];
+      }
+      if (lowerKey === 'txhy' && lowerText.includes('腾讯会议')) {
+        const txIdx = lowerText.indexOf('腾讯会议');
+        return [txIdx, txIdx + 3];
+      }
+      if (lowerKey === 'txsp' && lowerText.includes('腾讯视频')) {
+        const txIdx = lowerText.indexOf('腾讯视频');
+        return [txIdx, txIdx + 3];
+      }
+      if (lowerKey === 'llq' && lowerText.includes('浏览器')) {
+        const llqIdx = lowerText.indexOf('浏览器');
+        return [llqIdx, llqIdx + 2];
+      }
+
+      return null;
+    },
+
+    // 判断是否匹配
+    match: function(text, keyword) {
+      return this.matchRange(text, keyword) !== null;
+    },
+
+    // 动态字符高亮渲染 (Highlighting)
+    highlight: function(text, keyword) {
+      if (!text) return '';
+      if (!keyword || !keyword.trim()) return text;
+
+      const range = this.matchRange(text, keyword);
+      if (!range) return text;
+
+      const [start, end] = range;
+      const before = text.substring(0, start);
+      const matched = text.substring(start, end + 1);
+      const after = text.substring(end + 1);
+
+      return `${before}<span class="search-highlight" style="color: var(--color-primary); background: rgba(59, 130, 246, 0.15); border-radius: 3px; padding: 0 2px; font-weight: 700;">${matched}</span>${after}`;
     }
   };
 })();
-
-

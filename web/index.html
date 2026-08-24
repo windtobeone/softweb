@@ -181,6 +181,9 @@
         const card = document.createElement('div');
         card.className = 'card p-5 flex flex-col justify-between';
 
+        const nameHTML = PinyinUtil.highlight(sw.name, searchKeyword);
+        const descHTML = PinyinUtil.highlight(sw.desc || '暂无软件功能简介与说明', searchKeyword);
+
         const iconHTML = sw.icon ? 
           `<img src="${sw.icon}" alt="${sw.name}" style="width: 3rem; height: 3rem; object-fit: contain; border-radius: 0.5rem; flex-shrink: 0;" onerror="this.onerror=null;this.outerHTML='<div style=\\'width: 3rem; height: 3rem; border-radius: 0.5rem; background: var(--color-primary-light); color: var(--color-primary); display: flex; align-items: center; justify-content: center; font-size: 1.25rem; font-weight: bold; flex-shrink: 0;\\'>${sw.name.substring(0,2)}</div>'">` :
           `<div style="width: 3rem; height: 3rem; border-radius: 0.5rem; background: var(--color-primary-light); color: var(--color-primary); display: flex; align-items: center; justify-content: center; font-size: 1.25rem; font-weight: bold; flex-shrink: 0;">${sw.name.substring(0,2)}</div>`;
@@ -191,7 +194,7 @@
             <div class="flex items-center gap-3 mb-3">
               ${iconHTML}
               <div class="flex-1 overflow-hidden">
-                <div class="font-bold text-base leading-tight mb-1" title="${sw.name}">${sw.name}</div>
+                <div class="font-bold text-base leading-tight mb-1" title="${sw.name}">${nameHTML}</div>
                 <div class="flex items-center gap-2">
                   <span class="badge badge-primary">${sw.latest_ver || 'v1.0.0'}</span>
                   <span class="badge badge-gray text-xs">${sw.category_name || '默认分类'}</span>
@@ -200,7 +203,7 @@
             </div>
             
             <p class="text-sm text-muted mb-4" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5rem;" title="${sw.desc || '暂无描述'}">
-              ${sw.desc || '暂无软件功能简介与说明'}
+              ${descHTML}
             </p>
           </div>
 
