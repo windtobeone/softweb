@@ -10,8 +10,11 @@ import (
 
 	"softweb/internal/config"
 	"softweb/internal/model"
+	"softweb/internal/pinyin"
 
 	_ "modernc.org/sqlite"
+
+
 )
 
 type DB struct {
@@ -81,7 +84,6 @@ func (d *DB) migrate() error {
 
 	// Normalize any invalid zero dates in existing database
 
-
 	_, _ = d.Exec(`
 		UPDATE tool_software 
 		SET update_time = datetime('now', 'localtime') 
@@ -97,8 +99,59 @@ func (d *DB) migrate() error {
 		SET create_time = datetime('now', 'localtime') 
 		WHERE create_time IS NULL OR create_time LIKE '0001%' OR create_time = ''
 	`)
+
+	// 自动为大盘中缺少拼音索引的软件全量生成拼音首字母与全拼索引
+	d.populatePinyinIndex()
+
 	return nil
 }
+
+func (d *DB) populatePinyinIndex() {
+	rows, err := d.Query("SELECT id, name FROM tool_sync_catalog WHERE norm_names = '' OR norm_names IS NULL")
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	type item struct {
+		id   string
+		name string
+	}
+	var items []item
+	for rows.Next() {
+		var it item
+		if err := rows.Scan(&it.id, &it.name); err == nil {
+			items = append(items, it)
+		}
+	}
+
+	if len(items) == 0 {
+		return
+	}
+
+	tx, err := d.Begin()
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare("UPDATE tool_sync_catalog SET norm_names = ? WHERE id = ?")
+	if err != nil {
+		return
+	}
+	defer stmt.Close()
+
+	for _, it := range items {
+		norm := pinyin.GenerateIndex(it.name)
+		if norm != "" {
+			_, _ = stmt.Exec(norm, it.id)
+		}
+	}
+
+	_ = tx.Commit()
+	log.Printf("[DB] 成功为大盘 %d 款软件生成全拼与拼音首字母检索索引！", len(items))
+}
+
 
 func (d *DB) seed() error {
 	var count int

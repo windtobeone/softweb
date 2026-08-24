@@ -17,8 +17,10 @@ import (
 	"softweb/internal/bus"
 	"softweb/internal/config"
 	"softweb/internal/database"
+	"softweb/internal/pinyin"
 	"softweb/internal/service"
 )
+
 
 
 // QQSoftCategories 17个核心高价值纯净软件分类映射表 (排除 0:全部, 14:股票网银, 16:游戏)
@@ -482,6 +484,7 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 			homepage = excluded.homepage,
 			icon_url = excluded.icon_url,
 			tags = excluded.tags,
+			norm_names = excluded.norm_names,
 			raw_meta = excluded.raw_meta,
 			update_time = excluded.update_time
 	`)
@@ -493,6 +496,8 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 	now := time.Now().Format("2006-01-02 15:04:05")
 	for _, entry := range catalogMap {
 		catTag := strings.Join(entry.Categories, ", ")
+		pinyinIndex := pinyin.GenerateIndex(entry.Name)
+
 		rawMetaObj := map[string]interface{}{
 			"id":         entry.ID,
 			"name":       entry.Name,
@@ -514,7 +519,7 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 			entry.IconURL,
 			"",
 			catTag,
-			"",
+			pinyinIndex,
 			"",
 			string(rawMetaJSON),
 			now,
@@ -522,6 +527,7 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 			log.Printf("[QQSoftFetcher] Warning: failed to insert item %s: %v", entry.ID, err)
 		}
 	}
+
 
 
 	if err := tx.Commit(); err != nil {

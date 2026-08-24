@@ -3,7 +3,10 @@ package main
 import (
 	"database/sql"
 	"fmt"
-	"strings"
+	"log"
+	"time"
+
+	"softweb/internal/pinyin"
 
 	_ "modernc.org/sqlite"
 )
@@ -11,55 +14,81 @@ import (
 func main() {
 	db, err := sql.Open("sqlite", "./storage/db/soft.db")
 	if err != nil {
-		panic(err)
+		log.Fatalf("打开数据库失败: %v", err)
 	}
 	defer db.Close()
 
-	testTerms := []string{"企业微信", "WeCom", "360", "微信键盘", "7z", "code"}
+	start := time.Now()
+	rows, err := db.Query("SELECT id, name FROM tool_sync_catalog")
+	if err != nil {
+		log.Fatalf("查询大盘失败: %v", err)
+	}
 
-	fmt.Println("=== 微软 Winget 同款多维加权检索实测 ===")
-	for _, term := range testTerms {
-		query := `
-			SELECT c.id, c.name, c.os, c.latest_version, coalesce(c.moniker, ''), coalesce(c.tags, ''), coalesce(c.norm_names, ''), coalesce(c.commands, '')
-			FROM tool_sync_catalog c
-			WHERE (
-				c.name LIKE ? OR c.id LIKE ? OR c.moniker LIKE ? OR c.norm_names LIKE ? OR 
-				c.tags LIKE ? OR c.commands LIKE ? OR c.publisher LIKE ? OR c.description LIKE ?
-			)
-			LIMIT 4
-		`
-		searchTerm := "%" + term + "%"
-		rows, err := db.Query(query, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm)
-		if err != nil {
-			fmt.Printf("Search [%s] error: %v\n", term, err)
-			continue
-		}
+	type item struct {
+		id   string
+		name string
+	}
+	var items []item
+	for rows.Next() {
+		var it item
+		rows.Scan(&it.id, &it.name)
+		items = append(items, it)
+	}
+	rows.Close()
 
-		count := 0
-		fmt.Printf("🔍 检索关键词: 【%s】\n", term)
-		for rows.Next() {
-			var id, name, osName, ver, moniker, tags, normNames, commands string
-			_ = rows.Scan(&id, &name, &osName, &ver, &moniker, &tags, &normNames, &commands)
+	log.Printf("读取到 %d 款全平台大盘软件，开始全量生成全拼与拼音首字母索引...", len(items))
 
-			matchReason := "Name/ID 匹配"
-			kwLower := strings.ToLower(term)
-			if moniker != "" && (strings.EqualFold(moniker, term) || strings.Contains(strings.ToLower(moniker), kwLower)) {
-				matchReason = fmt.Sprintf("Moniker: %s", moniker)
-			} else if commands != "" && strings.Contains(strings.ToLower(commands), kwLower) {
-				matchReason = fmt.Sprintf("Command: %s", term)
-			} else if tags != "" && strings.Contains(strings.ToLower(tags), kwLower) {
-				matchReason = fmt.Sprintf("Tag: %s", term)
-			} else if normNames != "" && strings.Contains(strings.ToLower(normNames), kwLower) {
-				matchReason = fmt.Sprintf("别名/ProductCode: %s", term)
-			}
+	tx, err := db.Begin()
+	if err != nil {
+		log.Fatalf("开启事务失败: %v", err)
+	}
 
-			fmt.Printf("  -> ID: %-25s | 名称: %-20s | 系统: %-7s | 版本: %-12s | 💡 %s\n", id, name, osName, ver, matchReason)
+	stmt, err := tx.Prepare("UPDATE tool_sync_catalog SET norm_names = ? WHERE id = ?")
+	if err != nil {
+		log.Fatalf("预编译失败: %v", err)
+	}
+	defer stmt.Close()
+
+	count := 0
+	for _, it := range items {
+		pinyinIndex := pinyin.GenerateIndex(it.name)
+		if pinyinIndex != "" {
+			_, _ = stmt.Exec(pinyinIndex, it.id)
 			count++
 		}
-		rows.Close()
-		if count == 0 {
-			fmt.Println("  (无匹配项)")
+	}
+
+	if err := tx.Commit(); err != nil {
+		log.Fatalf("提交事务失败: %v", err)
+	}
+
+	log.Printf("🎉 成功为 %d / %d 款软件写入拼音全拼与首字母检索索引，总耗时: %v！", count, len(items), time.Since(start))
+
+	// 测试搜索 wyy、wx、txhy、txsp、llq、wps
+	testKeywords := []string{"wyy", "wx", "txhy", "txsp", "llq", "wps"}
+	fmt.Println("\n=== 数据库模糊搜索实测结果 ===")
+	for _, kw := range testKeywords {
+		var matchedCount int
+		var sampleNames []string
+		searchTerm := "%" + kw + "%"
+		qRows, err := db.Query(`
+			SELECT name FROM tool_sync_catalog 
+			WHERE (LOWER(name) LIKE ? OR LOWER(id) LIKE ? OR LOWER(norm_names) LIKE ?)
+			LIMIT 3
+		`, searchTerm, searchTerm, searchTerm)
+		if err == nil {
+			for qRows.Next() {
+				var name string
+				qRows.Scan(&name)
+				sampleNames = append(sampleNames, name)
+			}
+			qRows.Close()
 		}
-		fmt.Println()
+		_ = db.QueryRow(`
+			SELECT COUNT(*) FROM tool_sync_catalog 
+			WHERE (LOWER(name) LIKE ? OR LOWER(id) LIKE ? OR LOWER(norm_names) LIKE ?)
+		`, searchTerm, searchTerm, searchTerm).Scan(&matchedCount)
+
+		fmt.Printf("🔍 搜索 [%-4s] ➔ 命中 %4d 款 | 示例: %v\n", kw, matchedCount, sampleNames)
 	}
 }

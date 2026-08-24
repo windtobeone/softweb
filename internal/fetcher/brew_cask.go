@@ -18,8 +18,10 @@ import (
 	"softweb/internal/database"
 	"softweb/internal/model"
 	"softweb/internal/parser"
+	"softweb/internal/pinyin"
 	"softweb/internal/service"
 )
+
 
 type CaskItem struct {
 	Token      string                   `json:"token"`
@@ -224,8 +226,11 @@ func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
 				Source:        "brew_cask",
 				Description:   c.Desc,
 				Homepage:      c.Homepage,
+				NormNames:     pinyin.GenerateIndex(name),
 			})
 		}
+
+
 
 		if len(catalogBatch) >= 500 {
 			if f.syncSvc != nil {
