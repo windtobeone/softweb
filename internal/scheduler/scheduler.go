@@ -13,29 +13,30 @@ import (
 )
 
 var (
-	ErrSyncAlreadyRunning = errors.New("sync task is already running, please wait for it to finish")
+	ErrSyncAlreadyRunning = errors.New("cron sync task is already running, please wait for it to finish")
 )
 
-// Scheduler 同步任务调度器 (极薄设计，仅防重入与触发 EventSyncStart)
+// Scheduler 同步任务调度器 (支持手动多任务并发派发与定时巡检防重入)
 type Scheduler struct {
-	mu           sync.Mutex
-	eb           bus.EventBus
-	cfg          *config.Config
-	isRunning    bool
-	currentBatch string
-	lastSyncTime time.Time
-	stopChan     chan struct{}
+	mu            sync.Mutex
+	eb            bus.EventBus
+	cfg           *config.Config
+	isCronRunning bool
+	activeBatches map[string]string // batchID -> triggerType
+	lastSyncTime  time.Time
+	stopChan      chan struct{}
 }
 
 // NewScheduler 创建调度器实例并订阅 EventSyncDone 释放锁
 func NewScheduler(eb bus.EventBus, cfg *config.Config) *Scheduler {
 	s := &Scheduler{
-		eb:       eb,
-		cfg:      cfg,
-		stopChan: make(chan struct{}),
+		eb:            eb,
+		cfg:           cfg,
+		activeBatches: make(map[string]string),
+		stopChan:      make(chan struct{}),
 	}
 
-	// 订阅同步完成事件，自动释放防重入锁
+	// 订阅同步完成事件，自动释放对应批次的活动状态
 	if eb != nil {
 		eb.Subscribe(bus.EventSyncDone, s.handleSyncDone)
 	}
@@ -43,18 +44,23 @@ func NewScheduler(eb bus.EventBus, cfg *config.Config) *Scheduler {
 	return s
 }
 
-// TriggerSync 手动或接口触发一轮同步 (内置防重入锁)
+// TriggerSync 手动或接口触发一轮同步 (Cron 定时任务保持防重入，手动点选支持高并发多任务独立派发)
 func (s *Scheduler) TriggerSync(ctx context.Context, triggerType string, targetSoftwareIDs ...string) (*bus.SyncStartPayload, error) {
 	s.mu.Lock()
-	if s.isRunning {
-		s.mu.Unlock()
-		return nil, ErrSyncAlreadyRunning
+
+	// 仅对全量定时巡检任务（cron）进行防重入互斥锁定
+	if triggerType == "cron" {
+		if s.isCronRunning {
+			s.mu.Unlock()
+			return nil, ErrSyncAlreadyRunning
+		}
+		s.isCronRunning = true
 	}
 
-	batchID := fmt.Sprintf("batch-%d", time.Now().UnixMilli())
-	s.isRunning = true
-	s.currentBatch = batchID
+	batchID := fmt.Sprintf("batch-%s-%d", triggerType, time.Now().UnixMilli())
+	s.activeBatches[batchID] = triggerType
 	s.lastSyncTime = time.Now()
+	activeCount := len(s.activeBatches)
 	s.mu.Unlock()
 
 	payload := &bus.SyncStartPayload{
@@ -64,8 +70,8 @@ func (s *Scheduler) TriggerSync(ctx context.Context, triggerType string, targetS
 		TargetSoftwareIDs: targetSoftwareIDs,
 	}
 
-	log.Printf("[Scheduler] Triggering sync round: BatchID=%s, TriggerType=%s, Targets=%v",
-		batchID, triggerType, targetSoftwareIDs)
+	log.Printf("[Scheduler] Triggering sync round: BatchID=%s, TriggerType=%s, Targets=%v (Active Batches: %d)",
+		batchID, triggerType, targetSoftwareIDs, activeCount)
 
 	// 向事件总线广播 EventSyncStart
 	s.eb.Publish(ctx, bus.NewEvent(bus.EventSyncStart, payload))
@@ -73,7 +79,7 @@ func (s *Scheduler) TriggerSync(ctx context.Context, triggerType string, targetS
 	return payload, nil
 }
 
-// handleSyncDone 响应 EventSyncDone，释放互斥锁
+// handleSyncDone 响应 EventSyncDone，释放对应批次状态
 func (s *Scheduler) handleSyncDone(ctx context.Context, event bus.Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,20 +88,23 @@ func (s *Scheduler) handleSyncDone(ctx context.Context, event bus.Event) error {
 	if ok && payload != nil {
 		log.Printf("[Scheduler] Received EventSyncDone for Batch [%s]: Total=%d, Succeed=%d, Failed=%d, Duration=%v",
 			payload.BatchID, payload.TotalTasks, payload.SucceedTasks, payload.FailedTasks, payload.Duration)
-	} else {
-		log.Printf("[Scheduler] Received EventSyncDone, releasing reentrant lock.")
+
+		if triggerType, exists := s.activeBatches[payload.BatchID]; exists {
+			if triggerType == "cron" {
+				s.isCronRunning = false
+			}
+			delete(s.activeBatches, payload.BatchID)
+		}
 	}
 
-	s.isRunning = false
-	s.currentBatch = ""
 	return nil
 }
 
-// IsRunning 返回当前是否正在执行同步
+// IsRunning 返回当前是否有正在执行的同步任务 (包含定时与手动并发任务)
 func (s *Scheduler) IsRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.isRunning
+	return s.isCronRunning || len(s.activeBatches) > 0
 }
 
 // GetStatus 返回调度器当前运行状态
@@ -103,10 +112,11 @@ func (s *Scheduler) GetStatus() map[string]interface{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return map[string]interface{}{
-		"is_running":     s.isRunning,
-		"current_batch":  s.currentBatch,
-		"last_sync_time": s.lastSyncTime.Format(time.RFC3339),
-		"cron":           s.cfg.Sync.Cron,
+		"is_running":      s.isCronRunning || len(s.activeBatches) > 0,
+		"active_batches":  len(s.activeBatches),
+		"is_cron_running": s.isCronRunning,
+		"last_sync_time":  s.lastSyncTime.Format(time.RFC3339),
+		"cron":            s.cfg.Sync.Cron,
 	}
 }
 
@@ -114,3 +124,4 @@ func (s *Scheduler) GetStatus() map[string]interface{} {
 func (s *Scheduler) Stop() {
 	close(s.stopChan)
 }
+

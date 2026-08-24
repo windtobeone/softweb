@@ -9,10 +9,8 @@ import (
 	"softweb/internal/bus"
 )
 
-type Coordinator struct {
-	mu           sync.Mutex
-	eb           bus.EventBus
-	currentBatch string
+type batchState struct {
+	batchID      string
 	startTime    time.Time
 	totalTasks   int
 	succeedTasks int
@@ -20,9 +18,16 @@ type Coordinator struct {
 	timer        *time.Timer
 }
 
+type Coordinator struct {
+	mu      sync.Mutex
+	eb      bus.EventBus
+	batches map[string]*batchState
+}
+
 func NewCoordinator(eb bus.EventBus) *Coordinator {
 	c := &Coordinator{
-		eb: eb,
+		eb:      eb,
+		batches: make(map[string]*batchState),
 	}
 
 	if eb != nil {
@@ -35,6 +40,21 @@ func NewCoordinator(eb bus.EventBus) *Coordinator {
 	return c
 }
 
+func (c *Coordinator) getOrCreateBatch(batchID string) *batchState {
+	if batchID == "" {
+		batchID = "default"
+	}
+	bs, exists := c.batches[batchID]
+	if !exists {
+		bs = &batchState{
+			batchID:   batchID,
+			startTime: time.Now(),
+		}
+		c.batches[batchID] = bs
+	}
+	return bs
+}
+
 func (c *Coordinator) handleSyncStart(ctx context.Context, event bus.Event) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -44,21 +64,23 @@ func (c *Coordinator) handleSyncStart(ctx context.Context, event bus.Event) erro
 	if payload != nil {
 		batchID = payload.BatchID
 	}
-
-	if c.currentBatch != batchID {
-		c.currentBatch = batchID
-		c.startTime = time.Now()
-		c.totalTasks = 0
-		c.succeedTasks = 0
-		c.failedTasks = 0
+	if batchID == "" {
+		batchID = "default"
 	}
+
+	bs := c.getOrCreateBatch(batchID)
+	bs.startTime = time.Now()
+	bs.totalTasks = 0
+	bs.succeedTasks = 0
+	bs.failedTasks = 0
 
 	// 设立 15 秒空闲兜底超时，防止没有任务派发时流程卡住
-	if c.timer != nil {
-		c.timer.Stop()
+	if bs.timer != nil {
+		bs.timer.Stop()
 	}
-	c.timer = time.AfterFunc(15*time.Second, func() {
-		c.checkAndEmitDone(context.Background(), true)
+	targetBatchID := batchID
+	bs.timer = time.AfterFunc(15*time.Second, func() {
+		c.checkAndEmitDone(context.Background(), targetBatchID, true)
 	})
 
 	return nil
@@ -69,72 +91,100 @@ func (c *Coordinator) handleTaskReady(ctx context.Context, event bus.Event) erro
 	defer c.mu.Unlock()
 
 	payload, _ := event.Payload.(*bus.DownloadTaskPayload)
-	if payload != nil && payload.BatchID != "" && c.currentBatch == "" {
-		c.currentBatch = payload.BatchID
-		c.startTime = time.Now()
+	batchID := ""
+	if payload != nil {
+		batchID = payload.BatchID
+	}
+	if batchID == "" {
+		batchID = "default"
 	}
 
-	c.totalTasks++
+	bs := c.getOrCreateBatch(batchID)
+	bs.totalTasks++
+
 	// 重置兜底超时为大文件合理超时
-	if c.timer != nil {
-		c.timer.Stop()
-		c.timer = time.AfterFunc(30*time.Minute, func() {
-			c.checkAndEmitDone(context.Background(), true)
-		})
+	if bs.timer != nil {
+		bs.timer.Stop()
 	}
+	targetBatchID := batchID
+	bs.timer = time.AfterFunc(30*time.Minute, func() {
+		c.checkAndEmitDone(context.Background(), targetBatchID, true)
+	})
+
 	return nil
 }
 
 func (c *Coordinator) handleTaskSucceed(ctx context.Context, event bus.Event) error {
 	c.mu.Lock()
-	c.succeedTasks++
+	payload, _ := event.Payload.(*bus.DownloadSuccessPayload)
+	batchID := ""
+	if payload != nil {
+		batchID = payload.BatchID
+	}
+	if batchID == "" {
+		batchID = "default"
+	}
+
+	bs := c.getOrCreateBatch(batchID)
+	bs.succeedTasks++
 	c.mu.Unlock()
 
-	c.checkAndEmitDone(ctx, false)
+	c.checkAndEmitDone(ctx, batchID, false)
 	return nil
 }
 
 func (c *Coordinator) handleTaskFailed(ctx context.Context, event bus.Event) error {
 	c.mu.Lock()
-	c.failedTasks++
+	payload, _ := event.Payload.(*bus.DownloadFailedPayload)
+	batchID := ""
+	if payload != nil {
+		batchID = payload.BatchID
+	}
+	if batchID == "" {
+		batchID = "default"
+	}
+
+	bs := c.getOrCreateBatch(batchID)
+	bs.failedTasks++
 	c.mu.Unlock()
 
-	c.checkAndEmitDone(ctx, false)
+	c.checkAndEmitDone(ctx, batchID, false)
 	return nil
 }
 
-func (c *Coordinator) checkAndEmitDone(ctx context.Context, force bool) {
+func (c *Coordinator) checkAndEmitDone(ctx context.Context, batchID string, force bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.currentBatch == "" {
+	bs, exists := c.batches[batchID]
+	if !exists || bs == nil {
 		return
 	}
 
-	done := force || (c.totalTasks > 0 && (c.succeedTasks+c.failedTasks) >= c.totalTasks)
+	done := force || (bs.totalTasks > 0 && (bs.succeedTasks+bs.failedTasks) >= bs.totalTasks)
 	if done {
-		if c.timer != nil {
-			c.timer.Stop()
-			c.timer = nil
+		if bs.timer != nil {
+			bs.timer.Stop()
+			bs.timer = nil
 		}
 
-		duration := time.Since(c.startTime)
+		duration := time.Since(bs.startTime)
 		payload := &bus.SyncDonePayload{
-			BatchID:      c.currentBatch,
-			StartTime:    c.startTime,
+			BatchID:      bs.batchID,
+			StartTime:    bs.startTime,
 			EndTime:      time.Now(),
 			Duration:     duration,
-			TotalTasks:   c.totalTasks,
-			SucceedTasks: c.succeedTasks,
-			FailedTasks:  c.failedTasks,
+			TotalTasks:   bs.totalTasks,
+			SucceedTasks: bs.succeedTasks,
+			FailedTasks:  bs.failedTasks,
 		}
 
-		batchID := c.currentBatch
-		c.currentBatch = "" // 清空当前批次，防止重复发布
+		delete(c.batches, batchID)
 
-		log.Printf("[Coordinator] Batch [%s] finished: Total=%d, Success=%d, Failed=%d, Duration=%v",
-			batchID, payload.TotalTasks, payload.SucceedTasks, payload.FailedTasks, duration)
+		log.Printf("[Coordinator] Batch [%s] finished: Total=%d, Success=%d, Failed=%d, Duration=%v (Remaining active batches: %d)",
+			batchID, payload.TotalTasks, payload.SucceedTasks, payload.FailedTasks, duration, len(c.batches))
 
 		c.eb.Publish(ctx, bus.NewEvent(bus.EventSyncDone, payload))
 	}
 }
+

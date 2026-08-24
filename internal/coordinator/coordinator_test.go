@@ -33,15 +33,18 @@ func TestCoordinator_SyncDoneLifeCycle(t *testing.T) {
 
 	// 2. Ready 2 tasks
 	eb.Publish(context.Background(), bus.NewEvent(bus.EventDownloadTaskReady, &bus.DownloadTaskPayload{
-		TaskID: "task-1",
+		BatchID: "batch-c-1",
+		TaskID:  "task-1",
 	}))
 	eb.Publish(context.Background(), bus.NewEvent(bus.EventDownloadTaskReady, &bus.DownloadTaskPayload{
-		TaskID: "task-2",
+		BatchID: "batch-c-1",
+		TaskID:  "task-2",
 	}))
 
 	// 3. Complete task 1
 	eb.Publish(context.Background(), bus.NewEvent(bus.EventDownloadSucceed, &bus.DownloadSuccessPayload{
-		TaskID: "task-1",
+		BatchID: "batch-c-1",
+		TaskID:  "task-1",
 	}))
 
 	// Not done yet
@@ -51,8 +54,10 @@ func TestCoordinator_SyncDoneLifeCycle(t *testing.T) {
 
 	// 4. Fail task 2
 	eb.Publish(context.Background(), bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
-		TaskID: "task-2",
+		BatchID: "batch-c-1",
+		TaskID:  "task-2",
 	}))
+
 
 	// Should be done now
 	time.Sleep(50 * time.Millisecond)
