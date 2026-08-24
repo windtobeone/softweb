@@ -19,9 +19,13 @@ import (
 	"softweb/internal/config"
 )
 
-var DefaultDownloader *Downloader
+var (
+	DefaultDownloader *Downloader
+	taskPayloadCache  sync.Map // map[string]*bus.DownloadTaskPayload
+)
 
 type activeDownload struct {
+	mu          sync.Mutex
 	cancel      context.CancelFunc
 	task        *bus.DownloadTaskPayload
 	tmpFilePath string
@@ -89,6 +93,14 @@ func PauseDownload(softwareID string) bool {
 	return false
 }
 
+// ResumeDownload 优先尝试内存直连续传 (0ms 延迟，跳过上游解析管道)
+func ResumeDownload(softwareID string) bool {
+	if DefaultDownloader != nil {
+		return DefaultDownloader.Resume(softwareID)
+	}
+	return false
+}
+
 // CancelDownload 取消指定软件下载并清理临时文件
 func CancelDownload(softwareID string) bool {
 	if DefaultDownloader != nil {
@@ -103,20 +115,58 @@ func (d *Downloader) Pause(softwareID string) bool {
 		return false
 	}
 	act := val.(*activeDownload)
+	act.mu.Lock()
 	act.isPaused = true
 	act.cancel()
+	act.mu.Unlock()
+	return true
+}
+
+func (d *Downloader) Resume(softwareID string) bool {
+	val, ok := taskPayloadCache.Load(softwareID)
+	if !ok {
+		return false
+	}
+	task := val.(*bus.DownloadTaskPayload)
+
+	// 检查当前是否已有活跃任务在运行
+	if actVal, active := d.activeTasks.Load(softwareID); active {
+		act := actVal.(*activeDownload)
+		act.mu.Lock()
+		if !act.isPaused {
+			act.mu.Unlock()
+			return true // 已处于下载中
+		}
+		act.mu.Unlock()
+	}
+
+	log.Printf("[Downloader] ⚡ [内存直连续传] 软件 [%s %s] 直接拉起 HTTP Range 断点续传流 (0ms)", task.SoftwareName, task.Version)
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.workerPool <- struct{}{}
+		defer func() { <-d.workerPool }()
+
+		d.executeDownload(context.Background(), task)
+	}()
+
 	return true
 }
 
 func (d *Downloader) Cancel(softwareID string) bool {
+	taskPayloadCache.Delete(softwareID)
+
 	val, ok := d.activeTasks.Load(softwareID)
 	if ok {
 		act := val.(*activeDownload)
+		act.mu.Lock()
 		act.isCanceled = true
 		act.cancel()
 		if act.tmpFilePath != "" {
 			_ = os.Remove(act.tmpFilePath)
 		}
+		act.mu.Unlock()
+
 		GlobalProgress.Update(softwareID, &TaskProgress{
 			SoftwareID: softwareID,
 			Stage:      "canceled",
@@ -192,6 +242,9 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 	if !ok || task == nil {
 		return fmt.Errorf("invalid DownloadTaskPayload")
 	}
+
+	// 存入内存任务缓存，供后续毫秒级断点直连使用
+	taskPayloadCache.Store(task.SoftwareID, task)
 
 	d.wg.Add(1)
 	go func() {
@@ -346,6 +399,19 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 			d.emitFailed(ctx, task, "file_create", err.Error())
 			return
 		}
+	} else if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusNotFound) && existingBytes > 0 {
+		// 签名 URL/Token 过期，自动向事件总线重新派发刷新直链请求 (优雅降级自愈)
+		log.Printf("[Downloader] 🔄 Live URL token expired (%s) for [%s %s], auto refreshing fresh JIT download URL...", resp.Status, task.SoftwareName, task.Version)
+		go func() {
+			bgCtx := context.Background()
+			d.eb.Publish(bgCtx, bus.NewEvent(bus.EventSyncStart, &bus.SyncStartPayload{
+				BatchID:           fmt.Sprintf("batch-token-refresh-%d", time.Now().UnixMilli()),
+				TriggerType:       "auto_token_refresh",
+				StartTime:         time.Now(),
+				TargetSoftwareIDs: []string{task.SoftwareID},
+			}))
+		}()
+		return
 	} else {
 		d.emitFailed(ctx, task, "download_http", fmt.Sprintf("unexpected HTTP status: %s", resp.Status))
 		return

@@ -268,6 +268,17 @@ func (h *SyncHandler) ResumeSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 1. 优先尝试内存直连续传 (0ms 极速响应，跳过上游解析往返)
+	if downloader.ResumeDownload(body.SoftwareID) {
+		SuccessMsg(w, "任务已瞬间恢复并在后台继续断点续传", map[string]interface{}{
+			"software_id": body.SoftwareID,
+			"resumed":     true,
+			"direct":      true,
+		})
+		return
+	}
+
+	// 2. 若内存未命中缓存，走常规调度器异步重新拉起
 	bgCtx := context.Background()
 	_, err := h.scheduler.TriggerSync(bgCtx, "manual_resume", body.SoftwareID)
 	if err != nil {

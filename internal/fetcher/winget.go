@@ -62,29 +62,44 @@ func (f *WingetFetcher) handleSyncStart(ctx context.Context, event bus.Event) er
 
 // Fetch 执行 Winget 元数据拉取与读取
 func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []string) error {
-	// 1. 更新或拉取本地 Git 元数据缓存
-	err := f.updateGitRepo(ctx)
-	if err != nil {
-		log.Printf("[WingetFetcher] Git update warning: %v", err)
-	}
-
-	// 2. 确定本次同步的目标软件清单
-	targets := targetIDs
-	if len(targets) == 0 && f.syncSvc != nil {
-		// 从订阅表中获取启用的软件
+	// 1. 确定本次同步的目标软件清单 (前置过滤，0ms 快速跳过非 Winget 目标)
+	var wingetTargets []string
+	if len(targetIDs) > 0 {
+		for _, id := range targetIDs {
+			// 若明确属于腾讯软件源或全数字，直接跳过
+			if strings.HasPrefix(id, "qqsoft.") || isAllDigits(id) {
+				continue
+			}
+			var src string
+			_ = f.db.QueryRow(`SELECT source FROM tool_sync_catalog WHERE id = ? LIMIT 1`, id).Scan(&src)
+			if src == "winget" || src == "" {
+				wingetTargets = append(wingetTargets, id)
+			}
+		}
+		if len(wingetTargets) == 0 {
+			// 本次同步无任何 Winget 目标，0ms 立即退出，彻底避免盲目触发 Git Pull 阻塞！
+			return nil
+		}
+	} else if f.syncSvc != nil {
 		subs, err := f.syncSvc.GetEnabledSubscriptions()
 		if err == nil {
 			for _, sub := range subs {
-				if sub.OS == "Windows" || sub.Source == "winget" || sub.Source == "" {
-					targets = append(targets, sub.SoftwareID)
+				if sub.Source == "winget" || (sub.OS == "Windows" && sub.Source != "qq_soft") {
+					wingetTargets = append(wingetTargets, sub.SoftwareID)
 				}
 			}
 		}
+		if len(wingetTargets) == 0 {
+			return nil
+		}
 	}
 
-	if len(targets) == 0 {
-		log.Println("[WingetFetcher] No targets specified or subscribed for Winget sync.")
-		return nil
+	targets := wingetTargets
+
+	// 2. 仅在确实存在 Winget 目标时，才在后台更新本地 Git 元数据缓存
+	err := f.updateGitRepo(ctx)
+	if err != nil {
+		log.Printf("[WingetFetcher] Git update warning: %v", err)
 	}
 
 	log.Printf("[WingetFetcher] Starting fetch for %d targets in batch [%s]...", len(targets), batchID)
