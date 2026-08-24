@@ -140,6 +140,17 @@ func (d *Downloader) Resume(softwareID string) bool {
 		act.mu.Unlock()
 	}
 
+	// 🚀 原子预先提升状态为 prepare/downloading，确保任何毫秒级轮询读到的都是最新状态！
+	GlobalProgress.Update(softwareID, &TaskProgress{
+		TaskID:       task.TaskID,
+		SoftwareID:   task.SoftwareID,
+		SoftwareName: task.SoftwareName,
+		Version:      task.Version,
+		DownloadURL:  task.DownloadURL,
+		Stage:        "downloading",
+		Percent:      50.0,
+	})
+
 	log.Printf("[Downloader] ⚡ [内存直连续传] 软件 [%s %s] 直接拉起 HTTP Range 断点续传流 (0ms)", task.SoftwareName, task.Version)
 	d.wg.Add(1)
 	go func() {
@@ -167,10 +178,8 @@ func (d *Downloader) Cancel(softwareID string) bool {
 		}
 		act.mu.Unlock()
 
-		GlobalProgress.Update(softwareID, &TaskProgress{
-			SoftwareID: softwareID,
-			Stage:      "canceled",
-		})
+		// 彻底从全局进度中清除，杜绝残留的 canceled 状态被轮询读取
+		GlobalProgress.Clear(softwareID)
 		return true
 	}
 
@@ -182,10 +191,7 @@ func (d *Downloader) Cancel(softwareID string) bool {
 	for _, m := range matches {
 		_ = os.Remove(m)
 	}
-	GlobalProgress.Update(softwareID, &TaskProgress{
-		SoftwareID: softwareID,
-		Stage:      "canceled",
-	})
+	GlobalProgress.Clear(softwareID)
 	return true
 }
 

@@ -175,6 +175,15 @@ func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 
+	// 1. 在 API 入口处原子预提升 target 的状态为 prepare，杜绝上一轮残余状态影响
+	for _, tid := range body.TargetSoftwareIDs {
+		downloader.GlobalProgress.Update(tid, &downloader.TaskProgress{
+			SoftwareID: tid,
+			Stage:      "prepare",
+			Percent:    5.0,
+		})
+	}
+
 	// 使用独立的后台长周期上下文，彻底与单次短命的 HTTP 请求断开，避免 net/http 自动取消上下文导致下载被误杀
 	bgCtx := context.Background()
 
@@ -278,7 +287,13 @@ func (h *SyncHandler) ResumeSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. 若内存未命中缓存，走常规调度器异步重新拉起
+	// 2. 若内存未命中缓存，原子预先提升状态并走常规调度器异步重新拉起
+	downloader.GlobalProgress.Update(body.SoftwareID, &downloader.TaskProgress{
+		SoftwareID: body.SoftwareID,
+		Stage:      "prepare",
+		Percent:    10.0,
+	})
+
 	bgCtx := context.Background()
 	_, err := h.scheduler.TriggerSync(bgCtx, "manual_resume", body.SoftwareID)
 	if err != nil {
@@ -310,6 +325,8 @@ func (h *SyncHandler) CancelSync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	downloader.CancelDownload(body.SoftwareID)
+	downloader.GlobalProgress.Clear(body.SoftwareID)
+
 	SuccessMsg(w, "任务已成功取消并清理临时分片", map[string]interface{}{
 		"software_id": body.SoftwareID,
 		"canceled":    true,

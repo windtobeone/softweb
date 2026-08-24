@@ -1926,6 +1926,8 @@
       }
     }
 
+    const optimisticLocks = new Map(); // softwareId -> { stage, expiresAt }
+
     function startProgressPolling(forceHighSpeed = true) {
       if (forceHighSpeed && syncProgressPollTimer) {
         clearInterval(syncProgressPollTimer);
@@ -1942,13 +1944,47 @@
         const res = await fetchAPI('/api/v1/admin/sync/progress');
         const tasks = res?.data || [];
 
+        const activeIds = new Set();
         let hasActiveTasks = false;
+
         tasks.forEach(t => {
+          activeIds.add(t.software_id);
+
+          // 🛡️ 检查是否存在本地乐观锁，防止服务端旧状态逆向刷回
+          if (optimisticLocks.has(t.software_id)) {
+            const lock = optimisticLocks.get(t.software_id);
+            if (Date.now() < lock.expiresAt) {
+              if (lock.stage === 'prepare' && (t.stage === 'paused' || t.stage === 'canceled')) {
+                return; // 忽略旧的 paused/canceled 数据帧
+              }
+              if (lock.stage === null) {
+                return; // 忽略取消后残存的旧帧
+              }
+            } else {
+              optimisticLocks.delete(t.software_id);
+            }
+          }
+
           syncProgressMap.set(t.software_id, t);
           if (t.stage === 'prepare' || t.stage === 'downloading' || t.stage === 'verifying') {
             hasActiveTasks = true;
           }
           renderRowActionOrProgress(t.software_id, t);
+        });
+
+        // 若某个软件已不在服务端的 tasks 中（已被 Cancel / Clear），且未处于乐观锁定中，从本地清理并还原按钮
+        syncProgressMap.forEach((val, id) => {
+          if (!activeIds.has(id)) {
+            if (optimisticLocks.has(id)) {
+              const lock = optimisticLocks.get(id);
+              if (Date.now() < lock.expiresAt && lock.stage === 'prepare') {
+                hasActiveTasks = true;
+                return;
+              }
+            }
+            syncProgressMap.delete(id);
+            renderRowActionOrProgress(id, null);
+          }
         });
 
         const statusBadge = document.getElementById('syncEngineStatusBadge');
@@ -1959,7 +1995,7 @@
         }
 
         // 若当前没有任何活跃下载任务，降频至 2000ms 节省资源
-        if (!hasActiveTasks && syncProgressPollTimer) {
+        if (!hasActiveTasks && tasks.length === 0 && syncProgressPollTimer) {
           clearInterval(syncProgressPollTimer);
           syncProgressPollTimer = setInterval(pollSyncProgress, 2000);
         }
@@ -2078,6 +2114,7 @@
       const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 50 };
       p.stage = 'paused';
       syncProgressMap.set(softwareId, p);
+      optimisticLocks.set(softwareId, { stage: 'paused', expiresAt: Date.now() + 1200 });
       renderRowActionOrProgress(softwareId, p);
 
       try {
@@ -2089,6 +2126,7 @@
         showToast(`已成功暂停软件 [${softwareId}] 的同步任务`, 'info');
       } catch (err) {
         showToast('暂停失败: ' + err.message, 'error');
+        optimisticLocks.delete(softwareId);
         startProgressPolling(true);
       }
     }
@@ -2099,6 +2137,7 @@
       p.stage = 'prepare';
       p.customTip = '⏳ 正在恢复断点续传...';
       syncProgressMap.set(softwareId, p);
+      optimisticLocks.set(softwareId, { stage: 'prepare', expiresAt: Date.now() + 1500 });
       renderRowActionOrProgress(softwareId, p);
 
       // 立即重置为 500ms 极速轮询
@@ -2113,6 +2152,7 @@
         showToast(`已恢复软件 [${softwareId}] 的断点续传任务！`, 'success');
       } catch (err) {
         showToast('恢复失败: ' + err.message, 'error');
+        optimisticLocks.delete(softwareId);
         p.stage = 'paused';
         renderRowActionOrProgress(softwareId, p);
       }
@@ -2121,6 +2161,7 @@
     async function cancelSyncTask(softwareId) {
       // 0ms 乐观更新：瞬间从本地列表中清空并恢复默认按钮，零卡顿
       syncProgressMap.delete(softwareId);
+      optimisticLocks.set(softwareId, { stage: null, expiresAt: Date.now() + 1500 });
       renderRowActionOrProgress(softwareId, null);
 
       try {
@@ -2132,6 +2173,7 @@
         showToast(`已取消软件 [${softwareId}] 的同步任务并清理临时分片`, 'info');
       } catch (err) {
         showToast('取消失败: ' + err.message, 'error');
+        optimisticLocks.delete(softwareId);
       }
     }
 
@@ -2462,6 +2504,7 @@
             percent: 10,
             customTip: '⏳ 正在连接官网 CDN...'
           });
+          optimisticLocks.set(targetId, { stage: 'prepare', expiresAt: Date.now() + 1500 });
           renderRowActionOrProgress(targetId, syncProgressMap.get(targetId));
         }
 
@@ -2478,6 +2521,7 @@
         showToast(res.msg || '同步任务已成功触发并在后台执行！', 'success');
       } catch (err) {
         if (targetId) {
+          optimisticLocks.delete(targetId);
           syncProgressMap.delete(targetId);
           renderRowActionOrProgress(targetId, null);
         }
