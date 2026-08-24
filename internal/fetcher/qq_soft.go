@@ -265,9 +265,60 @@ func (f *QQSoftFetcher) getLiveDownloadURL(pureID string, retry int) string {
 	return ""
 }
 
+func (f *QQSoftFetcher) fetchCategoryPage(ctx context.Context, cid int, offset, limit int) (*QQSoftListPage, error) {
+	pageURL := fmt.Sprintf("https://luban.m.qq.com/api/public/softReportApi/getSoftList?callback=loadList&c=%d&sort=0&offset=%d&limit=%d&noplugin=0",
+		cid, offset, limit)
+
+
+	maxRetries := 5
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		default:
+		}
+
+		req, err := http.NewRequestWithContext(ctx, "GET", pageURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		f.setHeaders(req)
+
+		resp, err := f.client.Do(req)
+		if err != nil {
+			time.Sleep(time.Duration(800+rand.Intn(800)) * time.Millisecond)
+			continue
+		}
+
+		bodyBytes, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			time.Sleep(time.Duration(800+rand.Intn(800)) * time.Millisecond)
+			continue
+		}
+
+		matches := qqJsonpRegex.FindSubmatch(bodyBytes)
+		if len(matches) < 2 {
+			// 遇到客户端超时或者非JSONP响应，指数退避重试
+			time.Sleep(time.Duration(1000+attempt*800) * time.Millisecond)
+			continue
+		}
+
+		var pageData QQSoftListPage
+		if err := json.Unmarshal(matches[1], &pageData); err != nil {
+			time.Sleep(time.Duration(800+rand.Intn(800)) * time.Millisecond)
+			continue
+		}
+
+		return &pageData, nil
+	}
+
+	return nil, fmt.Errorf("failed to fetch category %d offset %d after %d retries", cid, offset, maxRetries)
+}
+
 // SyncCatalog 极速秒级同步全量 17 个大分类元数据（ID、名称、版本、大小、介绍、Logo）
 func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
-	log.Println("[QQSoftFetcher] Starting high-speed full catalog sync for 17 categories...")
+	log.Println("[QQSoftFetcher] Starting robust full catalog sync for 17 categories with retry engine...")
 	startTime := time.Now()
 
 	// 收集并去重所有分类软件
@@ -286,7 +337,7 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 	catalogMap := make(map[string]*CatalogEntry)
 
 	var wg sync.WaitGroup
-	semaphore := make(chan struct{}, 4) // 4并发平稳采集
+	semaphore := make(chan struct{}, 3) // 3并发平稳防封采集
 
 	for catID, catName := range QQSoftCategories {
 		wg.Add(1)
@@ -297,6 +348,9 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 
 			offset := 0
 			limit := 28
+			catTotal := -1
+			fetchedInCat := 0
+
 			for {
 				select {
 				case <-ctx.Done():
@@ -304,36 +358,17 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 				default:
 				}
 
-				pageURL := fmt.Sprintf("https://luban.m.qq.com/api/public/softReportApi/getSoftList?callback=loadList&c=%d&sort=0&offset=%d&limit=%d&noplugin=0",
-					cid, offset, limit)
-
-				req, err := http.NewRequestWithContext(ctx, "GET", pageURL, nil)
+				pageData, err := f.fetchCategoryPage(ctx, cid, offset, limit)
 				if err != nil {
-					break
-				}
-				f.setHeaders(req)
-
-				resp, err := f.client.Do(req)
-				if err != nil {
-					break
-				}
-
-				bodyBytes, err := io.ReadAll(resp.Body)
-				resp.Body.Close()
-				if err != nil {
-					break
+					log.Printf("[QQSoftFetcher] Warning: failed to fetch cat [%d %s] offset %d: %v", cid, cname, offset, err)
+					offset += limit
+					if catTotal > 0 && offset >= catTotal {
+						break
+					}
+					continue
 				}
 
-				matches := qqJsonpRegex.FindSubmatch(bodyBytes)
-				if len(matches) < 2 {
-					break
-				}
-
-				var pageData QQSoftListPage
-				if err := json.Unmarshal(matches[1], &pageData); err != nil {
-					break
-				}
-
+				catTotal = pageData.Total
 				if len(pageData.List) == 0 {
 					break
 				}
@@ -381,14 +416,17 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 						}
 					}
 					mu.Unlock()
+					fetchedInCat++
 				}
 
 				offset += limit
-				if offset >= pageData.Total {
+				if offset >= catTotal {
 					break
 				}
-				time.Sleep(100 * time.Millisecond)
+				time.Sleep(120 * time.Millisecond)
 			}
+			log.Printf("[QQSoftFetcher] Finished category [%-4s (%2d)]: successfully collected %d/%d items",
+				cname, cid, fetchedInCat, catTotal)
 		}(catID, catName)
 	}
 
@@ -396,6 +434,7 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 
 	log.Printf("[QQSoftFetcher] Collected %d unique software items from 17 categories in %v. Writing to SQLite...",
 		len(catalogMap), time.Since(startTime))
+
 
 	// 批量写入 SQLite 数据库
 	tx, err := f.db.Begin()
