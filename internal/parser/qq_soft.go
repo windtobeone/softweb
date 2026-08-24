@@ -108,9 +108,11 @@ func (p *QQSoftParser) ParseQQSoftMeta(raw *bus.RawMetaPayload) (*bus.DownloadTa
 		Arch:         "x64",
 		DownloadURL:  meta.DownloadURL,
 		SHA256:       "", // 腾讯直链无预计算哈希，下载完成后流式计算并写入
+		IconURL:      meta.IconURL,
 		Changelog:    meta.Desc,
 		KeepVersions: 2,
 	}
+
 
 	return task, nil
 }

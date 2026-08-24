@@ -74,6 +74,7 @@ type DownloadTaskPayload struct {
 	Arch         string `json:"arch"`          // x64 / arm64 / x86 / all
 	DownloadURL  string `json:"download_url"`  // 官方下载URL
 	SHA256       string `json:"sha256"`        // 官方声明的预期哈希 (小写)
+	IconURL      string `json:"icon_url"`      // 官方高清 Logo 图标 URL
 	Changelog    string `json:"changelog"`     // 更新日志说明
 	KeepVersions int    `json:"keep_versions"` // 历史版本保留数
 }
@@ -89,6 +90,7 @@ type DownloadSuccessPayload struct {
 	Version       string    `json:"version"`
 	OS            string    `json:"os"`
 	Arch          string    `json:"arch"`
+	IconURL       string    `json:"icon_url"`        // 官方高清 Logo 图标 URL
 	SHA256        string    `json:"sha256"`          // 本地校验一致的哈希值
 	SizeBytes     int64     `json:"size_bytes"`      // 文件实际大小
 	LocalFilePath string    `json:"local_file_path"` // 规范化存储相对路径: windows/vscode/1.87.0/xxx.exe
@@ -97,6 +99,7 @@ type DownloadSuccessPayload struct {
 	PublishTime   string    `json:"publish_time"`    // 发布日期
 	CompletedAt   time.Time `json:"completed_at"`
 }
+
 
 // DownloadFailedPayload EventDownloadFailed 的数据载荷
 type DownloadFailedPayload struct {

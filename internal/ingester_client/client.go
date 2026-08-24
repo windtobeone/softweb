@@ -58,10 +58,12 @@ func (c *IngesterClient) handleDownloadSucceed(ctx context.Context, event bus.Ev
 		SizeBytes:     payload.SizeBytes,
 		LocalFilePath: payload.LocalFilePath,
 		LocalFileName: payload.LocalFileName,
+		IconURL:       payload.IconURL,
 		Changelog:     payload.Changelog,
 		PublishTime:   payload.PublishTime,
 		TagType:       1,
 	}
+
 
 	data, err := json.Marshal(reqBody)
 	if err != nil {

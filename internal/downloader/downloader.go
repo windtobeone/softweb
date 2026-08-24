@@ -237,6 +237,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		Version:       task.Version,
 		OS:            task.OS,
 		Arch:          task.Arch,
+		IconURL:       task.IconURL,
 		SHA256:        calculatedHash,
 		SizeBytes:     copiedBytes,
 		LocalFilePath: tmpFilePath, // Storage 模块会将其移动至正式归档路径
@@ -245,6 +246,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		PublishTime:   time.Now().Format("2006-01-02"),
 		CompletedAt:   time.Now(),
 	}))
+
 }
 
 func (d *Downloader) emitFailed(ctx context.Context, task *bus.DownloadTaskPayload, stage, errMsg string) {

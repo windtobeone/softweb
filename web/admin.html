@@ -1925,31 +1925,31 @@
 
       if (source === 'custom') {
         if (os.includes('mac')) {
-          return '<span class="badge badge-success">🍎 Mac (国内直源)</span>';
+          return '<span class="badge badge-success">Mac (国内直源)</span>';
         }
-        return '<span class="badge badge-success">🪟 Win (国内直源)</span>';
+        return '<span class="badge badge-success">Win (国内直源)</span>';
       }
 
       if (os.includes('mac') || source === 'brew_cask') {
         if (id.endsWith('-arm64') || id.includes('arm64') || name.includes('apple silicon') || name.includes('m系列')) {
-          return '<span class="badge badge-primary">🍎 Mac (Apple Silicon M系列)</span>';
+          return '<span class="badge badge-primary">Mac (Apple Silicon M系列)</span>';
         } else if (id.endsWith('-intel') || id.includes('intel') || (name.includes('intel') && !name.includes('apple'))) {
-          return '<span class="badge badge-gray">🍎 Mac (Intel x64)</span>';
+          return '<span class="badge badge-gray">Mac (Intel x64)</span>';
         }
         // 呈现双芯片（Apple M系列 + Intel x64）独立角标
-        return '<span class="badge badge-primary">🍎 Apple M系列</span> <span class="badge badge-gray" style="margin-left: 2px;">🍎 Intel x64</span>';
+        return '<span class="badge badge-primary">Apple M系列</span> <span class="badge badge-gray" style="margin-left: 2px;">Intel x64</span>';
       }
 
 
       // Windows 平台细分架构与历史兼容版
       if (id.endsWith('.x86') || id.includes('win32') || id.includes('_32') || name.includes('32位') || id.includes('x86')) {
-        return '<span class="badge badge-secondary">🪟 Win 32位 (x86)</span>';
+        return '<span class="badge badge-secondary">Win 32位 (x86)</span>';
       } else if (id.endsWith('.arm64') || id.includes('arm64') || name.includes('arm64')) {
-        return '<span class="badge badge-primary" style="background:#7c3aed;color:#fff;">🪟 Win ARM64</span>';
+        return '<span class="badge badge-primary" style="background:#7c3aed;color:#fff;">Win ARM64</span>';
       } else if (id.includes('xp') || name.includes('xp') || id.includes('win7')) {
-        return '<span class="badge badge-warning">🪟 Win XP/7 专版</span>';
+        return '<span class="badge badge-warning">Win XP/7 专版</span>';
       }
-      return '<span class="badge badge-info">🪟 Win x64 (64位)</span>';
+      return '<span class="badge badge-info">Win x64 (64位)</span>';
     }
 
     function getCatalogPackageSizeBadge(item) {
@@ -2026,23 +2026,14 @@
             matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.75rem;">💡 匹配: ${item.match_reason}</span></div>`;
           }
 
-          let logoHtml = '';
-          if (item.icon_url) {
-            logoHtml = `<img src="${item.icon_url}" style="width: 28px; height: 28px; border-radius: 6px; object-fit: contain; flex-shrink: 0; background: rgba(0,0,0,0.03);" onerror="this.style.display='none'">`;
-          }
-
           tr.innerHTML = `
             <td>
-              <div class="flex items-center gap-2.5">
-                ${logoHtml}
-                <div style="min-width: 0;">
-                  <div class="font-bold text-sm leading-tight">${displayName}</div>
-                  <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
-                </div>
-              </div>
+              <div class="font-bold text-sm leading-tight">${displayName}</div>
+              <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
               ${matchTagHtml}
             </td>
             <td style="text-align: center;">${archBadge}</td>
+
             <td style="text-align: center;">
               <div><span class="badge badge-secondary font-mono">${item.latest_version || '-'}</span></div>
               <div style="margin-top: 3px;">${sizeBadge}</div>

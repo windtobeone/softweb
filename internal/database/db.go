@@ -62,10 +62,25 @@ func (d *DB) migrate() error {
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN norm_names TEXT DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN commands TEXT DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN icon_url VARCHAR(255) DEFAULT ''")
-	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN raw_meta TEXT DEFAULT ''")
-
+	// 自动将大盘中的官方高清 Logo 回填至前台 tool_software
+	_, _ = d.Exec(`
+		UPDATE tool_software 
+		SET icon = (
+			SELECT icon_url FROM tool_sync_catalog 
+			WHERE (LOWER(tool_sync_catalog.name) = LOWER(tool_software.name) OR tool_sync_catalog.id = tool_software.name)
+			  AND icon_url != '' 
+			ORDER BY CASE WHEN source = 'qq_soft' THEN 1 ELSE 2 END 
+			LIMIT 1
+		)
+		WHERE (icon = '' OR icon IS NULL) AND EXISTS (
+			SELECT 1 FROM tool_sync_catalog 
+			WHERE (LOWER(tool_sync_catalog.name) = LOWER(tool_software.name) OR tool_sync_catalog.id = tool_software.name)
+			  AND icon_url != ''
+		)
+	`)
 
 	// Normalize any invalid zero dates in existing database
+
 
 	_, _ = d.Exec(`
 		UPDATE tool_software 

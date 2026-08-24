@@ -35,6 +35,7 @@ type IngestPackageRequest struct {
 	Version       string `json:"version"`
 	OS            string `json:"os"`
 	Arch          string `json:"arch"`
+	IconURL       string `json:"icon_url"`
 	SHA256        string `json:"sha256"`
 	SizeBytes     int64  `json:"size_bytes"`
 	LocalFilePath string `json:"local_file_path"`
@@ -88,15 +89,25 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 		}
 	}
 
-	// 2. 查找或创建软件主表记录
+	// 2. 解析图标 URL (若未传则尝试从大盘表中反查)
+	finalIcon := req.IconURL
+	if finalIcon == "" {
+		_ = tx.QueryRow(`
+			SELECT icon_url FROM tool_sync_catalog 
+			WHERE (LOWER(name) = LOWER(?) OR id = ?) AND icon_url != '' 
+			ORDER BY CASE WHEN source = 'qq_soft' THEN 1 ELSE 2 END LIMIT 1
+		`, req.SoftwareName, req.SoftwareName).Scan(&finalIcon)
+	}
+
+	// 3. 查找或创建软件主表记录
 	var softwareID int64
-	var currentLatestVer string
-	err = tx.QueryRow("SELECT id, latest_ver FROM tool_software WHERE name = ?", req.SoftwareName).Scan(&softwareID, &currentLatestVer)
+	var currentLatestVer, currentIcon string
+	err = tx.QueryRow("SELECT id, latest_ver, COALESCE(icon, '') FROM tool_software WHERE name = ?", req.SoftwareName).Scan(&softwareID, &currentLatestVer, &currentIcon)
 	if err == sql.ErrNoRows {
 		res, err := tx.Exec(`
-			INSERT INTO tool_software (category_id, name, desc, latest_ver, status, update_time)
-			VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
-		`, categoryID, req.SoftwareName, req.Changelog, req.Version)
+			INSERT INTO tool_software (category_id, name, icon, desc, latest_ver, status, update_time)
+			VALUES (?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
+		`, categoryID, req.SoftwareName, finalIcon, req.Changelog, req.Version)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create software %s: %w", req.SoftwareName, err)
 		}
@@ -104,15 +115,20 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 	} else if err != nil {
 		return nil, fmt.Errorf("failed to query software: %w", err)
 	} else {
-		// 更新最新版本号与更新时间
-		_, _ = tx.Exec("UPDATE tool_software SET latest_ver = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?", req.Version, softwareID)
+		// 更新最新版本号、更新时间，若已有软件缺图标则补齐图标
+		updateIcon := currentIcon
+		if updateIcon == "" && finalIcon != "" {
+			updateIcon = finalIcon
+		}
+		_, _ = tx.Exec("UPDATE tool_software SET latest_ver = ?, icon = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?", req.Version, updateIcon, softwareID)
 	}
 
-	// 3. 检查当前软件包版本是否已存在
+	// 4. 检查当前软件包版本是否已存在
 	var pkgID int64
 	sizeFormatted := FormatFileSize(req.SizeBytes)
 	err = tx.QueryRow(`
 		SELECT id FROM tool_package 
+
 		WHERE software_id = ? AND version = ? AND os = ? AND arch = ?
 	`, softwareID, req.Version, req.OS, req.Arch).Scan(&pkgID)
 
