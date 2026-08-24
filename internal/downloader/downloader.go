@@ -19,12 +19,23 @@ import (
 	"softweb/internal/config"
 )
 
+var DefaultDownloader *Downloader
+
+type activeDownload struct {
+	cancel      context.CancelFunc
+	task        *bus.DownloadTaskPayload
+	tmpFilePath string
+	isPaused    bool
+	isCanceled  bool
+}
+
 type Downloader struct {
-	eb         bus.EventBus
-	cfg        *config.Config
-	client     *http.Client
-	workerPool chan struct{}
-	wg         sync.WaitGroup
+	eb          bus.EventBus
+	cfg         *config.Config
+	client      *http.Client
+	workerPool  chan struct{}
+	activeTasks sync.Map // map[string]*activeDownload (key: softwareID)
+	wg          sync.WaitGroup
 }
 
 func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
@@ -58,12 +69,123 @@ func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
 		workerPool: make(chan struct{}, concurrency),
 	}
 
+	DefaultDownloader = d
+
+	// 触发冷启动断点自愈巡检
+	RecoverInterrupted(cfg)
+
 	if eb != nil {
 		eb.Subscribe(bus.EventDownloadTaskReady, d.handleDownloadTaskReady)
 	}
 
 	return d
 }
+
+// PauseDownload 暂停指定软件下载
+func PauseDownload(softwareID string) bool {
+	if DefaultDownloader != nil {
+		return DefaultDownloader.Pause(softwareID)
+	}
+	return false
+}
+
+// CancelDownload 取消指定软件下载并清理临时文件
+func CancelDownload(softwareID string) bool {
+	if DefaultDownloader != nil {
+		return DefaultDownloader.Cancel(softwareID)
+	}
+	return false
+}
+
+func (d *Downloader) Pause(softwareID string) bool {
+	val, ok := d.activeTasks.Load(softwareID)
+	if !ok {
+		return false
+	}
+	act := val.(*activeDownload)
+	act.isPaused = true
+	act.cancel()
+	return true
+}
+
+func (d *Downloader) Cancel(softwareID string) bool {
+	val, ok := d.activeTasks.Load(softwareID)
+	if ok {
+		act := val.(*activeDownload)
+		act.isCanceled = true
+		act.cancel()
+		if act.tmpFilePath != "" {
+			_ = os.Remove(act.tmpFilePath)
+		}
+		GlobalProgress.Update(softwareID, &TaskProgress{
+			SoftwareID: softwareID,
+			Stage:      "canceled",
+		})
+		return true
+	}
+
+	// 若不在活跃下载池中，安全扫描删除磁盘中的 .tmp 分片
+	cleanSoftID := strings.ReplaceAll(softwareID, "/", "_")
+	cleanSoftID = strings.ReplaceAll(cleanSoftID, "\\", "_")
+	pattern := filepath.Join(d.cfg.Storage.IncomingDir, fmt.Sprintf(".tmp_%s_*", cleanSoftID))
+	matches, _ := filepath.Glob(pattern)
+	for _, m := range matches {
+		_ = os.Remove(m)
+	}
+	GlobalProgress.Update(softwareID, &TaskProgress{
+		SoftwareID: softwareID,
+		Stage:      "canceled",
+	})
+	return true
+}
+
+// RecoverInterrupted 宕机冷启动自愈巡检：扫描 incoming 目录中未完成的 .tmp 分片，自动登记到进度管理器中
+func RecoverInterrupted(cfg *config.Config) {
+	incomingDir := cfg.Storage.IncomingDir
+	if fi, err := os.Stat(incomingDir); err != nil || !fi.IsDir() {
+		return
+	}
+
+	files, err := os.ReadDir(incomingDir)
+	if err != nil {
+		return
+	}
+
+	count := 0
+	for _, file := range files {
+		if file.IsDir() || !strings.HasPrefix(file.Name(), ".tmp_") {
+			continue
+		}
+
+		info, err := file.Info()
+		if err != nil || info.Size() <= 0 {
+			continue
+		}
+
+		parts := strings.SplitN(file.Name(), "_", 4)
+		if len(parts) >= 3 {
+			cleanSoftID := parts[1]
+			version := parts[2]
+			softID := strings.ReplaceAll(cleanSoftID, "_", ".")
+
+			GlobalProgress.Update(softID, &TaskProgress{
+				SoftwareID:      softID,
+				SoftwareName:    softID,
+				Version:         version,
+				Stage:           "paused",
+				DownloadedBytes: info.Size(),
+				TotalBytes:      info.Size(),
+				Percent:         50.0,
+			})
+			count++
+			log.Printf("[Downloader] 🛡️ [冷启动自愈] 发现未完成分片 [%s %s] (已缓存 %d 字节)，已就绪支持断点续传！", softID, version, info.Size())
+		}
+	}
+	if count > 0 {
+		log.Printf("[Downloader] 🛡️ [冷启动自愈] 共恢复 %d 个未完成分片任务，已保留断点数据！", count)
+	}
+}
+
 
 func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Event) error {
 	task, ok := event.Payload.(*bus.DownloadTaskPayload)
@@ -86,6 +208,9 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTaskPayload) {
 	log.Printf("[Downloader] Starting download for [%s %s %s] from: %s",
 		task.SoftwareName, task.Version, task.Arch, task.DownloadURL)
+
+	downloadCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
 		TaskID:          task.TaskID,
@@ -111,14 +236,25 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	cleanSoftID = strings.ReplaceAll(cleanSoftID, "\\", "_")
 	tmpFilePath := filepath.Join(incomingDir, fmt.Sprintf(".tmp_%s_%s_%s", cleanSoftID, task.Version, fileName))
 
+	act := &activeDownload{
+		cancel:      cancel,
+		task:        task,
+		tmpFilePath: tmpFilePath,
+	}
+	d.activeTasks.Store(task.SoftwareID, act)
+	defer d.activeTasks.Delete(task.SoftwareID)
+
 	var existingBytes int64 = 0
 	if fi, err := os.Stat(tmpFilePath); err == nil && fi.Size() > 0 {
 		existingBytes = fi.Size()
 	}
 
 	// 2. 发起 HTTP 下载 (支持 Range 断点续传与防盗链 Referer)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, task.DownloadURL, nil)
+	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, task.DownloadURL, nil)
 	if err != nil {
+		if act.isPaused || act.isCanceled {
+			return
+		}
 		d.emitFailed(ctx, task, "download_request", err.Error())
 		return
 	}
@@ -136,6 +272,32 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 
 	resp, err := d.client.Do(req)
 	if err != nil {
+		if act.isPaused {
+			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s]", task.SoftwareName, task.Version)
+			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+				TaskID:          task.TaskID,
+				SoftwareID:      task.SoftwareID,
+				SoftwareName:    task.SoftwareName,
+				Version:         task.Version,
+				Stage:           "paused",
+				DownloadedBytes: existingBytes,
+				TotalBytes:      existingBytes,
+				Percent:         50.0,
+			})
+			return
+		}
+		if act.isCanceled {
+			log.Printf("[Downloader] ⏹️ 任务已手动取消: [%s %s]", task.SoftwareName, task.Version)
+			_ = os.Remove(tmpFilePath)
+			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+				TaskID:       task.TaskID,
+				SoftwareID:   task.SoftwareID,
+				SoftwareName: task.SoftwareName,
+				Version:      task.Version,
+				Stage:        "canceled",
+			})
+			return
+		}
 		d.emitFailed(ctx, task, "download_network", err.Error())
 		return
 	}
@@ -165,11 +327,14 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		// 416 Range 不满足，重置临时文件并重新全量拉取
 		_ = os.Remove(tmpFilePath)
 		existingBytes = 0
-		req2, _ := http.NewRequestWithContext(ctx, http.MethodGet, task.DownloadURL, nil)
+		req2, _ := http.NewRequestWithContext(downloadCtx, http.MethodGet, task.DownloadURL, nil)
 		req2.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 		req2.Header.Set("Accept", "*/*")
 		resp2, err2 := d.client.Do(req2)
 		if err2 != nil || resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
+			if act.isPaused || act.isCanceled {
+				return
+			}
 			d.emitFailed(ctx, task, "download_http", fmt.Sprintf("status: %s after 416 retry", resp.Status))
 			return
 		}
@@ -229,6 +394,38 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	outFile.Close()
 
 	if err != nil {
+		if act.isPaused {
+			currentSaved := existingBytes + copiedStreamBytes
+			var pct float64
+			if totalBytes > 0 {
+				pct = float64(int64((float64(currentSaved)/float64(totalBytes))*1000)) / 10.0
+			}
+			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s], 已安全保留分片 %d 字节 (进度: %.1f%%)", task.SoftwareName, task.Version, currentSaved, pct)
+			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+				TaskID:          task.TaskID,
+				SoftwareID:      task.SoftwareID,
+				SoftwareName:    task.SoftwareName,
+				Version:         task.Version,
+				Stage:           "paused",
+				DownloadedBytes: currentSaved,
+				TotalBytes:      totalBytes,
+				Percent:         pct,
+			})
+			return
+		}
+		if act.isCanceled {
+			log.Printf("[Downloader] ⏹️ 任务已手动取消: [%s %s], 已安全清理临时分片", task.SoftwareName, task.Version)
+			_ = os.Remove(tmpFilePath)
+			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+				TaskID:       task.TaskID,
+				SoftwareID:   task.SoftwareID,
+				SoftwareName: task.SoftwareName,
+				Version:      task.Version,
+				Stage:        "canceled",
+			})
+			return
+		}
+
 		// 遭遇网络波动中断时，保留已下载部分 tmpFilePath，下一次无缝断点续传！
 		d.emitFailed(ctx, task, "download_stream", fmt.Sprintf("stream copy interrupted (saved %d bytes for resume): %v", existingBytes+copiedStreamBytes, err))
 		return

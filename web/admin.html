@@ -2004,6 +2004,36 @@
             <div class="sync-progress-track">
               <div class="sync-progress-fill" style="width: ${percent}%;"></div>
             </div>
+            <div class="flex items-center justify-end gap-1 mt-1">
+              <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="pauseSyncTask('${softwareId}')" title="暂停下载">⏸️ 暂停</button>
+              <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="cancelSyncTask('${softwareId}')" title="取消并清理临时分片">⏹️ 取消</button>
+            </div>
+          </div>
+        `;
+      } else if (task.stage === 'paused') {
+        const percent = Math.min(100, Math.max(0, task.percent || 0)).toFixed(1);
+        const dlStr = formatBytes(task.downloaded_bytes);
+        const totalStr = task.total_bytes > 0 ? formatBytes(task.total_bytes) : '已缓存';
+        container.innerHTML = `
+          <div class="sync-progress-container">
+            <div class="text-xs flex items-center justify-between font-mono text-warning">
+              <span>⏸️ 已暂停 ${percent}%</span>
+              <span class="text-muted text-[10px]">${dlStr}/${totalStr}</span>
+            </div>
+            <div class="sync-progress-track">
+              <div class="sync-progress-fill" style="width: ${percent}%; background: var(--color-warning);"></div>
+            </div>
+            <div class="flex items-center justify-end gap-1 mt-1">
+              <button class="btn btn-primary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="resumeSyncTask('${softwareId}')" title="继续断点续传">▶️ 继续</button>
+              <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="cancelSyncTask('${softwareId}')" title="取消并清理临时分片">⏹️ 取消</button>
+            </div>
+          </div>
+        `;
+      } else if (task.stage === 'canceled') {
+        container.innerHTML = `
+          <div class="flex items-center justify-end gap-2">
+            <span class="badge badge-gray text-xs py-1 px-2">⏹️ 已取消</span>
+            <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">⚡ 重新开始</button>
           </div>
         `;
       } else if (task.stage === 'verifying') {
@@ -2032,6 +2062,56 @@
             <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">🔄 重试</button>
           </div>
         `;
+      }
+    }
+
+    async function pauseSyncTask(softwareId) {
+      try {
+        await fetchAPI('/api/v1/admin/sync/pause', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ software_id: softwareId })
+        });
+        showToast(`已成功暂停软件 [${softwareId}] 的同步任务`, 'info');
+        if (syncProgressMap.has(softwareId)) {
+          const p = syncProgressMap.get(softwareId);
+          p.stage = 'paused';
+          renderRowActionOrProgress(softwareId, p);
+        }
+      } catch (err) {
+        showToast('暂停失败: ' + err.message, 'error');
+      }
+    }
+
+    async function resumeSyncTask(softwareId) {
+      try {
+        await fetchAPI('/api/v1/admin/sync/resume', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ software_id: softwareId })
+        });
+        showToast(`已恢复软件 [${softwareId}] 的断点续传任务！`, 'success');
+        startProgressPolling();
+      } catch (err) {
+        showToast('恢复失败: ' + err.message, 'error');
+      }
+    }
+
+    async function cancelSyncTask(softwareId) {
+      if (!confirm(`确定要取消软件 [${softwareId}] 的下载任务并清理临时分片吗？`)) {
+        return;
+      }
+      try {
+        await fetchAPI('/api/v1/admin/sync/cancel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ software_id: softwareId })
+        });
+        showToast(`已取消软件 [${softwareId}] 的同步任务并清理分片`, 'info');
+        syncProgressMap.delete(softwareId);
+        renderRowActionOrProgress(softwareId, null);
+      } catch (err) {
+        showToast('取消失败: ' + err.message, 'error');
       }
     }
 

@@ -178,6 +178,9 @@ func (rt *Router) Setup() http.Handler {
 		mux.Handle("/api/v1/admin/sync/trigger", adminAuth(http.HandlerFunc(rt.syncHandler.TriggerSync)))
 		mux.Handle("/api/v1/admin/sync/status", adminAuth(http.HandlerFunc(rt.syncHandler.GetStatus)))
 		mux.Handle("/api/v1/admin/sync/progress", adminAuth(http.HandlerFunc(rt.syncHandler.GetProgress)))
+		mux.Handle("/api/v1/admin/sync/pause", adminAuth(http.HandlerFunc(rt.syncHandler.PauseSync)))
+		mux.Handle("/api/v1/admin/sync/resume", adminAuth(http.HandlerFunc(rt.syncHandler.ResumeSync)))
+		mux.Handle("/api/v1/admin/sync/cancel", adminAuth(http.HandlerFunc(rt.syncHandler.CancelSync)))
 	}
 
 	// Admin Logs & Auditing

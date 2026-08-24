@@ -220,3 +220,89 @@ func (h *SyncHandler) GetProgress(w http.ResponseWriter, r *http.Request) {
 	Success(w, progressList)
 }
 
+// PauseSync 暂停指定软件下载
+// 路由: POST /api/v1/admin/sync/pause
+func (h *SyncHandler) PauseSync(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var body struct {
+		SoftwareID string `json:"software_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.SoftwareID == "" {
+		BadRequest(w, "software_id is required")
+		return
+	}
+
+	ok := downloader.PauseDownload(body.SoftwareID)
+	if !ok {
+		downloader.GlobalProgress.Update(body.SoftwareID, &downloader.TaskProgress{
+			SoftwareID: body.SoftwareID,
+			Stage:      "paused",
+		})
+	}
+
+	SuccessMsg(w, "任务已成功暂停", map[string]interface{}{
+		"software_id": body.SoftwareID,
+		"paused":      true,
+	})
+}
+
+// ResumeSync 恢复已暂停或中断的软件下载
+// 路由: POST /api/v1/admin/sync/resume
+func (h *SyncHandler) ResumeSync(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var body struct {
+		SoftwareID string `json:"software_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.SoftwareID == "" {
+		BadRequest(w, "software_id is required")
+		return
+	}
+
+	bgCtx := context.Background()
+	_, err := h.scheduler.TriggerSync(bgCtx, "manual_resume", body.SoftwareID)
+	if err != nil {
+		ServerError(w, "恢复任务失败: "+err.Error())
+		return
+	}
+
+	SuccessMsg(w, "任务已恢复下载并在后台继续断点续传", map[string]interface{}{
+		"software_id": body.SoftwareID,
+		"resumed":     true,
+	})
+}
+
+// CancelSync 取消软件下载并清除未完成的临时文件
+// 路由: POST /api/v1/admin/sync/cancel
+func (h *SyncHandler) CancelSync(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var body struct {
+		SoftwareID string `json:"software_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.SoftwareID == "" {
+		BadRequest(w, "software_id is required")
+		return
+	}
+
+	downloader.CancelDownload(body.SoftwareID)
+	SuccessMsg(w, "任务已成功取消并清理临时分片", map[string]interface{}{
+		"software_id": body.SoftwareID,
+		"canceled":    true,
+	})
+}
+
+
