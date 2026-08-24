@@ -6,7 +6,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+
 
 	"softweb/internal/config"
 	"softweb/internal/model"
@@ -103,10 +105,62 @@ func (d *DB) migrate() error {
 	// 自动为大盘中缺少拼音索引的软件全量生成拼音首字母与全拼索引
 	d.populatePinyinIndex()
 
+	// 初始化 FTS5 全文检索引擎并同步大盘索引
+	d.initFTS5()
+
 	return nil
 }
 
+func (d *DB) initFTS5() {
+	_, err := d.Exec(`
+		CREATE VIRTUAL TABLE IF NOT EXISTS tool_sync_catalog_fts USING fts5(
+			id UNINDEXED,
+			name,
+			pinyin_initials,
+			pinyin_full,
+			tokenize = 'unicode61'
+		);
+	`)
+	if err != nil {
+		log.Printf("[DB] Warning: failed to create FTS5 virtual table: %v", err)
+		return
+	}
+
+	var ftsCount int
+	_ = d.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog_fts").Scan(&ftsCount)
+
+	var catalogCount int
+	_ = d.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&catalogCount)
+
+	if ftsCount < catalogCount {
+		log.Printf("[DB] 开始初始化 FTS5 全文检索引擎 (现有: %d / 需同步: %d)...", ftsCount, catalogCount)
+		_, _ = d.Exec("DELETE FROM tool_sync_catalog_fts")
+		rows, err := d.Query("SELECT id, name, COALESCE(norm_names, '') FROM tool_sync_catalog")
+		if err == nil {
+			defer rows.Close()
+			tx, err := d.Begin()
+			if err == nil {
+				stmt, err := tx.Prepare("INSERT INTO tool_sync_catalog_fts (id, name, pinyin_initials, pinyin_full) VALUES (?, ?, ?, ?)")
+				if err == nil {
+					for rows.Next() {
+						var id, name, norm string
+						rows.Scan(&id, &name, &norm)
+						if norm == "" {
+							norm = pinyin.GenerateIndex(name)
+						}
+						_, _ = stmt.Exec(id, name, norm, strings.ToLower(name))
+					}
+					stmt.Close()
+				}
+				_ = tx.Commit()
+			}
+		}
+		log.Printf("[DB] FTS5 全文检索引擎初始化完毕，共索引 %d 款软件！", catalogCount)
+	}
+}
+
 func (d *DB) populatePinyinIndex() {
+
 	rows, err := d.Query("SELECT id, name FROM tool_sync_catalog WHERE norm_names = '' OR norm_names IS NULL")
 	if err != nil {
 		return

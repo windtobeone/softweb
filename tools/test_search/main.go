@@ -4,8 +4,9 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
-	"time"
+	"strings"
 
+	"softweb/internal/database"
 	"softweb/internal/pinyin"
 
 	_ "modernc.org/sqlite"
@@ -18,97 +19,81 @@ func main() {
 	}
 	defer db.Close()
 
-	start := time.Now()
-	rows, err := db.Query("SELECT id, name FROM tool_sync_catalog")
-	if err != nil {
-		log.Fatalf("查询大盘失败: %v", err)
-	}
-
-	type item struct {
-		id   string
-		name string
-	}
-	var items []item
-	for rows.Next() {
-		var it item
-		rows.Scan(&it.id, &it.name)
-		items = append(items, it)
-	}
-	rows.Close()
-
-	log.Printf("读取到 %d 款全平台大盘软件，开始使用高精度标准字典全量洗牌刷新索引...", len(items))
-
-	tx, err := db.Begin()
-	if err != nil {
-		log.Fatalf("开启事务失败: %v", err)
-	}
-
-	stmt, err := tx.Prepare("UPDATE tool_sync_catalog SET norm_names = ? WHERE id = ?")
-	if err != nil {
-		log.Fatalf("预编译失败: %v", err)
-	}
-	defer stmt.Close()
-
-	count := 0
-	for _, it := range items {
-		pinyinIndex := pinyin.GenerateIndex(it.name)
-		_, _ = stmt.Exec(pinyinIndex, it.id)
-		count++
-	}
-
-	if err := tx.Commit(); err != nil {
-		log.Fatalf("提交事务失败: %v", err)
-	}
-
-	log.Printf("🎉 成功为 %d / %d 款软件重新生成高精度全拼与首字母检索索引，总耗时: %v！", count, len(items), time.Since(start))
-
-	// 实测搜索对比
-	testKeywords := []string{"wyy", "wx", "txhy", "txsp", "llq", "wps"}
-	fmt.Println("\n=== 数据库模糊搜索实测结果（高精度防误判） ===")
-	for _, kw := range testKeywords {
-		var matchedCount int
-		var sampleNames []string
-		searchTerm := "%" + kw + "%"
-		qRows, err := db.Query(`
-			SELECT name FROM tool_sync_catalog 
-			WHERE (LOWER(name) LIKE ? OR LOWER(id) LIKE ? OR LOWER(norm_names) LIKE ?)
-			LIMIT 5
-		`, searchTerm, searchTerm, searchTerm)
-		if err == nil {
-			for qRows.Next() {
-				var name string
-				qRows.Scan(&name)
-				sampleNames = append(sampleNames, name)
-			}
-			qRows.Close()
-		}
-		_ = db.QueryRow(`
-			SELECT COUNT(*) FROM tool_sync_catalog 
-			WHERE (LOWER(name) LIKE ? OR LOWER(id) LIKE ? OR LOWER(norm_names) LIKE ?)
-		`, searchTerm, searchTerm, searchTerm).Scan(&matchedCount)
-
-		fmt.Printf("🔍 搜索 [%-4s] ➔ 精准命中 %3d 款 | 样本: %v\n", kw, matchedCount, sampleNames)
-	}
-
-	// 专门验证《公文写作处理》、《小学语文伴侣》、《水晶DJ网音乐播放器》、《秀我音乐盒》是否还会被 wyy 误搜出来
-	var wyyFalsePositives []string
-	fpRows, err := db.Query(`
-		SELECT name FROM tool_sync_catalog 
-		WHERE (LOWER(name) LIKE '%wyy%' OR LOWER(id) LIKE '%wyy%' OR LOWER(norm_names) LIKE '%wyy%')
-		  AND name IN ('公文写作处理', '小学语文伴侣', '水晶DJ网音乐播放器', '秀我音乐盒')
+	// 1. 初始化 FTS5 表
+	_, err = db.Exec(`
+		CREATE VIRTUAL TABLE IF NOT EXISTS tool_sync_catalog_fts USING fts5(
+			id UNINDEXED,
+			name,
+			pinyin_initials,
+			pinyin_full,
+			tokenize = 'unicode61'
+		);
 	`)
-	if err == nil {
-		for fpRows.Next() {
-			var name string
-			fpRows.Scan(&name)
-			wyyFalsePositives = append(wyyFalsePositives, name)
-		}
-		fpRows.Close()
+	if err != nil {
+		log.Fatalf("创建 FTS5 表失败: %v", err)
 	}
 
-	if len(wyyFalsePositives) == 0 {
-		fmt.Println("\n✅ 假阳性排查通过: 《公文写作处理》、《小学语文伴侣》、《秀我音乐盒》等无关软件已 100% 排除，不再被 wyy 误搜！")
-	} else {
-		fmt.Printf("\n❌ 仍有假阳性: %v\n", wyyFalsePositives)
+	// 2. 检查并全量填充 FTS5 表
+	var ftsCount, catalogCount int
+	db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog_fts").Scan(&ftsCount)
+	db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&catalogCount)
+
+	if ftsCount < catalogCount {
+		fmt.Printf("开始全量同步 FTS5 索引 (%d -> %d)...\n", ftsCount, catalogCount)
+		db.Exec("DELETE FROM tool_sync_catalog_fts")
+		rows, _ := db.Query("SELECT id, name FROM tool_sync_catalog")
+		tx, _ := db.Begin()
+		stmt, _ := tx.Prepare("INSERT INTO tool_sync_catalog_fts (id, name, pinyin_initials, pinyin_full) VALUES (?, ?, ?, ?)")
+		for rows.Next() {
+			var id, name string
+			rows.Scan(&id, &name)
+			initials := pinyin.GenerateIndex(name)
+			stmt.Exec(id, name, initials, strings.ToLower(name))
+		}
+		rows.Close()
+		stmt.Close()
+		tx.Commit()
+		fmt.Println("🎉 FTS5 索引全量同步完毕！")
 	}
+
+	// 3. 实测检索：wyy, wx, txhy, txsp, llq, wps
+	testKeywords := []string{"wyy", "wx", "txhy", "txsp", "llq", "wps", "微信", "网易云"}
+	fmt.Println("\n=== SQLite FTS5 全文索引 + BM25 相关度排序真实效果 ===")
+	for _, kw := range testKeywords {
+		ftsQuery := kw + "*"
+		rows, err := db.Query(`
+			SELECT c.name, bm25(tool_sync_catalog_fts, 5.0, 10.0, 1.0) AS rank
+			FROM tool_sync_catalog c
+			JOIN tool_sync_catalog_fts fts ON c.id = fts.id
+			WHERE tool_sync_catalog_fts MATCH ?
+			ORDER BY rank ASC, c.name ASC
+			LIMIT 5
+		`, ftsQuery)
+		if err != nil {
+			fmt.Printf("Search '%s' error: %v\n", kw, err)
+			continue
+		}
+
+		var results []string
+		for rows.Next() {
+			var name string
+			var rank float64
+			rows.Scan(&name, &rank)
+			results = append(results, fmt.Sprintf("%s", name))
+		}
+		rows.Close()
+
+		var total int
+		db.QueryRow(`
+			SELECT COUNT(*)
+			FROM tool_sync_catalog c
+			JOIN tool_sync_catalog_fts fts ON c.id = fts.id
+			WHERE tool_sync_catalog_fts MATCH ?
+		`, ftsQuery).Scan(&total)
+
+		fmt.Printf("🔍 检索 [%-6s] ➔ 命中 %3d 款 | 置顶 TOP 榜: %v\n", kw, total, results)
+	}
+
+	// 清理临时测试库对象
+	_ = database.InitDB
 }

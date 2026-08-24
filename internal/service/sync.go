@@ -230,10 +230,26 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 		}
 	}
 
+	// 同步更新 FTS5 索引表
+	ftsStmt, err := tx.Prepare(`
+		INSERT INTO tool_sync_catalog_fts (id, name, pinyin_initials, pinyin_full)
+		VALUES (?, ?, ?, ?)
+	`)
+	if err == nil {
+		defer ftsStmt.Close()
+		for _, item := range items {
+			norm := item.NormNames
+			if norm == "" {
+				norm = item.Name
+			}
+			_, _ = ftsStmt.Exec(item.ID, item.Name, norm, strings.ToLower(item.Name))
+		}
+	}
+
 	return tx.Commit()
 }
 
-// ListCatalog 查询软件大盘列表 (支持按名称/ID/别名/标签/命令多维搜索、操作系统过滤、数据源过滤及分页)
+// ListCatalog 查询软件大盘列表 (支持基于 FTS5 全文索引+BM25 权重排序、名称/ID/别名/标签多维搜索、操作系统过滤、数据源过滤及分页)
 func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, pageSize int) ([]*model.SyncCatalog, int, error) {
 	if page <= 0 {
 		page = 1
@@ -245,14 +261,39 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 
 	var conditions []string
 	var args []interface{}
+	var joinClause string
+	var orderBy = "ORDER BY c.name ASC"
 
-	if keyword != "" {
-		conditions = append(conditions, `(
-			c.name LIKE ? OR c.id LIKE ? OR c.moniker LIKE ? OR c.norm_names LIKE ? OR 
-			c.tags LIKE ? OR c.commands LIKE ? OR c.publisher LIKE ? OR c.description LIKE ? OR c.homepage LIKE ?
-		)`)
-		searchTerm := "%" + keyword + "%"
-		args = append(args, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm)
+	cleanKeyword := strings.TrimSpace(keyword)
+	useFTS := false
+
+	if cleanKeyword != "" {
+		// 构建安全的 FTS5 检索表达式
+		safeKeyword := strings.ReplaceAll(cleanKeyword, "'", "''")
+		safeKeyword = strings.ReplaceAll(safeKeyword, "*", "")
+		safeKeyword = strings.ReplaceAll(safeKeyword, "\"", "")
+
+		if safeKeyword != "" {
+			ftsQuery := fmt.Sprintf("%s*", safeKeyword)
+			var ftsTotal int
+			_ = s.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog_fts WHERE tool_sync_catalog_fts MATCH ?", ftsQuery).Scan(&ftsTotal)
+			if ftsTotal > 0 {
+				useFTS = true
+				joinClause = "JOIN tool_sync_catalog_fts fts ON c.id = fts.id"
+				conditions = append(conditions, "tool_sync_catalog_fts MATCH ?")
+				args = append(args, ftsQuery)
+				orderBy = "ORDER BY bm25(tool_sync_catalog_fts, 5.0, 10.0, 1.0) ASC, c.name ASC"
+			}
+		}
+
+		if !useFTS {
+			conditions = append(conditions, `(
+				c.name LIKE ? OR c.id LIKE ? OR c.moniker LIKE ? OR c.norm_names LIKE ? OR 
+				c.tags LIKE ? OR c.commands LIKE ? OR c.publisher LIKE ? OR c.description LIKE ? OR c.homepage LIKE ?
+			)`)
+			searchTerm := "%" + cleanKeyword + "%"
+			args = append(args, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm)
+		}
 	}
 
 	if osFilter != "" && osFilter != "all" {
@@ -270,7 +311,7 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 	}
 
 	// 统计总数
-	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM tool_sync_catalog c %s", whereClause)
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM tool_sync_catalog c %s %s", joinClause, whereClause)
 	var total int
 	if err := s.db.QueryRow(countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -289,11 +330,13 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 		           ORDER BY p.id DESC LIMIT 1
 		       ), '') AS downloaded_size
 		FROM tool_sync_catalog c
+		%s
 		LEFT JOIN tool_sync_subscription s ON c.id = s.software_id
 		%s
-		ORDER BY c.name ASC
+		%s
 		LIMIT ? OFFSET ?
-	`, whereClause)
+	`, joinClause, whereClause, orderBy)
+
 
 	queryArgs := append(args, pageSize, offset)
 	rows, err := s.db.Query(query, queryArgs...)
