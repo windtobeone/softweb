@@ -26,6 +26,7 @@ import (
 	"softweb/internal/scheduler"
 	"softweb/internal/service"
 	"softweb/internal/storage"
+	"softweb/internal/watchdog"
 	"softweb/web"
 )
 
@@ -64,6 +65,9 @@ func main() {
 	}
 	defer db.Close()
 	log.Println("[Database] SQLite initialized and schema verified successfully.")
+
+	// 启动自愈看门狗：自动扫描并修复因断电、崩溃遗留的死锁任务与日志
+	watchdog.RecoverStartupState(db, cfg)
 
 	// 3. Initialize Core Services
 	storageSvc := service.NewStorageService(cfg)

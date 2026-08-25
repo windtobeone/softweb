@@ -24,6 +24,7 @@ import (
 	"softweb/internal/scheduler"
 	"softweb/internal/service"
 	"softweb/internal/storage"
+	"softweb/internal/watchdog"
 )
 
 const AppVersion = "v1.0.0"
@@ -62,6 +63,9 @@ func main() {
 		log.Fatalf("[Database] Failed to init database: %v", err)
 	}
 	defer db.Close()
+
+	// 启动自愈看门狗：自动扫描并修复因断电、崩溃遗留的死锁任务与日志
+	watchdog.RecoverStartupState(db, cfg)
 
 	// 3. 初始化事件驱动总线 (EventBus)
 	eb := bus.NewEventBus(cfg.Sync.Concurrency * 10)

@@ -7,7 +7,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -48,28 +47,12 @@ type BrewCaskFetcher struct {
 }
 
 func NewBrewCaskFetcher(eb bus.EventBus, cfg *config.Config, db *database.DB, syncSvc *service.SyncService) *BrewCaskFetcher {
-	transport := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		MaxIdleConns:        50,
-		MaxIdleConnsPerHost: 10,
-		IdleConnTimeout:     60 * time.Second,
-	}
-
-	if cfg.Sync.Proxy != "" {
-		if proxyURL, err := url.Parse(cfg.Sync.Proxy); err == nil {
-			transport.Proxy = http.ProxyURL(proxyURL)
-		}
-	}
-
 	f := &BrewCaskFetcher{
 		eb:      eb,
 		cfg:     cfg,
 		db:      db,
 		syncSvc: syncSvc,
-		client: &http.Client{
-			Transport: transport,
-			Timeout:   60 * time.Second,
-		},
+		client:  NewPooledHTTPClient(60*time.Second, cfg.Sync.Proxy),
 	}
 
 	if eb != nil {

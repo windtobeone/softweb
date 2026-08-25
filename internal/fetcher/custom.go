@@ -31,9 +31,7 @@ func NewCustomFetcher(eb bus.EventBus, cfg *config.Config, db *database.DB, sync
 		cfg:     cfg,
 		db:      db,
 		syncSvc: syncSvc,
-		client: &http.Client{
-			Timeout: 30 * time.Second,
-		},
+		client:  NewPooledHTTPClient(30*time.Second, cfg.Sync.Proxy),
 	}
 
 	if eb != nil {
