@@ -23,26 +23,27 @@ import (
 	"softweb/internal/service"
 )
 
-// Soft360Categories 360软件宝库全量 18 个标准分类映射
+// Soft360Categories 19个核心高价值纯净软件分类映射表 (坚决排除游戏与股票网银)
 var Soft360Categories = map[string]string{
 	"bgrj": "办公软件",
-	"txtx": "图形图像",
-	"srf":  "输入法",
-	"xzgj": "下载工具",
 	"llq":  "浏览器",
-	"aqsd": "安全杀毒",
+	"ltgj": "聊天工具",
+	"txtx": "图形图像",
+	"sprj": "视频软件",
 	"yyrj": "音乐软件",
+	"srf":  "输入法",
+	"aqsd": "安全杀毒",
+	"xzgj": "下载工具",
+	"ydfy": "阅读翻译",
 	"yskl": "压缩刻录",
 	"xtgj": "系统工具",
-	"bckf": "编程开发",
-	"ydfy": "阅读翻译",
-	"yxyl": "游戏娱乐",
-	"wlyx": "网络游戏",
 	"wlyy": "网络应用",
+	"bckf": "编程开发",
 	"jyxx": "教育学习",
 	"sjsm": "手机数码",
 	"ztbz": "主题壁纸",
-	"wygp": "股票网银",
+	"qtfl": "其他分类",
+	"zjbb": "装机必备",
 }
 
 // 核心正则提取器（匹配 360 宝库 HTML 结构）
