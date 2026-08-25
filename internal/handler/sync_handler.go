@@ -246,13 +246,7 @@ func (h *SyncHandler) PauseSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ok := downloader.PauseDownload(body.SoftwareID)
-	if !ok {
-		downloader.GlobalProgress.Update(body.SoftwareID, &downloader.TaskProgress{
-			SoftwareID: body.SoftwareID,
-			Stage:      "paused",
-		})
-	}
+	downloader.PauseDownload(body.SoftwareID)
 
 	SuccessMsg(w, "任务已成功暂停", map[string]interface{}{
 		"software_id": body.SoftwareID,

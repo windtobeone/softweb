@@ -1955,7 +1955,10 @@
             const lock = optimisticLocks.get(t.software_id);
             if (Date.now() < lock.expiresAt) {
               if (lock.stage === 'prepare' && (t.stage === 'paused' || t.stage === 'canceled')) {
-                return; // 忽略旧的 paused/canceled 数据帧
+                return; // 忽略恢复/启动时收到的旧 paused/canceled 数据帧
+              }
+              if (lock.stage === 'paused' && (t.stage === 'downloading' || t.stage === 'prepare')) {
+                return; // 忽略暂停时收到的旧 downloading/prepare 数据帧
               }
               if (lock.stage === null) {
                 return; // 忽略取消后残存的旧帧

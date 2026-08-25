@@ -112,9 +112,32 @@ func CancelDownload(softwareID string) bool {
 }
 
 func (d *Downloader) Pause(softwareID string) bool {
+	// 🚀 0ms 瞬间在主线程将全局状态原子锁定为 paused，杜绝任何网络断开延迟造成的旧状态外溢！
+	var currentPct float64 = 0
+	var dlBytes, totBytes int64
+	var swName, ver, dlURL string
+	if oldP, ok := GlobalProgress.Get(softwareID); ok && oldP != nil {
+		currentPct = oldP.Percent
+		dlBytes = oldP.DownloadedBytes
+		totBytes = oldP.TotalBytes
+		swName = oldP.SoftwareName
+		ver = oldP.Version
+		dlURL = oldP.DownloadURL
+	}
+	GlobalProgress.Update(softwareID, &TaskProgress{
+		SoftwareID:      softwareID,
+		SoftwareName:    swName,
+		Version:         ver,
+		DownloadURL:     dlURL,
+		Stage:           "paused",
+		DownloadedBytes: dlBytes,
+		TotalBytes:      totBytes,
+		Percent:         currentPct,
+	})
+
 	val, ok := d.activeTasks.Load(softwareID)
 	if !ok {
-		return false
+		return true
 	}
 	act := val.(*activeDownload)
 	act.mu.Lock()
