@@ -474,15 +474,17 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 	stmt, err := tx.Prepare(`
 		INSERT INTO tool_sync_catalog (
 			id, name, publisher, latest_version, os, source, description, 
-			homepage, icon_url, moniker, tags, norm_names, commands, update_time
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+			homepage, icon_url, moniker, tags, norm_names, commands, raw_meta, update_time
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
+			latest_version = excluded.latest_version,
 			icon_url = CASE WHEN excluded.icon_url != '' THEN excluded.icon_url ELSE tool_sync_catalog.icon_url END,
 			description = CASE WHEN excluded.description != '' THEN excluded.description ELSE tool_sync_catalog.description END,
 			homepage = excluded.homepage,
 			tags = excluded.tags,
 			norm_names = excluded.norm_names,
+			raw_meta = excluded.raw_meta,
 			update_time = CURRENT_TIMESTAMP
 	`)
 	if err != nil {
@@ -493,6 +495,16 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 	for _, entry := range catalogMap {
 		normNames := pinyin.GenerateIndex(entry.Name)
 		tagsStr := strings.Join(entry.Categories, ",")
+
+		rawMetaObj := map[string]interface{}{
+			"id":         entry.ID,
+			"name":       entry.Name,
+			"categories": entry.Categories,
+			"size":       entry.Size,
+			"detail_url": entry.DetailURL,
+		}
+		rawMetaJSON, _ := json.Marshal(rawMetaObj)
+
 		_, err := stmt.Exec(
 			entry.ID,
 			entry.Name,
@@ -507,6 +519,7 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 			tagsStr,
 			normNames,
 			"",
+			string(rawMetaJSON),
 		)
 		if err != nil {
 			log.Printf("[Soft360Fetcher] Error inserting %s: %v", entry.ID, err)

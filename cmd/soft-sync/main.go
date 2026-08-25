@@ -33,6 +33,7 @@ func main() {
 	runOnce := flag.Bool("run-once", false, "单次运行模式 (执行一轮同步后退出)")
 	targetsFlag := flag.String("targets", "", "指定同步的软件ID列表 (逗号分隔，如: 7zip.7zip,Microsoft.VisualStudioCode)")
 	syncCatalog := flag.Bool("sync-catalog", false, "仅扫描本地元数据并更新大盘表 tool_sync_catalog 后退出")
+	sourceFlag := flag.String("source", "", "指定扫描数据源 (支持: 360, qq, winget, brew, custom 或留空表示全量)")
 	showVer := flag.Bool("version", false, "查看版本号")
 	flag.Parse()
 
@@ -109,27 +110,28 @@ func main() {
 
 	// 6. 如果是纯扫描大盘模式
 	if *syncCatalog {
-		log.Println("[Main] Running catalog sync mode across all platforms (Windows, macOS, QQSoft, 360Soft, Custom)...")
+		src := strings.ToLower(strings.TrimSpace(*sourceFlag))
+		log.Printf("[Main] Running catalog sync mode (Target filter: '%s')...\n", src)
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 
-		if cfg.Sources.Winget.Enabled {
+		if (src == "" || src == "winget") && cfg.Sources.Winget.Enabled {
 			_ = wingetFetcher.SyncCatalog(ctx)
 		}
-		if cfg.Sources.BrewCask.Enabled {
+		if (src == "" || src == "brew" || src == "brew_cask") && cfg.Sources.BrewCask.Enabled {
 			_ = brewCaskFetcher.SyncCatalog(ctx)
 		}
-		if cfg.Sources.QQSoft.Enabled {
+		if (src == "" || src == "qq" || src == "qq_soft") && cfg.Sources.QQSoft.Enabled {
 			_ = qqSoftFetcher.SyncCatalog(ctx)
 		}
-		if cfg.Sources.Soft360.Enabled {
+		if (src == "" || src == "360" || src == "360_soft" || src == "soft360") && cfg.Sources.Soft360.Enabled {
 			_ = soft360Fetcher.SyncCatalog(ctx)
 		}
-		if cfg.Sources.Custom.Enabled {
+		if (src == "" || src == "custom") && cfg.Sources.Custom.Enabled {
 			_ = customFetcher.SyncCatalog(ctx)
 		}
 
-		log.Println("[Main] All platform catalogs synced successfully.")
+		log.Println("[Main] Target platform catalog sync completed successfully.")
 		return
 	}
 
