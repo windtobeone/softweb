@@ -307,8 +307,11 @@
       <!-- Tab 6: 自动化同步大盘 -->
       <div id="tab-sync" class="tab-content" style="display: none;">
         <div class="grid grid-cols-4 gap-4 mb-4">
-          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-            <div class="text-xs text-muted">🔄 同步引擎状态</div>
+          <div class="card p-3 cursor-pointer hover:border-primary transition-all select-none" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);" onclick="openActiveTasksModal()" title="点击打开实时同步任务监视器">
+            <div class="flex items-center justify-between text-xs text-muted">
+              <span>🔄 同步引擎状态</span>
+              <span class="text-[10px] text-primary" id="syncEngineActionHint" style="display: none;">查看任务 ➔</span>
+            </div>
             <div class="text-base font-bold flex items-center gap-2 mt-1" id="syncEngineStatusBadge">
               <span class="badge badge-success">运行就绪 (Idle)</span>
             </div>
@@ -1133,6 +1136,53 @@
       <div class="flex justify-end gap-3 mt-6">
         <button type="button" class="btn btn-secondary btn-sm" onclick="copySyncError()">📋 复制错误信息</button>
         <button type="button" class="btn btn-primary btn-sm" id="syncErrorRetryBtn" onclick="">🔄 立即重试同步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Sync Tasks Manager Modal (方案 B: 专属实时同步与下载任务监视大看板) -->
+  <div id="activeTasksModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6" style="max-width: 52rem; width: 95%;">
+      <!-- Header -->
+      <div class="flex items-center justify-between pb-3 border-b" style="border-color: var(--border-color);">
+        <div>
+          <h3 class="text-lg font-bold flex items-center gap-2">
+            <span>🚀 实时同步任务监视器</span>
+            <span class="badge badge-primary text-xs font-mono" id="activeTasksCountBadge">0 个任务进行中</span>
+          </h3>
+          <div class="text-xs text-muted mt-1">全局聚合监控当前所有进行中、校验中与暂停的软件下载任务流</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('activeTasksModal')">✕</button>
+      </div>
+
+      <!-- Quick Metrics Bar -->
+      <div class="grid grid-cols-3 gap-3 my-4">
+        <div class="card p-3" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+          <div class="text-[11px] text-muted">⚡ 实时活跃任务</div>
+          <div class="text-base font-bold text-primary mt-1" id="activeTasksRunningCount">0 款软件</div>
+        </div>
+        <div class="card p-3" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+          <div class="text-[11px] text-muted">⏸️ 处于暂停状态</div>
+          <div class="text-base font-bold text-warning mt-1" id="activeTasksPausedCount">0 款软件</div>
+        </div>
+        <div class="card p-3" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+          <div class="text-[11px] text-muted">📥 全局并发通道</div>
+          <div class="text-base font-bold text-success mt-1" id="activeTasksChannelInfo">多任务并行下载</div>
+        </div>
+      </div>
+
+      <!-- Tasks List Scroll Container -->
+      <div id="activeTasksListContainer" class="flex flex-col gap-3 overflow-y-auto pr-1" style="max-height: 24rem; min-height: 12rem;">
+        <!-- 动态渲染任务卡片列表 -->
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="flex items-center justify-between pt-4 mt-4 border-t" style="border-color: var(--border-color);">
+        <div class="flex items-center gap-2">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="pauseAllActiveTasks()" id="pauseAllTasksBtn">⏸️ 一键全部暂停</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="resumeAllActiveTasks()" id="resumeAllTasksBtn">▶️ 一键全部继续</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="closeModal('activeTasksModal')">完成 / 关闭监视器</button>
       </div>
     </div>
   </div>
@@ -2299,11 +2349,30 @@
           }
         });
 
+        const activeTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
+        const activeCount = activeTasks.length;
+
         const statusBadge = document.getElementById('syncEngineStatusBadge');
+        const hintEl = document.getElementById('syncEngineActionHint');
         if (statusBadge) {
-          statusBadge.innerHTML = hasActiveTasks
-            ? '<span class="badge badge-warning">🔄 同步进行中 (Running)</span>' 
-            : '<span class="badge badge-success">运行就绪 (Idle)</span>';
+          if (activeCount > 0) {
+            statusBadge.innerHTML = `<span class="badge badge-warning" style="animation: pulse-soft 2s infinite;">🔄 进行中 (${activeCount}款) ➔</span>`;
+            if (hintEl) {
+              hintEl.style.display = 'inline';
+              hintEl.innerText = `查看 ${activeCount} 个任务 ➔`;
+            }
+          } else {
+            statusBadge.innerHTML = `<span class="badge badge-success">运行就绪 (Idle)</span>`;
+            if (hintEl) {
+              hintEl.style.display = 'none';
+            }
+          }
+        }
+
+        // 若任务监视器弹窗正处于打开状态，同步更新监视器大看板数据
+        const activeModal = document.getElementById('activeTasksModal');
+        if (activeModal && activeModal.style.display === 'flex') {
+          renderActiveTasksModal(activeTasks);
         }
 
         // 若当前没有任何活跃下载任务，降频至 2000ms 节省资源
@@ -2569,6 +2638,155 @@
       }).catch(() => {
         showToast('复制失败，请手动选取文字复制', 'warning');
       });
+    }
+
+    // --- 🚀 专属实时同步任务监视器（Active Tasks Manager）---
+    function openActiveTasksModal() {
+      const modal = document.getElementById('activeTasksModal');
+      if (modal) {
+        modal.style.display = 'flex';
+      }
+      startProgressPolling(true);
+      const activeTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
+      renderActiveTasksModal(activeTasks);
+    }
+
+    function renderActiveTasksModal(tasks) {
+      const container = document.getElementById('activeTasksListContainer');
+      if (!container) return;
+
+      const activeTasks = (tasks || []).filter(t => t && t.stage !== 'canceled');
+      const runningCount = activeTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying').length;
+      const pausedCount = activeTasks.filter(t => t.stage === 'paused').length;
+
+      // 更新顶部统计卡片与标题 Badge
+      const countBadge = document.getElementById('activeTasksCountBadge');
+      if (countBadge) countBadge.innerText = `${activeTasks.length} 个任务活跃`;
+
+      const runningCountEl = document.getElementById('activeTasksRunningCount');
+      if (runningCountEl) runningCountEl.innerText = `${runningCount} 款正在下载`;
+
+      const pausedCountEl = document.getElementById('activeTasksPausedCount');
+      if (pausedCountEl) pausedCountEl.innerText = `${pausedCount} 款已暂停`;
+
+      const channelInfoEl = document.getElementById('activeTasksChannelInfo');
+      if (channelInfoEl) {
+        channelInfoEl.innerText = activeTasks.length > 0 ? `${activeTasks.length} 线程并行中` : '通道空闲';
+      }
+
+      // 按钮状态禁用控制
+      const pauseAllBtn = document.getElementById('pauseAllTasksBtn');
+      if (pauseAllBtn) pauseAllBtn.disabled = runningCount === 0;
+
+      const resumeAllBtn = document.getElementById('resumeAllTasksBtn');
+      if (resumeAllBtn) resumeAllBtn.disabled = pausedCount === 0;
+
+      // 无任务时的空状态展示
+      if (activeTasks.length === 0) {
+        container.innerHTML = `
+          <div class="card p-8 text-center" style="background: rgba(255,255,255,0.02); border: 1px dashed var(--border-color); border-radius: 0.5rem;">
+            <div class="text-3xl mb-2">🎉</div>
+            <div class="font-bold text-sm">当前暂无活跃的软件同步下载任务</div>
+            <div class="text-xs text-muted mt-2 leading-relaxed">
+              您可以在「自动化同步大盘」中点击任意软件的【⚡ 同步】按钮发起下载，系统将在此处自动实时聚合展示并发进度。
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // 渲染每个活跃任务卡片
+      let html = '';
+      activeTasks.forEach(task => {
+        const swId = task.software_id;
+        const swName = task.software_name || swId;
+        const percent = Math.min(100, Math.max(0, task.percent || 0));
+        const dlStr = task.downloaded_str || '0 B';
+        const totalStr = task.total_str || '-';
+        const isPaused = task.stage === 'paused';
+        const isPrepare = task.stage === 'prepare';
+        const isVerifying = task.stage === 'verifying';
+
+        let titleHtml = `📥 正在下载 ${percent}%`;
+        let titleColor = 'color: var(--color-primary);';
+        let fillStyle = `width: ${percent}%;`;
+        let speedText = task.speed_str ? `⚡ 实时速率: ${task.speed_str} | 大小: ${dlStr} / ${totalStr}` : `📦 大小: ${dlStr} / ${totalStr}`;
+        let actionButtonsHtml = `
+          <button class="btn btn-secondary btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="pauseSyncTask('${swId}')" title="暂停下载">⏸️ 暂停</button>
+          <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
+        `;
+
+        if (isPaused) {
+          titleHtml = `⏸️ 已暂停 ${percent}%`;
+          titleColor = 'color: var(--color-warning);';
+          fillStyle = `width: ${percent}%; background: var(--color-warning);`;
+          speedText = `⏸️ 任务已挂起，支持断点续传 (${dlStr} / ${totalStr})`;
+          actionButtonsHtml = `
+            <button class="btn btn-primary btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="resumeSyncTask('${swId}')" title="继续断点续传">▶️ 继续下载</button>
+            <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
+          `;
+        } else if (isPrepare) {
+          titleHtml = task.customTip || '⏳ 正在连接官网 CDN 直链...';
+          titleColor = 'color: var(--color-primary);';
+          fillStyle = `width: 30%; background: var(--color-primary);`;
+          speedText = `⏳ 正在握手 CDN 并获取文件头信息...`;
+          actionButtonsHtml = `
+            <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
+          `;
+        } else if (isVerifying) {
+          titleHtml = `🔒 正在校验 SHA256 哈希完整性...`;
+          titleColor = 'color: var(--color-warning);';
+          fillStyle = `width: 100%;`;
+          speedText = `🔒 正在计算文件散列值并比对官方特征码...`;
+          actionButtonsHtml = `
+            <span class="badge badge-warning text-xs">🔒 校验中</span>
+          `;
+        }
+
+        html += `
+          <div class="card p-3.5" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 0.5rem;">
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm">${swName}</span>
+                <span class="badge badge-gray text-xs font-mono">${swId}</span>
+                ${task.version ? `<span class="badge badge-primary text-xs font-mono">${task.version}</span>` : ''}
+              </div>
+              <div class="flex items-center gap-1.5">
+                ${actionButtonsHtml}
+              </div>
+            </div>
+
+            <div class="sync-progress-track mb-2" style="height: 7px; margin-top: 0;">
+              <div class="sync-progress-fill ${isVerifying ? 'verifying' : ''}" style="${fillStyle}"></div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs font-mono">
+              <span class="font-bold" style="${titleColor}">${titleHtml}</span>
+              <span class="text-muted text-[11px]">${speedText}</span>
+            </div>
+          </div>
+        `;
+      });
+
+      container.innerHTML = html;
+    }
+
+    async function pauseAllActiveTasks() {
+      const tasks = Array.from(syncProgressMap.values()).filter(t => t && (t.stage === 'downloading' || t.stage === 'prepare'));
+      if (tasks.length === 0) return;
+      showToast(`正在批量暂停 ${tasks.length} 个进行中的同步任务...`, 'info');
+      for (const t of tasks) {
+        await pauseSyncTask(t.software_id);
+      }
+    }
+
+    async function resumeAllActiveTasks() {
+      const tasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage === 'paused');
+      if (tasks.length === 0) return;
+      showToast(`正在批量恢复 ${tasks.length} 个断点续传任务...`, 'success');
+      for (const t of tasks) {
+        await resumeSyncTask(t.software_id);
+      }
     }
 
 
