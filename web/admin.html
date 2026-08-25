@@ -2436,11 +2436,16 @@
           }
         }
 
-        // 若当前处于「仅看正在同步」筛选模式，且有新任务加入或完成退出，自动平滑同步列表行
+        // 若当前处于「仅看正在同步」筛选模式，仅当活跃任务 ID 集合发生变化时才平滑重新加载
         if (isOnlyShowActiveTasks) {
           const tbody = document.getElementById('adminSyncCatalogTableBody');
-          const currentRenderedCount = tbody ? tbody.querySelectorAll('tr').length : 0;
-          if (currentRenderedCount !== activeTasks.length && !tbody?.querySelector('.py-12')) {
+          const renderedRows = Array.from(document.querySelectorAll('.sync-row-checkbox'));
+          const renderedIds = new Set(renderedRows.map(cb => cb.value));
+          const currentActiveIdList = activeTasks.map(t => t.software_id);
+          // 检查是否有已完成/取消的行需要剔除，或新加入的行需要补充
+          const needsRefresh = currentActiveIdList.some(id => !renderedIds.has(id)) || 
+                               Array.from(renderedIds).some(id => !activeIds.has(id));
+          if (needsRefresh && !tbody?.querySelector('.py-12')) {
             loadSyncCatalog(1);
           }
         }
@@ -2712,9 +2717,11 @@
 
     // --- 🚀 专属正在同步任务筛选视图 (无刷原生体验) ---
     let isOnlyShowActiveTasks = false;
+    const selectedSyncSoftwareIds = new Set();
 
     function toggleActiveTasksView() {
       isOnlyShowActiveTasks = !isOnlyShowActiveTasks;
+      clearAllSyncSelections();
       switchTab('sync');
       loadSyncCatalog(1);
     }
@@ -2722,11 +2729,13 @@
     function openActiveTasksView() {
       switchTab('sync');
       isOnlyShowActiveTasks = true;
+      clearAllSyncSelections();
       loadSyncCatalog(1);
     }
 
     function clearOnlyActiveTasksFilter() {
       isOnlyShowActiveTasks = false;
+      clearAllSyncSelections();
       loadSyncCatalog(syncCurrentPage || 1);
     }
 
@@ -2824,9 +2833,11 @@
         matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.75rem;">💡 匹配: ${item.match_reason}</span></div>`;
       }
 
+      const isChecked = selectedSyncSoftwareIds.has(item.id);
+
       tr.innerHTML = `
         <td style="text-align: center;">
-          <input type="checkbox" class="sync-row-checkbox" value="${item.id}" onchange="updateSelectedSyncCount()">
+          <input type="checkbox" class="sync-row-checkbox" value="${item.id}" ${isChecked ? 'checked' : ''} onchange="handleSyncRowCheckboxChange(this)">
         </td>
         <td>
           <div class="font-bold text-sm leading-tight">${displayName}</div>
@@ -2960,6 +2971,7 @@
           };
           renderSyncCatalogRow(tbody, item);
         });
+        updateSelectedSyncCount();
         return;
       }
 
@@ -2998,34 +3010,53 @@
         tbody.style.pointerEvents = 'auto';
         tbody.innerHTML = '';
 
-        const master = document.getElementById('syncMasterCheckbox');
-        if (master) master.checked = false;
-        updateSelectedSyncCount();
-
         if (list.length === 0) {
           tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+          updateSelectedSyncCount();
           return;
         }
 
         list.forEach(item => {
           renderSyncCatalogRow(tbody, item);
         });
+        updateSelectedSyncCount();
       } catch (err) {
         if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
       }
     }
 
+    function handleSyncRowCheckboxChange(cb) {
+      if (cb.checked) {
+        selectedSyncSoftwareIds.add(cb.value);
+      } else {
+        selectedSyncSoftwareIds.delete(cb.value);
+      }
+      updateSelectedSyncCount();
+    }
+
     function toggleAllSyncCheckboxes(master) {
       const checkboxes = document.querySelectorAll('.sync-row-checkbox');
-      checkboxes.forEach(cb => cb.checked = master.checked);
+      checkboxes.forEach(cb => {
+        cb.checked = master.checked;
+        if (master.checked) {
+          selectedSyncSoftwareIds.add(cb.value);
+        } else {
+          selectedSyncSoftwareIds.delete(cb.value);
+        }
+      });
       updateSelectedSyncCount();
     }
 
     function updateSelectedSyncCount() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
-      const count = checkedBoxes.length;
+      const count = selectedSyncSoftwareIds.size;
       const countSpan = document.getElementById('selectedSyncCount');
       if (countSpan) countSpan.innerText = count;
+
+      const checkboxes = Array.from(document.querySelectorAll('.sync-row-checkbox'));
+      const master = document.getElementById('syncMasterCheckbox');
+      if (master) {
+        master.checked = checkboxes.length > 0 && checkboxes.every(cb => cb.checked);
+      }
 
       const defaultGroup = document.getElementById('syncDefaultActionsGroup');
       const batchGroup = document.getElementById('syncBatchActionsGroup');
@@ -3049,6 +3080,7 @@
     }
 
     function clearAllSyncSelections() {
+      selectedSyncSoftwareIds.clear();
       const checkboxes = document.querySelectorAll('.sync-row-checkbox');
       checkboxes.forEach(cb => cb.checked = false);
       const master = document.getElementById('syncMasterCheckbox');
@@ -3057,8 +3089,7 @@
     }
 
     async function batchPauseSelectedSync() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
-      const ids = checkedBoxes.map(cb => cb.value);
+      const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) return;
       showToast(`正在批量暂停选中的 ${ids.length} 款软件任务...`, 'info');
       for (const id of ids) {
@@ -3067,8 +3098,7 @@
     }
 
     async function batchResumeSelectedSync() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
-      const ids = checkedBoxes.map(cb => cb.value);
+      const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) return;
       showToast(`正在批量恢复选中的 ${ids.length} 款软件任务...`, 'success');
       for (const id of ids) {
@@ -3077,8 +3107,7 @@
     }
 
     async function batchCancelSelectedSync() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
-      const ids = checkedBoxes.map(cb => cb.value);
+      const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) return;
       showToast(`正在批量取消选中的 ${ids.length} 款软件任务...`, 'warning');
       for (const id of ids) {
@@ -3088,8 +3117,7 @@
     }
 
     async function batchTriggerSelectedSync() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
-      const ids = checkedBoxes.map(cb => cb.value);
+      const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) {
         showToast('请先勾选需要批量同步的软件', 'warning');
         return;
@@ -3117,14 +3145,11 @@
         showToast(err.message, 'warning');
       }
 
-      const master = document.getElementById('syncMasterCheckbox');
-      if (master) master.checked = false;
-      updateSelectedSyncCount();
+      clearAllSyncSelections();
     }
 
     async function batchSubscribeSelectedSync() {
-      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
-      const ids = checkedBoxes.map(cb => cb.value);
+      const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) {
         showToast('请先勾选需要批量订阅的软件', 'warning');
         return;
@@ -3143,9 +3168,7 @@
       }
 
       showToast(`已成功批量订阅 ${successCount} 款软件！`, 'success');
-      const master = document.getElementById('syncMasterCheckbox');
-      if (master) master.checked = false;
-      updateSelectedSyncCount();
+      clearAllSyncSelections();
       await loadSyncStatus();
       await loadSyncCatalog(syncCurrentPage);
     }
