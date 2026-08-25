@@ -407,11 +407,18 @@
               <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
             </div>
 
-            <!-- 2. 勾选专属批量操作组（勾选 ≥1 款软件时联动替换显示，宽度完全契合） -->
+            <!-- 2. 勾选专属批量操作组（勾选 ≥1 款软件时联动替换显示，根据大盘/任务视图智能切换按钮） -->
             <div id="syncBatchActionsGroup" class="flex items-center gap-2" style="display: none;">
               <span class="badge badge-primary font-mono text-xs" style="padding: 0.35rem 0.6rem;">已选 <strong id="selectedSyncCount">0</strong> 款</span>
-              <button class="btn btn-primary btn-sm" onclick="batchTriggerSelectedSync()">⚡ 批量同步</button>
-              <button class="btn btn-secondary btn-sm" onclick="batchSubscribeSelectedSync()">+ 开启订阅</button>
+              <div id="batchCatalogButtons" class="flex items-center gap-2">
+                <button class="btn btn-primary btn-sm" onclick="batchTriggerSelectedSync()">⚡ 批量同步</button>
+                <button class="btn btn-secondary btn-sm" onclick="batchSubscribeSelectedSync()">+ 开启订阅</button>
+              </div>
+              <div id="batchActiveTasksButtons" class="flex items-center gap-2" style="display: none;">
+                <button class="btn btn-warning btn-sm" onclick="batchPauseSelectedSync()">⏸️ 批量暂停</button>
+                <button class="btn btn-primary btn-sm" onclick="batchResumeSelectedSync()">▶️ 批量继续</button>
+                <button class="btn btn-danger btn-sm" onclick="batchCancelSelectedSync()">⏹️ 批量取消</button>
+              </div>
               <button class="btn btn-secondary btn-sm" onclick="clearAllSyncSelections()" title="取消所有勾选">✖ 取消所选</button>
             </div>
           </div>
@@ -3022,10 +3029,19 @@
 
       const defaultGroup = document.getElementById('syncDefaultActionsGroup');
       const batchGroup = document.getElementById('syncBatchActionsGroup');
+      const batchCatalogBtns = document.getElementById('batchCatalogButtons');
+      const batchActiveBtns = document.getElementById('batchActiveTasksButtons');
 
       if (count > 0) {
         if (defaultGroup) defaultGroup.style.display = 'none';
         if (batchGroup) batchGroup.style.display = 'flex';
+        if (isOnlyShowActiveTasks) {
+          if (batchCatalogBtns) batchCatalogBtns.style.display = 'none';
+          if (batchActiveBtns) batchActiveBtns.style.display = 'inline-flex';
+        } else {
+          if (batchCatalogBtns) batchCatalogBtns.style.display = 'inline-flex';
+          if (batchActiveBtns) batchActiveBtns.style.display = 'none';
+        }
       } else {
         if (defaultGroup) defaultGroup.style.display = 'flex';
         if (batchGroup) batchGroup.style.display = 'none';
@@ -3038,6 +3054,37 @@
       const master = document.getElementById('syncMasterCheckbox');
       if (master) master.checked = false;
       updateSelectedSyncCount();
+    }
+
+    async function batchPauseSelectedSync() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
+      const ids = checkedBoxes.map(cb => cb.value);
+      if (ids.length === 0) return;
+      showToast(`正在批量暂停选中的 ${ids.length} 款软件任务...`, 'info');
+      for (const id of ids) {
+        await pauseSyncTask(id);
+      }
+    }
+
+    async function batchResumeSelectedSync() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
+      const ids = checkedBoxes.map(cb => cb.value);
+      if (ids.length === 0) return;
+      showToast(`正在批量恢复选中的 ${ids.length} 款软件任务...`, 'success');
+      for (const id of ids) {
+        await resumeSyncTask(id);
+      }
+    }
+
+    async function batchCancelSelectedSync() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.sync-row-checkbox:checked'));
+      const ids = checkedBoxes.map(cb => cb.value);
+      if (ids.length === 0) return;
+      showToast(`正在批量取消选中的 ${ids.length} 款软件任务...`, 'warning');
+      for (const id of ids) {
+        await cancelSyncTask(id);
+      }
+      clearAllSyncSelections();
     }
 
     async function batchTriggerSelectedSync() {
