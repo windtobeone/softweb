@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"softweb/internal/config"
+	"softweb/internal/database"
 	"softweb/internal/downloader"
 	"softweb/internal/fetcher"
 	"softweb/internal/scheduler"
@@ -36,6 +37,12 @@ func (t *CatalogSyncTracker) Log(format string, args ...interface{}) {
 		t.logs = t.logs[len(t.logs)-500:]
 	}
 	log.Printf("[CatalogSync] %s", msg)
+}
+
+func (t *CatalogSyncTracker) Clear() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.logs = []string{}
 }
 
 func (t *CatalogSyncTracker) GetState() (bool, string, []string) {
@@ -68,17 +75,19 @@ func (t *CatalogSyncTracker) Finish() {
 
 type SyncHandler struct {
 	cfg       *config.Config
+	db        *database.DB
 	syncSvc   *service.SyncService
 	scheduler *scheduler.Scheduler
 	fetchers  []fetcher.Fetcher
 	tracker   *CatalogSyncTracker
 }
 
-func NewSyncHandler(cfg *config.Config, syncSvc *service.SyncService, scheduler *scheduler.Scheduler, fetchers ...fetcher.Fetcher) *SyncHandler {
+func NewSyncHandler(cfg *config.Config, db *database.DB, syncSvc *service.SyncService, scheduler *scheduler.Scheduler, fetchers ...fetcher.Fetcher) *SyncHandler {
 	tracker := &CatalogSyncTracker{}
 	fetcher.SetGlobalLogFunc(tracker.Log)
 	return &SyncHandler{
 		cfg:       cfg,
+		db:        db,
 		syncSvc:   syncSvc,
 		scheduler: scheduler,
 		fetchers:  fetchers,
@@ -498,13 +507,56 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		h.tracker.Log("🎉 本轮大盘元数据同步全部执行完毕，总耗时 %v！", time.Since(startTime).Round(time.Millisecond))
+		totalDuration := time.Since(startTime)
+		h.tracker.Log("🎉 本轮大盘元数据同步全部执行完毕，总耗时 %v！", totalDuration.Round(time.Millisecond))
+
+		// 持久化记录到 SQLite 历史审计表
+		if h.db != nil {
+			var totalInDB int
+			if src == "all" {
+				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&totalInDB)
+			} else if src == "360" {
+				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = '360_soft'").Scan(&totalInDB)
+			} else if src == "qq" {
+				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = 'qq_soft'").Scan(&totalInDB)
+			} else if src == "winget" {
+				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = 'winget'").Scan(&totalInDB)
+			} else if src == "brew" || src == "brew_cask" {
+				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = 'brew_cask'").Scan(&totalInDB)
+			} else {
+				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = ?", src).Scan(&totalInDB)
+			}
+
+			_, _, logs := h.tracker.GetState()
+			detailLogs := strings.Join(logs, "\n")
+			batchID := fmt.Sprintf("cat-%s-%s", src, startTime.Format("20060102150405"))
+
+			_, insertErr := h.db.Exec(`
+				INSERT INTO tool_catalog_sync_log (
+					batch_id, source, status, collected_count, duration_ms, detail_logs, error_msg, created_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			`, batchID, src, "success", totalInDB, totalDuration.Milliseconds(), detailLogs, "", startTime.Format("2006-01-02 15:04:05"))
+			if insertErr != nil {
+				log.Printf("[CatalogSync] Failed to persist sync log: %v", insertErr)
+			}
+		}
 	}(targetSource)
 
 	SuccessMsg(w, fmt.Sprintf("大盘元数据同步任务已在后台启动 (目标源: %s)", targetSource), map[string]interface{}{
 		"target_source": targetSource,
 		"status":        "running",
 	})
+}
+
+// ClearCatalogLogs 清空大盘实时控制台日志
+// 路由: POST /api/v1/admin/sync/catalog/clear
+func (h *SyncHandler) ClearCatalogLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+	h.tracker.Clear()
+	SuccessMsg(w, "控制台日志已清空", nil)
 }
 
 // GetCatalogLogs 获取当前正在执行或最近一次的大盘同步实时日志
@@ -520,6 +572,115 @@ func (h *SyncHandler) GetCatalogLogs(w http.ResponseWriter, r *http.Request) {
 		"is_running":     isRunning,
 		"current_source": currentSource,
 		"logs":           logs,
+	})
+}
+
+// GetCatalogHistory 获取大盘采集历史审计分页列表
+// 路由: GET /api/v1/admin/sync/catalog/history
+func (h *SyncHandler) GetCatalogHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page <= 0 {
+		page = 1
+	}
+	pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 10
+	}
+	offset := (page - 1) * pageSize
+
+	var total int
+	if h.db != nil {
+		_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_catalog_sync_log").Scan(&total)
+	}
+
+	var list []map[string]interface{}
+	if h.db != nil {
+		rows, err := h.db.Query(`
+			SELECT id, batch_id, source, status, collected_count, duration_ms, error_msg, created_at
+			FROM tool_catalog_sync_log
+			ORDER BY id DESC
+			LIMIT ? OFFSET ?
+		`, pageSize, offset)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var id int64
+				var batchID, source, status, errorMsg, createdAt string
+				var count int
+				var durationMs int64
+
+				if err := rows.Scan(&id, &batchID, &source, &status, &count, &durationMs, &errorMsg, &createdAt); err == nil {
+					list = append(list, map[string]interface{}{
+						"id":              id,
+						"batch_id":        batchID,
+						"source":          source,
+						"status":          status,
+						"collected_count": count,
+						"duration_ms":     durationMs,
+						"error_msg":       errorMsg,
+						"created_at":      createdAt,
+					})
+				}
+			}
+		}
+	}
+
+	Success(w, map[string]interface{}{
+		"items":     list,
+		"total":     total,
+		"page":      page,
+		"page_size": pageSize,
+	})
+}
+
+// GetCatalogHistoryDetail 获取某次历史大盘采集的完整流水日志
+// 路由: GET /api/v1/admin/sync/catalog/history/detail?id=xxx
+func (h *SyncHandler) GetCatalogHistoryDetail(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
+	if id <= 0 {
+		BadRequest(w, "invalid id")
+		return
+	}
+
+	if h.db == nil {
+		BadRequest(w, "db unavailable")
+		return
+	}
+
+	var batchID, source, status, detailLogs, errorMsg, createdAt string
+	var count int
+	var durationMs int64
+
+	err := h.db.QueryRow(`
+		SELECT batch_id, source, status, collected_count, duration_ms, detail_logs, error_msg, created_at
+		FROM tool_catalog_sync_log
+		WHERE id = ?
+	`, id).Scan(&batchID, &source, &status, &count, &durationMs, &detailLogs, &errorMsg, &createdAt)
+	if err != nil {
+		BadRequest(w, "record not found")
+		return
+	}
+
+	Success(w, map[string]interface{}{
+		"id":              id,
+		"batch_id":        batchID,
+		"source":          source,
+		"status":          status,
+		"collected_count": count,
+		"duration_ms":     durationMs,
+		"detail_logs":     detailLogs,
+		"error_msg":       errorMsg,
+		"created_at":      createdAt,
 	})
 }
 

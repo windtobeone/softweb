@@ -101,6 +101,18 @@ CREATE TABLE IF NOT EXISTS tool_sync_state (
     synced_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS tool_catalog_sync_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id VARCHAR(64) NOT NULL,
+    source VARCHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    collected_count INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    detail_logs TEXT NOT NULL DEFAULT '',
+    error_msg TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_software_category ON tool_software(category_id);
 CREATE INDEX IF NOT EXISTS idx_software_name ON tool_software(name);
 CREATE INDEX IF NOT EXISTS idx_package_software ON tool_package(software_id);
@@ -109,5 +121,7 @@ CREATE INDEX IF NOT EXISTS idx_package_sha256 ON tool_package(sha256);
 CREATE INDEX IF NOT EXISTS idx_sync_catalog_os ON tool_sync_catalog(os);
 CREATE INDEX IF NOT EXISTS idx_sync_catalog_name ON tool_sync_catalog(name);
 CREATE INDEX IF NOT EXISTS idx_sync_state_soft_ver ON tool_sync_state(software_id, version);
+CREATE INDEX IF NOT EXISTS idx_cat_sync_log_created ON tool_catalog_sync_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cat_sync_log_source ON tool_catalog_sync_log(source);
 `
 

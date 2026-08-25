@@ -176,7 +176,10 @@ func (rt *Router) Setup() http.Handler {
 	if rt.syncHandler != nil {
 		mux.Handle("/api/v1/admin/sync/catalog", adminAuth(http.HandlerFunc(rt.syncHandler.ListCatalog)))
 		mux.Handle("/api/v1/admin/sync/catalog/refresh", adminAuth(http.HandlerFunc(rt.syncHandler.RefreshCatalog)))
+		mux.Handle("/api/v1/admin/sync/catalog/clear", adminAuth(http.HandlerFunc(rt.syncHandler.ClearCatalogLogs)))
 		mux.Handle("/api/v1/admin/sync/catalog/logs", adminAuth(http.HandlerFunc(rt.syncHandler.GetCatalogLogs)))
+		mux.Handle("/api/v1/admin/sync/catalog/history", adminAuth(http.HandlerFunc(rt.syncHandler.GetCatalogHistory)))
+		mux.Handle("/api/v1/admin/sync/catalog/history/detail", adminAuth(http.HandlerFunc(rt.syncHandler.GetCatalogHistoryDetail)))
 		mux.Handle("/api/v1/admin/sync/subscribe", adminAuth(http.HandlerFunc(rt.syncHandler.Subscribe)))
 		mux.Handle("/api/v1/admin/sync/unsubscribe", adminAuth(http.HandlerFunc(rt.syncHandler.Unsubscribe)))
 		mux.Handle("/api/v1/admin/sync/subscriptions", adminAuth(http.HandlerFunc(rt.syncHandler.ListSubscriptions)))

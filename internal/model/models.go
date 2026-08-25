@@ -135,4 +135,17 @@ type CustomAppMeta struct {
 	Description string `json:"description"`
 }
 
+// CatalogSyncLog 官方大盘元数据采集历史审计模型
+type CatalogSyncLog struct {
+	ID             int64     `json:"id"`
+	BatchID        string    `json:"batch_id"`
+	Source         string    `json:"source"`
+	Status         string    `json:"status"`
+	CollectedCount int       `json:"collected_count"`
+	DurationMs     int64     `json:"duration_ms"`
+	DetailLogs     string    `json:"detail_logs"`
+	ErrorMsg       string    `json:"error_msg"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 

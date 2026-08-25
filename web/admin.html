@@ -578,8 +578,49 @@
             </div>
           </div>
 
-          <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 1.25rem; height: 480px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; color: #e2e8f0; line-height: 1.7;" id="catalogSyncInlineLogConsole">
+          <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 1.25rem; height: 360px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; color: #e2e8f0; line-height: 1.7;" id="catalogSyncInlineLogConsole">
             <div class="text-muted">暂无正在运行的大盘采集流水。在「自动化同步大盘」中点击抓取按钮即可在后台异步启动。</div>
+          </div>
+
+          <!-- 历史大盘采集任务归档记录表格 -->
+          <div class="mt-6 pt-4" style="border-top: 1px solid var(--border-color);">
+            <div class="flex items-center justify-between mb-3 flex-wrap gap-3">
+              <div>
+                <h4 class="text-base font-bold flex items-center gap-2">
+                  <span>📜 历史大盘采集与扫描审计台账</span>
+                  <span class="badge badge-secondary text-xs">SQLite 永久归档</span>
+                </h4>
+                <div class="text-xs text-muted mt-1">每次大盘元数据采集、分类扫描及全量写入结果均持久化归档，支持随时点击回溯完整日志</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="loadCatalogHistory(1)">🔄 刷新归档记录</button>
+            </div>
+
+            <div class="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="min-width: 170px;">采集时间</th>
+                    <th style="min-width: 140px;">数据源 / 模式</th>
+                    <th style="min-width: 120px; text-align: center;">执行状态</th>
+                    <th style="min-width: 140px; text-align: center;">大盘入库软件总数</th>
+                    <th style="min-width: 120px; text-align: center;">采集总耗时</th>
+                    <th style="min-width: 140px; text-align: center;">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="catalogHistoryTableBody">
+                  <tr><td colspan="6" class="text-center text-muted py-6">正在加载历史记录...</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="flex items-center justify-between mt-4">
+              <div class="text-xs text-muted" id="catalogHistoryPaginationInfo">显示第 0 至 0 条</div>
+              <div class="flex items-center gap-2">
+                <button class="btn btn-secondary btn-sm" id="catalogHistoryPrevBtn" onclick="changeCatalogHistoryPage(-1)">上一页</button>
+                <span class="text-sm" id="catalogHistoryPageNum" style="padding: 0 0.5rem;">1</span>
+                <button class="btn btn-secondary btn-sm" id="catalogHistoryNextBtn" onclick="changeCatalogHistoryPage(1)">下一页</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -3146,9 +3187,14 @@
       }
     }
 
+    let catalogHistoryPage = 1;
+    const catalogHistoryPageSize = 10;
+    let catalogHistoryTotal = 0;
+
     function startCatalogLogPolling() {
       if (catalogSyncLogTimer) clearInterval(catalogSyncLogTimer);
       pollCatalogLogs();
+      loadCatalogHistory(1);
       catalogSyncLogTimer = setInterval(pollCatalogLogs, 1000);
     }
 
@@ -3201,11 +3247,127 @@
       }
     }
 
-    function clearCatalogSyncLocalLogs() {
-      const consoleEl = document.getElementById('catalogSyncInlineLogConsole');
-      if (consoleEl) consoleEl.innerHTML = '<div class="text-muted">控制台输出已清屏</div>';
-      const countEl = document.getElementById('catalogLogStatLineCount');
-      if (countEl) countEl.innerText = '0 行';
+    async function clearCatalogSyncLocalLogs() {
+      try {
+        await fetchAPI('/api/v1/admin/sync/catalog/clear', { method: 'POST' });
+        const consoleEl = document.getElementById('catalogSyncInlineLogConsole');
+        if (consoleEl) consoleEl.innerHTML = '<div class="text-muted">控制台输出已清空</div>';
+        const countEl = document.getElementById('catalogLogStatLineCount');
+        if (countEl) countEl.innerText = '0 行';
+        showToast('控制台日志已成功清空', 'success');
+      } catch (err) {
+        showToast('清空失败: ' + err.message, 'error');
+      }
+    }
+
+    async function loadCatalogHistory(page = 1) {
+      catalogHistoryPage = page;
+      const tbody = document.getElementById('catalogHistoryTableBody');
+      if (!tbody) return;
+
+      try {
+        const res = await fetchAPI(`/api/v1/admin/sync/catalog/history?page=${page}&page_size=${catalogHistoryPageSize}`);
+        const items = res.data?.items || [];
+        catalogHistoryTotal = res.data?.total || 0;
+
+        if (items.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-6">暂无历史大盘采集归档记录</td></tr>';
+        } else {
+          tbody.innerHTML = items.map(item => {
+            let sourceBadge = '<span class="badge badge-primary font-mono">' + item.source.toUpperCase() + '</span>';
+            if (item.source === '360' || item.source === '360_soft') sourceBadge = '<span class="badge" style="background:#0ea5e9;color:#fff;">360 宝库</span>';
+            else if (item.source === 'qq' || item.source === 'qq_soft') sourceBadge = '<span class="badge" style="background:#22c55e;color:#fff;">腾讯中心</span>';
+            else if (item.source === 'winget') sourceBadge = '<span class="badge" style="background:#a855f7;color:#fff;">Winget 微软</span>';
+            else if (item.source === 'brew' || item.source === 'brew_cask') sourceBadge = '<span class="badge" style="background:#eab308;color:#000;">Homebrew</span>';
+            else if (item.source === 'all') sourceBadge = '<span class="badge badge-warning">🌟 全量源</span>';
+
+            const statusBadge = item.status === 'success' 
+              ? '<span class="badge badge-success">✅ 采集入库成功</span>' 
+              : '<span class="badge badge-danger">❌ 采集异常</span>';
+
+            const durationSec = (item.duration_ms / 1000).toFixed(1) + ' 秒';
+            const countStr = (item.collected_count || 0).toLocaleString() + ' 款';
+
+            return `
+              <tr>
+                <td class="font-mono text-xs">${item.created_at || '-'}</td>
+                <td>${sourceBadge}</td>
+                <td style="text-align: center;">${statusBadge}</td>
+                <td style="text-align: center;" class="font-bold text-success">${countStr}</td>
+                <td style="text-align: center;" class="font-mono text-xs">${durationSec}</td>
+                <td style="text-align: center;">
+                  <button class="btn btn-secondary btn-sm" onclick="viewCatalogHistoryDetail(${item.id})">🔍 查看完整流水</button>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+
+        // Update pagination
+        const totalPages = Math.ceil(catalogHistoryTotal / catalogHistoryPageSize) || 1;
+        const pageNumEl = document.getElementById('catalogHistoryPageNum');
+        if (pageNumEl) pageNumEl.innerText = `${catalogHistoryPage} / ${totalPages}`;
+
+        const infoEl = document.getElementById('catalogHistoryPaginationInfo');
+        if (infoEl) {
+          const start = catalogHistoryTotal === 0 ? 0 : (catalogHistoryPage - 1) * catalogHistoryPageSize + 1;
+          const end = Math.min(catalogHistoryPage * catalogHistoryPageSize, catalogHistoryTotal);
+          infoEl.innerText = `显示第 ${start} 至 ${end} 条，共 ${catalogHistoryTotal} 轮历史大盘采集`;
+        }
+
+        const prevBtn = document.getElementById('catalogHistoryPrevBtn');
+        const nextBtn = document.getElementById('catalogHistoryNextBtn');
+        if (prevBtn) prevBtn.disabled = catalogHistoryPage <= 1;
+        if (nextBtn) nextBtn.disabled = catalogHistoryPage >= totalPages;
+
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-6">加载历史失败: ${err.message}</td></tr>`;
+      }
+    }
+
+    function changeCatalogHistoryPage(delta) {
+      const totalPages = Math.ceil(catalogHistoryTotal / catalogHistoryPageSize) || 1;
+      const targetPage = catalogHistoryPage + delta;
+      if (targetPage >= 1 && targetPage <= totalPages) {
+        loadCatalogHistory(targetPage);
+      }
+    }
+
+    async function viewCatalogHistoryDetail(id) {
+      try {
+        const res = await fetchAPI(`/api/v1/admin/sync/catalog/history/detail?id=${id}`);
+        const data = res.data;
+        if (!data) return;
+
+        const consoleEl = document.getElementById('catalogSyncInlineLogConsole');
+        const sourceEl = document.getElementById('catalogLogStatSource');
+        const countEl = document.getElementById('catalogLogStatLineCount');
+        const statusEl = document.getElementById('catalogLogStatStatus');
+
+        if (sourceEl) sourceEl.innerText = `${data.source.toUpperCase()} (${data.batch_id})`;
+        if (statusEl) statusEl.innerHTML = '<span class="badge badge-secondary">📜 历史归档流水</span>';
+
+        const lines = (data.detail_logs || '').split('\n').filter(l => l.trim() !== '');
+        if (countEl) countEl.innerText = `${lines.length} 行`;
+
+        if (consoleEl) {
+          consoleEl.innerHTML = lines.map(line => {
+            let color = '#e2e8f0';
+            if (line.includes('❌') || line.includes('Error') || line.includes('failed')) color = '#f87171';
+            else if (line.includes('✅') || line.includes('completed') || line.includes('成功') || line.includes('🎉')) color = '#4ade80';
+            else if (line.includes('🚀') || line.includes('Starting')) color = '#60a5fa';
+            else if (line.includes('⏳') || line.includes('Collecting')) color = '#fde047';
+            else if (line.includes('⏭️')) color = '#94a3b8';
+            return `<div style="color: ${color}; white-space: pre-wrap;">${line}</div>`;
+          }).join('');
+          consoleEl.scrollTop = 0;
+          consoleEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        showToast(`已成功载入批次 [${data.batch_id}] 的历史完整流水`, 'success');
+      } catch (err) {
+        showToast('获取历史详情失败: ' + err.message, 'error');
+      }
     }
 
     // ==========================================

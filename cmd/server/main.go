@@ -117,7 +117,7 @@ func main() {
 	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter)
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
-	syncHandler := handler.NewSyncHandler(cfg, syncSvc, sch, soft360Fetcher, qqSoftFetcher, wingetFetcher, brewCaskFetcher, customFetcher)
+	syncHandler := handler.NewSyncHandler(cfg, db, syncSvc, sch, soft360Fetcher, qqSoftFetcher, wingetFetcher, brewCaskFetcher, customFetcher)
 	configHandler := handler.NewConfigHandler(*configPath, cfg, sch)
 	logHandler := handler.NewLogHandler(logSvc)
 
