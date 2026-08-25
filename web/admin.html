@@ -2387,13 +2387,13 @@
             statusBadge.innerHTML = `<span class="badge badge-warning" style="animation: pulse-soft 2s infinite;">🔄 进行中 (${activeCount}款) ➔</span>`;
             if (hintEl) {
               hintEl.style.display = 'inline';
-              hintEl.innerText = isOnlyShowActiveTasks ? '返回全量大盘 ➔' : `查看 ${activeCount} 个任务 ➔`;
+              hintEl.innerText = isOnlyShowActiveTasks ? '返回大盘 ➔' : `查看 ${activeCount} 个任务 ➔`;
             }
           } else {
             statusBadge.innerHTML = `<span class="badge badge-success">运行就绪 (Idle)</span>`;
             if (hintEl) {
               hintEl.style.display = isOnlyShowActiveTasks ? 'inline' : 'none';
-              hintEl.innerText = '返回全量大盘 ➔';
+              hintEl.innerText = '返回大盘 ➔';
             }
           }
         }
@@ -2405,9 +2405,9 @@
 
         if (floatWidget && pillTitle) {
           if (isOnlyShowActiveTasks) {
-            // 当前正处于「正在同步」筛选模式，胶囊化身为「返回全量大盘」返回按钮
+            // 当前正处于「正在同步」筛选模式，胶囊化身为「返回大盘」返回按钮
             floatWidget.classList.add('active');
-            pillTitle.innerText = `✖ 返回全量大盘 (${(syncTotalCount || 0).toLocaleString()}款)`;
+            pillTitle.innerText = '✖ 返回大盘';
             if (pillSpeed) {
               if (ongoingTasks.length > 0) {
                 const speedItems = ongoingTasks.filter(t => t.speed_str).map(t => t.speed_str);
