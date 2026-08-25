@@ -106,7 +106,7 @@ func (h *PackageHandler) Download(w http.ResponseWriter, r *http.Request) {
 	userAgent := r.UserAgent()
 	h.packageService.RecordDownload(pkg.ID, pkg.SoftwareID, clientIP, userAgent)
 
-	// Set headers for download
+	// Set headers for download & High performance caching
 	downloadFileName := pkg.LocalFileName
 	if pkg.SoftwareName != "" {
 		ext := ""
@@ -121,6 +121,17 @@ func (h *PackageHandler) Download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("X-Content-SHA256", pkg.SHA256)
+
+	// 局域网极速分发与协商缓存加速: 使用 SHA256 唯一指纹作为 ETag，并启用 7 天强缓存
+	etag := fmt.Sprintf(`"%s"`, pkg.SHA256)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+
+	// 客户端条件请求命中 (If-None-Match) 时直接返回 304 Not Modified，极大节省局域网带宽
+	if match := r.Header.Get("If-None-Match"); match != "" && (match == etag || match == "*") {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 
 	// ServeContent handles Range headers (resumable downloads, multi-thread downloaders) natively
 	http.ServeContent(w, r, downloadFileName, fileInfo.ModTime(), file)

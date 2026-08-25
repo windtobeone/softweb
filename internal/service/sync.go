@@ -4,9 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
-
 
 	"softweb/internal/config"
 	"softweb/internal/database"
@@ -173,6 +175,9 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	// 5. 异步触发历史版本淘汰与物理磁盘垃圾回收 (Storage GC)
+	go s.PruneSupersededPackages(softwareID)
+
 	return &model.Package{
 		ID:            pkgID,
 		SoftwareID:    softwareID,
@@ -190,6 +195,93 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 		Changelog:     req.Changelog,
 		PublishTime:   req.PublishTime,
 	}, nil
+}
+
+// PruneSupersededPackages 自动清理软件超期历史版本，释放物理磁盘空间 (Storage GC)
+func (s *SyncService) PruneSupersededPackages(softwareID int64) {
+	if softwareID <= 0 {
+		return
+	}
+
+	// 1. 获取该软件的 keep_versions 设置 (优先读取订阅表，否则使用配置默认值)
+	keepVersions := 2
+	if s.cfg != nil && s.cfg.Sync.KeepVersionsDefault > 0 {
+		keepVersions = s.cfg.Sync.KeepVersionsDefault
+	}
+
+	var subKeepVersions int
+	err := s.db.QueryRow(`
+		SELECT sub.keep_versions 
+		FROM tool_sync_subscription sub
+		JOIN tool_software sw ON sw.unique_identifier = sub.software_id
+		WHERE sw.id = ?
+	`, softwareID).Scan(&subKeepVersions)
+	if err == nil && subKeepVersions > 0 {
+		keepVersions = subKeepVersions
+	}
+
+	// 2. 查询当前软件所有已入库的版本包 (按 ID 降序排列)
+	rows, err := s.db.Query(`
+		SELECT id, version, os, arch, size_bytes, local_file_path
+		FROM tool_package
+		WHERE software_id = ?
+		ORDER BY id DESC
+	`, softwareID)
+	if err != nil {
+		log.Printf("[Storage GC] Query packages failed for software %d: %v", softwareID, err)
+		return
+	}
+	defer rows.Close()
+
+	type pkgItem struct {
+		id        int64
+		version   string
+		os        string
+		arch      string
+		sizeBytes int64
+		filePath  string
+	}
+	var allPkgs []pkgItem
+	for rows.Next() {
+		var p pkgItem
+		if err := rows.Scan(&p.id, &p.version, &p.os, &p.arch, &p.sizeBytes, &p.filePath); err == nil {
+			allPkgs = append(allPkgs, p)
+		}
+	}
+
+	// 3. 如果版本总数超出保留上限，按先进先出 (FIFO) 淘汰最老版本
+	if len(allPkgs) <= keepVersions {
+		return
+	}
+
+	toPrune := allPkgs[keepVersions:]
+	for _, p := range toPrune {
+		// 物理删除本地文件
+		if p.filePath != "" {
+			absPath := p.filePath
+			if s.cfg != nil && !filepath.IsAbs(absPath) {
+				absPath = filepath.Join(s.cfg.Storage.RootDir, p.filePath)
+			}
+
+			if fi, err := os.Stat(absPath); err == nil && !fi.IsDir() {
+				if err := os.Remove(absPath); err == nil {
+					log.Printf("[Storage GC] 🗑️ 成功淘汰软件 [%d] 超期历史版本 [%s %s %s]，物理释放磁盘空间 %s (%s)",
+						softwareID, p.version, p.os, p.arch, FormatFileSize(p.sizeBytes), absPath)
+				} else {
+					log.Printf("[Storage GC] ⚠️ 删除超期历史文件失败 [%s]: %v", absPath, err)
+				}
+
+				// 尝试清理可能遗留的空父目录 (如 data/packages/windows/7-Zip/24.01)
+				parentDir := filepath.Dir(absPath)
+				if entries, err := os.ReadDir(parentDir); err == nil && len(entries) == 0 {
+					_ = os.Remove(parentDir)
+				}
+			}
+		}
+
+		// 从数据库删除淘汰版本的记录
+		_, _ = s.db.Exec("DELETE FROM tool_package WHERE id = ?", p.id)
+	}
 }
 
 // SaveCatalogBatch 批量保存/更新软件大盘索引

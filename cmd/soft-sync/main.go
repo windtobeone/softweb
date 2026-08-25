@@ -105,7 +105,7 @@ func main() {
 	notify.NewNotifier(eb, cfg)
 
 	// Scheduler
-	sch := scheduler.NewScheduler(eb, cfg)
+	sch := scheduler.NewScheduler(eb, cfg, db)
 
 
 	// 6. 如果是纯扫描大盘模式

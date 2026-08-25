@@ -103,7 +103,7 @@ func main() {
 	notifier := notify.NewNotifier(eb, cfg)
 
 	// Scheduler
-	sch := scheduler.NewScheduler(eb, cfg)
+	sch := scheduler.NewScheduler(eb, cfg, db)
 
 	// 5. Initialize Middlewares & Handlers
 	ipFilter := middleware.NewIPFilter(cfg)
