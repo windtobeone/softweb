@@ -460,15 +460,9 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 			return
 		}
 		if act.isCanceled {
-			log.Printf("[Downloader] ⏹️ 任务已手动取消: [%s %s]", task.SoftwareName, task.Version)
+			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
 			_ = os.Remove(tmpFilePath)
-			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-				TaskID:       task.TaskID,
-				SoftwareID:   task.SoftwareID,
-				SoftwareName: task.SoftwareName,
-				Version:      task.Version,
-				Stage:        "canceled",
-			})
+			GlobalProgress.Clear(task.SoftwareID)
 			return
 		}
 		d.emitFailed(ctx, task, "download_network", err.Error())
@@ -600,15 +594,9 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 			return
 		}
 		if act.isCanceled {
-			log.Printf("[Downloader] ⏹️ 任务已手动取消: [%s %s], 已安全清理临时分片", task.SoftwareName, task.Version)
+			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
 			_ = os.Remove(tmpFilePath)
-			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-				TaskID:       task.TaskID,
-				SoftwareID:   task.SoftwareID,
-				SoftwareName: task.SoftwareName,
-				Version:      task.Version,
-				Stage:        "canceled",
-			})
+			GlobalProgress.Clear(task.SoftwareID)
 			return
 		}
 

@@ -2023,8 +2023,8 @@
 
       const isSubscribed = subscribedMap.has(softwareId);
 
-      // 1. 无活动任务（空闲态）
-      if (!task) {
+      // 1. 无活动任务或已取消（方案 A：彻底复位为干净的默认按钮组）
+      if (!task || task.stage === 'canceled') {
         if (container.dataset.domType === 'idle' && container.dataset.subscribed === String(isSubscribed)) {
           return;
         }
@@ -2066,20 +2066,6 @@
             <div class="flex items-center justify-end gap-2">
               <button class="btn btn-danger btn-sm" onclick="openSyncErrorModal('${softwareId}')" title="点击查看完整失败原因">❌ 失败 (查看详情)</button>
               <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">🔄 重试</button>
-            </div>
-          </div>
-        `;
-        return;
-      }
-
-      if (task.stage === 'canceled') {
-        if (container.dataset.domType === 'canceled') return;
-        container.dataset.domType = 'canceled';
-        container.innerHTML = `
-          <div class="sync-action-cell-box">
-            <div class="flex items-center justify-end gap-2">
-              <span class="badge badge-gray text-xs py-1 px-2">⏹️ 已取消</span>
-              <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">⚡ 重新开始</button>
             </div>
           </div>
         `;
