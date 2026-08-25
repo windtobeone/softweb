@@ -550,21 +550,21 @@
         <!-- Sub-panel 4: 官方大盘采集日志 -->
         <div id="log-subtab-catalog" style="display: none;">
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-              <div class="text-xs text-muted">📡 大盘采集任务状态</div>
-              <div class="text-base font-bold mt-1" id="catalogLogStatStatus"><span class="badge badge-success">运行就绪 (Idle)</span></div>
+            <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px; min-height: 76px; max-height: 76px; overflow: hidden;">
+              <div class="text-xs text-muted" style="white-space: nowrap;">📡 大盘采集任务状态</div>
+              <div class="text-base font-bold mt-1 text-truncate" id="catalogLogStatStatus"><span class="badge badge-success">🟢 运行就绪 (Idle)</span></div>
             </div>
-            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-              <div class="text-xs text-muted">🎯 当前/最近目标源</div>
-              <div class="text-base font-bold text-primary mt-1 font-mono" id="catalogLogStatSource">-</div>
+            <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px; min-height: 76px; max-height: 76px; overflow: hidden;">
+              <div class="text-xs text-muted" style="white-space: nowrap;">🎯 当前/最近目标源</div>
+              <div class="text-base font-bold text-primary mt-1 font-mono text-truncate" id="catalogLogStatSource" title="">-</div>
             </div>
-            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-              <div class="text-xs text-muted">📝 采集流水总行数</div>
-              <div class="text-base font-bold text-warning mt-1" id="catalogLogStatLineCount">0 行</div>
+            <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px; min-height: 76px; max-height: 76px; overflow: hidden;">
+              <div class="text-xs text-muted" style="white-space: nowrap;">📝 采集流水总行数</div>
+              <div class="text-base font-bold text-warning mt-1 text-truncate" id="catalogLogStatLineCount">0 行</div>
             </div>
-            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-              <div class="text-xs text-muted">⏱️ 采集调度模式</div>
-              <div class="text-base font-bold mt-1 text-muted" style="font-size:0.875rem;">异步流式后台爬虫</div>
+            <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px; min-height: 76px; max-height: 76px; overflow: hidden;">
+              <div class="text-xs text-muted" style="white-space: nowrap;">⏱️ 采集调度模式</div>
+              <div class="text-base font-bold mt-1 text-muted text-truncate" style="font-size:0.875rem;">异步流式后台爬虫</div>
             </div>
           </div>
 
@@ -573,8 +573,9 @@
               <span class="text-xs text-muted">💡 实时监视官方大盘（360 / 腾讯 / Winget / Homebrew）元数据采集、分类扫描与 SQLite 批量入库流水</span>
             </div>
             <div class="flex items-center gap-2">
+              <button type="button" class="btn btn-primary btn-sm" id="catalogResumeLiveBtn" style="display: none;" onclick="resumeCatalogLivePolling()">🔴 恢复实时流式监控</button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="clearCatalogSyncLocalLogs()">清屏</button>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="pollCatalogLogs()">🔄 刷新日志</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="pollCatalogLogs(true)">🔄 刷新日志</button>
             </div>
           </div>
 
@@ -3190,9 +3191,14 @@
     let catalogHistoryPage = 1;
     const catalogHistoryPageSize = 10;
     let catalogHistoryTotal = 0;
+    let isViewingHistoricalCatalogLog = false;
 
     function startCatalogLogPolling() {
       if (catalogSyncLogTimer) clearInterval(catalogSyncLogTimer);
+      isViewingHistoricalCatalogLog = false;
+      const resumeBtn = document.getElementById('catalogResumeLiveBtn');
+      if (resumeBtn) resumeBtn.style.display = 'none';
+
       pollCatalogLogs();
       loadCatalogHistory(1);
       catalogSyncLogTimer = setInterval(pollCatalogLogs, 1000);
@@ -3205,7 +3211,19 @@
       }
     }
 
-    async function pollCatalogLogs() {
+    function resumeCatalogLivePolling() {
+      isViewingHistoricalCatalogLog = false;
+      const resumeBtn = document.getElementById('catalogResumeLiveBtn');
+      if (resumeBtn) resumeBtn.style.display = 'none';
+      startCatalogLogPolling();
+      showToast('已恢复实时流式监控模式', 'success');
+    }
+
+    async function pollCatalogLogs(force = false) {
+      if (isViewingHistoricalCatalogLog && !force) {
+        return; // 当用户正在查看历史归档流水时，挂起自动轮询，杜绝任何页面抽搐覆写
+      }
+
       try {
         const res = await fetchAPI('/api/v1/admin/sync/catalog/logs');
         if (!res.data) return;
@@ -3224,7 +3242,15 @@
             : '<span class="badge badge-success">🟢 运行就绪 (Idle)</span>';
         }
         if (sourceEl) {
-          sourceEl.innerText = currentSource.toUpperCase();
+          let srcDisplay = currentSource.toUpperCase();
+          if (currentSource === '360' || currentSource === '360_soft') srcDisplay = '360 宝库';
+          else if (currentSource === 'qq' || currentSource === 'qq_soft') srcDisplay = '腾讯中心';
+          else if (currentSource === 'winget') srcDisplay = 'Winget 源';
+          else if (currentSource === 'brew' || currentSource === 'brew_cask') srcDisplay = 'Homebrew';
+          else if (currentSource === 'all') srcDisplay = '全量大盘';
+
+          sourceEl.innerText = srcDisplay;
+          sourceEl.title = `目标数据源: ${currentSource}`;
         }
         if (countEl) {
           countEl.innerText = `${logs.length} 行`;
@@ -3339,13 +3365,30 @@
         const data = res.data;
         if (!data) return;
 
+        // 1. 切换到历史归档模式，彻底挂起实时 1秒 轮询，消除覆写与抖动
+        isViewingHistoricalCatalogLog = true;
+        stopCatalogLogPolling();
+
+        const resumeBtn = document.getElementById('catalogResumeLiveBtn');
+        if (resumeBtn) resumeBtn.style.display = 'inline-block';
+
         const consoleEl = document.getElementById('catalogSyncInlineLogConsole');
         const sourceEl = document.getElementById('catalogLogStatSource');
         const countEl = document.getElementById('catalogLogStatLineCount');
         const statusEl = document.getElementById('catalogLogStatStatus');
 
-        if (sourceEl) sourceEl.innerText = `${data.source.toUpperCase()} (${data.batch_id})`;
-        if (statusEl) statusEl.innerHTML = '<span class="badge badge-secondary">📜 历史归档流水</span>';
+        let srcName = data.source.toUpperCase();
+        if (data.source === '360' || data.source === '360_soft') srcName = '360 宝库';
+        else if (data.source === 'qq' || data.source === 'qq_soft') srcName = '腾讯中心';
+        else if (data.source === 'winget') srcName = 'Winget 源';
+        else if (data.source === 'brew' || data.source === 'brew_cask') srcName = 'Homebrew';
+        else if (data.source === 'all') srcName = '全量大盘';
+
+        if (sourceEl) {
+          sourceEl.innerText = `${srcName} (历史)`;
+          sourceEl.title = `历史批次: ${data.batch_id} (${data.created_at})`;
+        }
+        if (statusEl) statusEl.innerHTML = '<span class="badge" style="background:#64748b;color:#fff;">📜 历史归档模式</span>';
 
         const lines = (data.detail_logs || '').split('\n').filter(l => l.trim() !== '');
         if (countEl) countEl.innerText = `${lines.length} 行`;
@@ -3360,8 +3403,7 @@
             else if (line.includes('⏭️')) color = '#94a3b8';
             return `<div style="color: ${color}; white-space: pre-wrap;">${line}</div>`;
           }).join('');
-          consoleEl.scrollTop = 0;
-          consoleEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          consoleEl.scrollTop = 0; // 仅重置内部滚动条，坚决不拉扯整页视口！
         }
 
         showToast(`已成功载入批次 [${data.batch_id}] 的历史完整流水`, 'success');
