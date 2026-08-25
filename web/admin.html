@@ -345,13 +345,28 @@
       <!-- Tab 6: 自动化同步大盘 -->
       <div id="tab-sync" class="tab-content" style="display: none;">
         <div class="grid grid-cols-4 gap-4 mb-4">
-          <div class="card p-3 cursor-pointer hover:border-primary transition-all select-none" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);" onclick="toggleActiveTasksView()" title="点击在【正在同步任务】与【全量大盘】之间快速切换">
-            <div class="flex items-center justify-between text-xs text-muted">
-              <span>🔄 同步引擎状态</span>
-              <span class="text-[10px] text-primary" id="syncEngineActionHint" style="display: none;">查看任务 ➔</span>
+          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+            <div class="flex items-center justify-between text-xs text-muted mb-1.5">
+              <span>🔄 同步任务监控</span>
+              <span class="text-[10px] text-primary font-bold cursor-pointer hover:underline" id="syncActiveViewIndicator" style="display: none;" onclick="clearSyncTaskFilters()">返回大盘 ➔</span>
             </div>
-            <div class="text-base font-bold flex items-center gap-2 mt-1" id="syncEngineStatusBadge">
-              <span class="badge badge-success">运行就绪 (Idle)</span>
+            <div class="grid grid-cols-2 gap-2">
+              <!-- 进行中槽位 -->
+              <div id="syncOngoingSlot" class="flex flex-col p-1.5 rounded cursor-pointer transition select-none" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);" onclick="toggleOnlyActiveTasksFilter()" title="点击筛选正在进行与排队中的下载任务">
+                <div class="text-[10px] text-muted flex items-center justify-between">
+                  <span>进行中</span>
+                  <span id="syncOngoingDot" class="inline-block w-2 h-2 rounded-full" style="background: #10b981;"></span>
+                </div>
+                <div class="text-sm font-bold mt-0.5" id="syncOngoingCount" style="color: var(--text-color);">0 款</div>
+              </div>
+              <!-- 失败槽位 -->
+              <div id="syncFailedSlot" class="flex flex-col p-1.5 rounded cursor-pointer transition select-none" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);" onclick="toggleOnlyFailedTasksFilter()" title="点击查看失败任务并支持一键重试">
+                <div class="text-[10px] text-muted flex items-center justify-between">
+                  <span>失败/异常</span>
+                  <span id="syncFailedDot" class="inline-block w-2 h-2 rounded-full" style="background: #6b7280;"></span>
+                </div>
+                <div class="text-sm font-bold mt-0.5" id="syncFailedCount" style="color: var(--text-color);">0 款</div>
+              </div>
             </div>
           </div>
           <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
@@ -390,9 +405,18 @@
           <div class="flex items-center gap-2 flex-shrink-0">
             <!-- 1. 默认常规操作组（未勾选时显示） -->
             <div id="syncDefaultActionsGroup" class="flex items-center gap-2">
-              <button class="btn btn-secondary btn-sm" id="topPauseAllBtn" style="display: none;" onclick="pauseAllActiveTasks()" title="暂停所有进行中的下载任务">⏸️ 全部暂停</button>
-              <button class="btn btn-secondary btn-sm" id="topResumeAllBtn" style="display: none;" onclick="resumeAllActiveTasks()" title="恢复所有已暂停的下载任务">▶️ 全部继续</button>
-              <div style="position: relative; display: inline-block;">
+              <!-- 进行中视图默认按钮 -->
+              <div id="defaultActiveTasksButtons" class="flex items-center gap-2" style="display: none;">
+                <button class="btn btn-secondary btn-sm" onclick="pauseAllActiveTasks()" title="暂停所有进行中的下载任务">⏸️ 全部暂停</button>
+                <button class="btn btn-secondary btn-sm" onclick="resumeAllActiveTasks()" title="恢复所有已暂停的下载任务">▶️ 全部继续</button>
+              </div>
+              <!-- 失败视图默认按钮 -->
+              <div id="defaultFailedTasksButtons" class="flex items-center gap-2" style="display: none;">
+                <button class="btn btn-primary btn-sm" onclick="retryAllFailedSyncTasks()" title="一键全部重试当前失败任务">🔄 一键全部重试</button>
+                <button class="btn btn-secondary btn-sm" onclick="clearAllFailedSyncTasks()" title="清空所有失败记录">🗑️ 清空失败记录</button>
+              </div>
+              <!-- 全量大盘视图抓取按钮 -->
+              <div id="defaultCatalogButtons" style="position: relative; display: inline-block;">
                 <button class="btn btn-primary btn-sm" onclick="toggleCatalogSyncDropdown(event)">
                   📡 抓取官方大盘元数据 ▼
                 </button>
@@ -407,7 +431,7 @@
               <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
             </div>
 
-            <!-- 2. 勾选专属批量操作组（勾选 ≥1 款软件时联动替换显示，根据大盘/任务视图智能切换按钮） -->
+            <!-- 2. 勾选专属批量操作组（勾选 ≥1 款软件时联动替换显示，根据大盘/进行中/失败视图智能切换按钮） -->
             <div id="syncBatchActionsGroup" class="flex items-center gap-2" style="display: none;">
               <span class="badge badge-primary font-mono text-xs" style="padding: 0.35rem 0.6rem;">已选 <strong id="selectedSyncCount">0</strong> 款</span>
               <div id="batchCatalogButtons" class="flex items-center gap-2">
@@ -418,6 +442,10 @@
                 <button class="btn btn-warning btn-sm" onclick="batchPauseSelectedSync()">⏸️ 批量暂停</button>
                 <button class="btn btn-primary btn-sm" onclick="batchResumeSelectedSync()">▶️ 批量继续</button>
                 <button class="btn btn-danger btn-sm" onclick="batchCancelSelectedSync()">⏹️ 批量取消</button>
+              </div>
+              <div id="batchFailedTasksButtons" class="flex items-center gap-2" style="display: none;">
+                <button class="btn btn-primary btn-sm" onclick="batchRetrySelectedFailed()">🔄 批量重试</button>
+                <button class="btn btn-secondary btn-sm" onclick="batchClearSelectedFailed()">🗑️ 清除失败记录</button>
               </div>
               <button class="btn btn-secondary btn-sm" onclick="clearAllSyncSelections()" title="取消所有勾选">✖ 取消所选</button>
             </div>
@@ -2364,39 +2392,85 @@
           }
         });
 
-        const activeTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
-        const activeCount = activeTasks.length;
-        const ongoingTasks = activeTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying');
-        const pausedTasks = activeTasks.filter(t => t.stage === 'paused');
+        const allTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
+        const ongoingTasks = allTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying');
+        const pausedTasks = allTasks.filter(t => t.stage === 'paused');
+        const activeRunningTasks = [...ongoingTasks, ...pausedTasks];
+        const failedTasks = allTasks.filter(t => t.stage === 'failed');
 
-        // 🚀 控制顶部全部暂停/全部继续按钮
-        const topPauseBtn = document.getElementById('topPauseAllBtn');
-        const topResumeBtn = document.getElementById('topResumeAllBtn');
-        if (topPauseBtn) {
-          topPauseBtn.style.display = ongoingTasks.length > 0 ? 'inline-flex' : 'none';
-        }
-        if (topResumeBtn) {
-          topResumeBtn.style.display = pausedTasks.length > 0 ? 'inline-flex' : 'none';
-        }
+        // 🚀 双状态槽位动态联动
+        const ongoingSlot = document.getElementById('syncOngoingSlot');
+        const ongoingCountEl = document.getElementById('syncOngoingCount');
+        const ongoingDot = document.getElementById('syncOngoingDot');
 
-        // 🚀 左上角卡片状态联动
-        const statusBadge = document.getElementById('syncEngineStatusBadge');
-        const hintEl = document.getElementById('syncEngineActionHint');
-        if (statusBadge) {
-          if (activeCount > 0) {
-            statusBadge.innerHTML = `<span class="badge badge-warning" style="animation: pulse-soft 2s infinite;">🔄 进行中 (${activeCount}款) ➔</span>`;
-            if (hintEl) {
-              hintEl.style.display = 'inline';
-              hintEl.innerText = isOnlyShowActiveTasks ? '返回大盘 ➔' : `查看 ${activeCount} 个任务 ➔`;
-            }
+        const failedSlot = document.getElementById('syncFailedSlot');
+        const failedCountEl = document.getElementById('syncFailedCount');
+        const failedDot = document.getElementById('syncFailedDot');
+
+        const viewIndicator = document.getElementById('syncActiveViewIndicator');
+
+        if (ongoingCountEl) {
+          ongoingCountEl.innerHTML = `${activeRunningTasks.length} <span class="text-[11px] font-normal text-muted">款</span>`;
+        }
+        if (ongoingSlot && ongoingDot) {
+          if (activeRunningTasks.length > 0) {
+            ongoingDot.style.background = '#3b82f6';
+            ongoingDot.style.animation = 'pulse-soft 1.5s infinite';
           } else {
-            statusBadge.innerHTML = `<span class="badge badge-success">运行就绪 (Idle)</span>`;
-            if (hintEl) {
-              hintEl.style.display = isOnlyShowActiveTasks ? 'inline' : 'none';
-              hintEl.innerText = '返回大盘 ➔';
-            }
+            ongoingDot.style.background = '#10b981';
+            ongoingDot.style.animation = 'none';
+          }
+          if (syncFilterMode === 'active') {
+            ongoingSlot.style.borderColor = 'var(--primary-color, #3b82f6)';
+            ongoingSlot.style.background = 'rgba(59, 130, 246, 0.12)';
+          } else {
+            ongoingSlot.style.borderColor = 'var(--border-color)';
+            ongoingSlot.style.background = 'rgba(255, 255, 255, 0.02)';
           }
         }
+
+        if (failedCountEl) {
+          failedCountEl.innerHTML = `${failedTasks.length} <span class="text-[11px] font-normal text-muted">款</span>`;
+          failedCountEl.style.color = failedTasks.length > 0 ? '#ef4444' : 'var(--text-color)';
+        }
+        if (failedSlot && failedDot) {
+          if (failedTasks.length > 0) {
+            failedDot.style.background = '#ef4444';
+            failedDot.style.animation = 'pulse-soft 2s infinite';
+          } else {
+            failedDot.style.background = '#6b7280';
+            failedDot.style.animation = 'none';
+          }
+          if (syncFilterMode === 'failed') {
+            failedSlot.style.borderColor = '#ef4444';
+            failedSlot.style.background = 'rgba(239, 68, 68, 0.12)';
+          } else {
+            failedSlot.style.borderColor = 'var(--border-color)';
+            failedSlot.style.background = 'rgba(255, 255, 255, 0.02)';
+          }
+        }
+
+        if (viewIndicator) {
+          viewIndicator.style.display = syncFilterMode !== 'all' ? 'inline' : 'none';
+        }
+
+        // 🚀 控制顶部默认操作组中的子按钮切换
+        const defaultActiveGroup = document.getElementById('defaultActiveTasksButtons');
+        const defaultFailedGroup = document.getElementById('defaultFailedTasksButtons');
+        const defaultCatalogGroup = document.getElementById('defaultCatalogButtons');
+
+        if (defaultActiveGroup) defaultActiveGroup.style.display = syncFilterMode === 'active' ? 'flex' : 'none';
+        if (defaultFailedGroup) defaultFailedGroup.style.display = syncFilterMode === 'failed' ? 'flex' : 'none';
+        if (defaultCatalogGroup) defaultCatalogGroup.style.display = syncFilterMode === 'all' ? 'inline-block' : 'none';
+
+        // 🚀 控制批量操作组中的子按钮切换
+        const batchActiveGroup = document.getElementById('batchActiveTasksButtons');
+        const batchFailedGroup = document.getElementById('batchFailedTasksButtons');
+        const batchCatalogGroup = document.getElementById('batchCatalogButtons');
+
+        if (batchActiveGroup) batchActiveGroup.style.display = syncFilterMode === 'active' ? 'flex' : 'none';
+        if (batchFailedGroup) batchFailedGroup.style.display = syncFilterMode === 'failed' ? 'flex' : 'none';
+        if (batchCatalogGroup) batchCatalogGroup.style.display = syncFilterMode === 'all' ? 'flex' : 'none';
 
         // 🚀 全局右下角常驻悬浮同步胶囊 (FAB) 动态联动（双向智能切换）
         const floatWidget = document.getElementById('globalSyncFloatingWidget');
@@ -2404,8 +2478,8 @@
         const pillSpeed = document.getElementById('syncPillSpeed');
 
         if (floatWidget && pillTitle) {
-          if (isOnlyShowActiveTasks) {
-            // 当前正处于「正在同步」筛选模式，胶囊化身为「返回大盘」返回按钮
+          if (syncFilterMode !== 'all') {
+            // 当前正处于「正在同步」或「失败待办」筛选模式，胶囊化身为「返回大盘」返回按钮
             floatWidget.classList.add('active');
             pillTitle.innerText = '✖ 返回大盘';
             if (pillSpeed) {
@@ -2431,6 +2505,10 @@
             floatWidget.classList.remove('active');
             pillTitle.innerText = `⏸️ 已暂停 (${pausedTasks.length})`;
             if (pillSpeed) pillSpeed.style.display = 'none';
+          } else if (failedTasks.length > 0) {
+            floatWidget.classList.remove('active');
+            pillTitle.innerText = `⚠️ 失败待办 (${failedTasks.length})`;
+            if (pillSpeed) pillSpeed.style.display = 'none';
           } else {
             floatWidget.classList.remove('active');
             pillTitle.innerText = `🚀 同步任务 (0)`;
@@ -2438,14 +2516,14 @@
           }
         }
 
-        // 若当前处于「仅看正在同步」筛选模式，仅当活跃任务 ID 集合发生变化时才平滑重新加载
-        if (isOnlyShowActiveTasks) {
+        // 若当前处于「仅看正在进行」或「仅看失败」筛选模式，仅当列表 ID 集合发生变化时才平滑重新加载
+        if (syncFilterMode !== 'all') {
           const tbody = document.getElementById('adminSyncCatalogTableBody');
           const renderedRows = Array.from(document.querySelectorAll('.sync-row-checkbox'));
           const renderedIds = new Set(renderedRows.map(cb => cb.value));
-          const currentActiveIdList = activeTasks.map(t => t.software_id);
-          // 检查是否有已完成/取消的行需要剔除，或新加入的行需要补充
-          const needsRefresh = currentActiveIdList.some(id => !renderedIds.has(id)) || 
+          const targetList = syncFilterMode === 'active' ? activeRunningTasks : failedTasks;
+          const currentTargetIds = targetList.map(t => t.software_id);
+          const needsRefresh = currentTargetIds.some(id => !renderedIds.has(id)) || 
                                Array.from(renderedIds).some(id => !activeIds.has(id));
           if (needsRefresh && !tbody?.querySelector('.py-12')) {
             loadSyncCatalog(1);
@@ -2717,29 +2795,34 @@
       });
     }
 
-    // --- 🚀 专属正在同步任务筛选视图 (无刷原生体验) ---
-    let isOnlyShowActiveTasks = false;
+    // --- 🚀 专属任务筛选视图 (无刷原生体验: 'all' | 'active' | 'failed') ---
+    let syncFilterMode = 'all';
     const selectedSyncSoftwareIds = new Set();
 
-    function toggleActiveTasksView() {
-      isOnlyShowActiveTasks = !isOnlyShowActiveTasks;
+    function toggleOnlyActiveTasksFilter() {
+      syncFilterMode = (syncFilterMode === 'active') ? 'all' : 'active';
       clearAllSyncSelections();
       switchTab('sync');
       loadSyncCatalog(1);
     }
 
-    function openActiveTasksView() {
-      switchTab('sync');
-      isOnlyShowActiveTasks = true;
+    function toggleOnlyFailedTasksFilter() {
+      syncFilterMode = (syncFilterMode === 'failed') ? 'all' : 'failed';
       clearAllSyncSelections();
+      switchTab('sync');
       loadSyncCatalog(1);
     }
 
-    function clearOnlyActiveTasksFilter() {
-      isOnlyShowActiveTasks = false;
+    function clearSyncTaskFilters() {
+      syncFilterMode = 'all';
       clearAllSyncSelections();
       loadSyncCatalog(syncCurrentPage || 1);
     }
+
+    // 兼容历史调用
+    function toggleActiveTasksView() { toggleOnlyActiveTasksFilter(); }
+    function openActiveTasksView() { syncFilterMode = 'active'; clearAllSyncSelections(); loadSyncCatalog(1); }
+    function clearOnlyActiveTasksFilter() { clearSyncTaskFilters(); }
 
     async function pauseAllActiveTasks() {
       const tasks = Array.from(syncProgressMap.values()).filter(t => t && (t.stage === 'downloading' || t.stage === 'prepare'));
@@ -2886,8 +2969,8 @@
       const os = document.getElementById('syncOSFilter')?.value || '';
       const source = document.getElementById('syncSourceFilter')?.value || '';
 
-      // 🌟 分支 1：专属正在同步任务筛选模式 (支持实时搜索与分类筛选)
-      if (isOnlyShowActiveTasks) {
+      // 🌟 分支 1：专属进行中任务筛选模式 (支持实时搜索与分类筛选)
+      if (syncFilterMode === 'active') {
         const allActiveTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled' && t.stage !== 'failed');
 
         // 动态支持关键词、操作系统与数据源筛选
@@ -2936,9 +3019,9 @@
             <tr>
               <td colspan="6" class="text-center py-12 text-muted">
                 <div class="text-3xl mb-2">🎉</div>
-                <div class="font-bold text-sm">${allActiveTasks.length === 0 ? '当前暂无活跃的软件同步下载任务' : '未找到符合筛选条件的同步任务'}</div>
+                <div class="font-bold text-sm">${allActiveTasks.length === 0 ? '当前暂无进行中的软件同步下载任务' : '未找到符合筛选条件的同步任务'}</div>
                 <div class="text-xs text-muted mt-2">
-                  <button class="btn btn-primary btn-sm mt-2" onclick="clearOnlyActiveTasksFilter()">返回全量大盘选购软件 ➔</button>
+                  <button class="btn btn-primary btn-sm mt-2" onclick="clearSyncTaskFilters()">返回全量大盘 ➔</button>
                 </div>
               </td>
             </tr>
@@ -2969,6 +3052,95 @@
             latest_version: task.version || '最新版',
             downloaded_size: task.downloaded_str || '',
             upstream_size: task.total_str || '',
+            source: taskSource || 'qq_soft'
+          };
+          renderSyncCatalogRow(tbody, item);
+        });
+        updateSelectedSyncCount();
+        return;
+      }
+
+      // 🌟 分支 2：专属失败任务筛选模式 (支持实时搜索与分类筛选)
+      if (syncFilterMode === 'failed') {
+        const allFailedTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage === 'failed');
+
+        // 动态支持关键词、操作系统与数据源筛选
+        const filteredTasks = allFailedTasks.filter(task => {
+          const swId = (task.software_id || '').toLowerCase();
+          const swName = (task.software_name || '').toLowerCase();
+          let taskOS = (task.os || '').toLowerCase();
+          let taskSource = (task.source || '').toLowerCase();
+
+          if (!taskSource) {
+            if (swId.startsWith('qqsoft.')) { taskSource = 'qq_soft'; taskOS = 'windows'; }
+            else if (swId.startsWith('360soft.')) { taskSource = '360_soft'; taskOS = 'windows'; }
+            else if (swId.includes('.') && !swId.includes('-')) { taskSource = 'winget'; taskOS = 'windows'; }
+            else { taskSource = 'brew_cask'; taskOS = 'macos'; }
+          }
+
+          const matchKey = !keyword || swId.includes(keyword) || swName.includes(keyword);
+          const matchOS = !os || taskOS === os.toLowerCase() || (os === 'Windows' && taskOS.includes('win')) || (os === 'macOS' && taskOS.includes('mac'));
+          const matchSrc = !source || taskSource === source.toLowerCase();
+
+          return matchKey && matchOS && matchSrc;
+        });
+
+        const pageInfo = document.getElementById('syncCatalogPaginationInfo');
+        if (pageInfo) {
+          if (filteredTasks.length === allFailedTasks.length) {
+            pageInfo.innerText = `当前聚合展示 ${allFailedTasks.length} 款同步失败的软件`;
+          } else {
+            pageInfo.innerText = `筛选出 ${filteredTasks.length} 款任务（共 ${allFailedTasks.length} 款失败）`;
+          }
+        }
+        const pageNumEl = document.getElementById('syncCatalogPageNum');
+        if (pageNumEl) pageNumEl.innerText = `1 / 1`;
+        const prevBtn = document.getElementById('syncCatalogPrevBtn');
+        const nextBtn = document.getElementById('syncCatalogNextBtn');
+        if (prevBtn) prevBtn.disabled = true;
+        if (nextBtn) nextBtn.disabled = true;
+
+        if (!tbody) return;
+        tbody.style.opacity = '1';
+        tbody.style.pointerEvents = 'auto';
+
+        if (filteredTasks.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="6" class="text-center py-12 text-muted">
+                <div class="text-3xl mb-2">🎉</div>
+                <div class="font-bold text-sm">${allFailedTasks.length === 0 ? '当前暂无同步失败的软件任务' : '未找到符合筛选条件的失败任务'}</div>
+                <div class="text-xs text-muted mt-2">
+                  <button class="btn btn-primary btn-sm mt-2" onclick="clearSyncTaskFilters()">返回全量大盘 ➔</button>
+                </div>
+              </td>
+            </tr>
+          `;
+          return;
+        }
+
+        tbody.innerHTML = '';
+        filteredTasks.forEach(task => {
+          const swId = task.software_id;
+          let taskOS = task.os;
+          let taskArch = task.arch;
+          let taskSource = task.source;
+
+          if (!taskSource) {
+            if (swId.startsWith('qqsoft.')) { taskSource = 'qq_soft'; taskOS = 'Windows'; taskArch = taskArch || 'x64'; }
+            else if (swId.startsWith('360soft.')) { taskSource = '360_soft'; taskOS = 'Windows'; taskArch = taskArch || 'x64'; }
+            else if (swId.includes('.') && !swId.includes('-')) { taskSource = 'winget'; taskOS = 'Windows'; taskArch = taskArch || 'x64'; }
+            else { taskSource = 'brew_cask'; taskOS = 'macOS'; taskArch = taskArch || 'Apple Silicon / Intel'; }
+          }
+
+          const item = {
+            id: swId,
+            name: task.software_name || swId,
+            os: taskOS || 'Windows',
+            arch: taskArch || 'x64',
+            latest_version: task.version || '最新版',
+            downloaded_size: '',
+            upstream_size: '',
             source: taskSource || 'qq_soft'
           };
           renderSyncCatalogRow(tbody, item);
@@ -3064,17 +3236,14 @@
       const batchGroup = document.getElementById('syncBatchActionsGroup');
       const batchCatalogBtns = document.getElementById('batchCatalogButtons');
       const batchActiveBtns = document.getElementById('batchActiveTasksButtons');
+      const batchFailedBtns = document.getElementById('batchFailedTasksButtons');
 
       if (count > 0) {
         if (defaultGroup) defaultGroup.style.display = 'none';
         if (batchGroup) batchGroup.style.display = 'flex';
-        if (isOnlyShowActiveTasks) {
-          if (batchCatalogBtns) batchCatalogBtns.style.display = 'none';
-          if (batchActiveBtns) batchActiveBtns.style.display = 'inline-flex';
-        } else {
-          if (batchCatalogBtns) batchCatalogBtns.style.display = 'inline-flex';
-          if (batchActiveBtns) batchActiveBtns.style.display = 'none';
-        }
+        if (batchCatalogBtns) batchCatalogBtns.style.display = syncFilterMode === 'all' ? 'inline-flex' : 'none';
+        if (batchActiveBtns) batchActiveBtns.style.display = syncFilterMode === 'active' ? 'inline-flex' : 'none';
+        if (batchFailedBtns) batchFailedBtns.style.display = syncFilterMode === 'failed' ? 'inline-flex' : 'none';
       } else {
         if (defaultGroup) defaultGroup.style.display = 'flex';
         if (batchGroup) batchGroup.style.display = 'none';
@@ -3121,9 +3290,83 @@
       for (const id of ids) {
         await cancelSyncTask(id);
       }
-      if (isOnlyShowActiveTasks) {
+      if (syncFilterMode !== 'all') {
         await loadSyncCatalog(1);
       }
+    }
+
+    async function retryAllFailedSyncTasks() {
+      const allFailed = Array.from(syncProgressMap.values()).filter(t => t && t.stage === 'failed');
+      if (allFailed.length === 0) {
+        showToast('当前暂无失败任务', 'info');
+        return;
+      }
+      const ids = allFailed.map(t => t.software_id);
+      showToast(`正在重新提交 ${ids.length} 款失败任务...`, 'info');
+      try {
+        await fetchAPI('/api/v1/admin/sync/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target_software_ids: ids })
+        });
+        showToast(`已成功重新提交 ${ids.length} 款任务！`, 'success');
+        syncFilterMode = 'active';
+        loadSyncCatalog(1);
+      } catch (err) {
+        showToast(err.message, 'warning');
+      }
+    }
+
+    async function clearAllFailedSyncTasks() {
+      const allFailed = Array.from(syncProgressMap.values()).filter(t => t && t.stage === 'failed');
+      if (allFailed.length === 0) return;
+      for (const t of allFailed) {
+        syncProgressMap.delete(t.software_id);
+        optimisticLocks.set(t.software_id, { stage: null, expiresAt: Date.now() + 2000 });
+        _ = fetchAPI('/api/v1/admin/sync/cancel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ software_id: t.software_id })
+        });
+      }
+      showToast(`已清空 ${allFailed.length} 条失败记录`, 'info');
+      clearSyncTaskFilters();
+    }
+
+    async function batchRetrySelectedFailed() {
+      const ids = Array.from(selectedSyncSoftwareIds);
+      if (ids.length === 0) return;
+      showToast(`正在重试选中的 ${ids.length} 款失败软件...`, 'info');
+      try {
+        await fetchAPI('/api/v1/admin/sync/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target_software_ids: ids })
+        });
+        showToast(`已成功重新提交 ${ids.length} 款软件！`, 'success');
+        clearAllSyncSelections();
+        syncFilterMode = 'active';
+        loadSyncCatalog(1);
+      } catch (err) {
+        showToast(err.message, 'warning');
+      }
+    }
+
+    async function batchClearSelectedFailed() {
+      const ids = Array.from(selectedSyncSoftwareIds);
+      if (ids.length === 0) return;
+      for (const id of ids) {
+        syncProgressMap.delete(id);
+        optimisticLocks.set(id, { stage: null, expiresAt: Date.now() + 2000 });
+        _ = fetchAPI('/api/v1/admin/sync/cancel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ software_id: id })
+        });
+      }
+      showToast(`已清理 ${ids.length} 条失败记录`, 'info');
+      clearAllSyncSelections();
+      loadSyncCatalog(1);
     }
 
     async function batchTriggerSelectedSync() {
