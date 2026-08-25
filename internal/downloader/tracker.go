@@ -12,8 +12,11 @@ type TaskProgress struct {
 	SoftwareID      string    `json:"software_id"`
 	SoftwareName    string    `json:"software_name"`
 	Version         string    `json:"version"`
+	OS              string    `json:"os,omitempty"`
+	Arch            string    `json:"arch,omitempty"`
+	Source          string    `json:"source,omitempty"`
 	DownloadURL     string    `json:"download_url,omitempty"`
-	Stage           string    `json:"stage"` // "prepare", "downloading", "verifying", "success", "failed"
+	Stage           string    `json:"stage"` // "prepare", "downloading", "verifying", "success", "failed", "paused"
 	DownloadedBytes int64     `json:"downloaded_bytes"`
 	TotalBytes      int64     `json:"total_bytes"`
 	Percent         float64   `json:"percent"`
@@ -39,6 +42,28 @@ func (pt *ProgressTracker) Update(softwareID string, p *TaskProgress) {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
 	p.UpdatedAt = time.Now()
+	if old, ok := pt.tasks[softwareID]; ok && old != nil {
+		if p.OS == "" {
+			p.OS = old.OS
+		}
+		if p.Arch == "" {
+			p.Arch = old.Arch
+		}
+		if p.Source == "" {
+			p.Source = old.Source
+		}
+		if p.SoftwareName == "" || p.SoftwareName == p.SoftwareID {
+			if old.SoftwareName != "" && old.SoftwareName != old.SoftwareID {
+				p.SoftwareName = old.SoftwareName
+			}
+		}
+		if p.Version == "" {
+			p.Version = old.Version
+		}
+		if p.DownloadURL == "" {
+			p.DownloadURL = old.DownloadURL
+		}
+	}
 	pt.tasks[softwareID] = p
 }
 

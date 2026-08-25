@@ -123,6 +123,7 @@ func (p *Soft360Parser) ParseSoft360Meta(raw *bus.RawMetaPayload) (*bus.Download
 		Version:      version,
 		OS:           "windows",
 		Arch:         arch,
+		Source:       "360_soft",
 		DownloadURL:  meta.DownloadURL,
 		SHA256:       "", // 360 源走流式哈希计算
 		IconURL:      meta.IconURL,

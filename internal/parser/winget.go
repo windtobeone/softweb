@@ -193,6 +193,7 @@ func (p *WingetParser) ParseRawBytes(raw *bus.RawMetaPayload) ([]*bus.DownloadTa
 		Version:      mergedManifest.PackageVersion,
 		OS:           "Windows",
 		Arch:         arch,
+		Source:       "winget",
 		DownloadURL:  preferredInstaller.InstallerURL,
 		SHA256:       strings.ToLower(preferredInstaller.InstallerSha256),
 		Changelog:    mergedManifest.ShortDescription,

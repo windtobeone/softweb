@@ -72,6 +72,7 @@ type DownloadTaskPayload struct {
 	Version      string `json:"version"`       // 目标下载版本
 	OS           string `json:"os"`            // Windows / macOS / Linux
 	Arch         string `json:"arch"`          // x64 / arm64 / x86 / all
+	Source       string `json:"source"`        // qq_soft / 360_soft / winget / brew_cask / custom
 	DownloadURL  string `json:"download_url"`  // 官方下载URL
 	SHA256       string `json:"sha256"`        // 官方声明的预期哈希 (小写)
 	IconURL      string `json:"icon_url"`      // 官方高清 Logo 图标 URL
@@ -90,6 +91,7 @@ type DownloadSuccessPayload struct {
 	Version       string    `json:"version"`
 	OS            string    `json:"os"`
 	Arch          string    `json:"arch"`
+	Source        string    `json:"source"`
 	IconURL       string    `json:"icon_url"`        // 官方高清 Logo 图标 URL
 	SHA256        string    `json:"sha256"`          // 本地校验一致的哈希值
 	SizeBytes     int64     `json:"size_bytes"`      // 文件实际大小

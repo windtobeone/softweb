@@ -94,6 +94,7 @@ func (p *CustomParser) ParseCustomMeta(raw *bus.RawMetaPayload) (*bus.DownloadTa
 		Version:      meta.Version,
 		OS:           osName,
 		Arch:         arch,
+		Source:       "custom",
 		DownloadURL:  meta.DownloadURL,
 		SHA256:       strings.ToLower(meta.SHA256),
 		Changelog:    meta.Description,
