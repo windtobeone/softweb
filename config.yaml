@@ -37,6 +37,8 @@ sources:
         apps: []
     qq_soft:
         enabled: true
+    soft360:
+        enabled: true
 
 
 webhook:

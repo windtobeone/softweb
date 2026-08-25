@@ -334,6 +334,7 @@
             <select id="syncSourceFilter" class="form-select" style="width: 10.5rem;" onchange="loadSyncCatalog(1)">
               <option value="">全部元数据源</option>
               <option value="qq_soft">腾讯官方源 (QQSoft)</option>
+              <option value="360_soft">360软件宝库 (360Soft)</option>
               <option value="winget">Winget (官方)</option>
               <option value="brew_cask">Homebrew Cask</option>
             </select>
@@ -2386,6 +2387,7 @@
           let sourceBadge = '<span class="badge badge-info">Winget</span>';
           if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew</span>';
           if (item.source === 'qq_soft') sourceBadge = '<span class="badge badge-success">腾讯源</span>';
+          if (item.source === '360_soft') sourceBadge = '<span class="badge badge-primary">360源</span>';
           if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">官方直源</span>';
 
           const domId = `sync-action-${sanitizeSoftwareDomId(item.id)}`;

@@ -85,12 +85,14 @@ func main() {
 	fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
 	fetcher.NewCustomFetcher(eb, cfg, db, syncSvc)
 	fetcher.NewQQSoftFetcher(eb, cfg, db, syncSvc)
+	fetcher.NewSoft360Fetcher(eb, cfg, db, syncSvc)
 
-	// Parsers: Winget, BrewCask, Custom, QQSoft
+	// Parsers: Winget, BrewCask, Custom, QQSoft, Soft360
 	parser.NewWingetParser(eb, db)
 	parser.NewBrewCaskParser(eb, db)
 	parser.NewCustomParser(eb, db)
 	parser.NewQQSoftParser(eb, db)
+	parser.NewSoft360Parser(eb, db)
 
 
 	// Downloader & Archiver

@@ -64,12 +64,18 @@ type QQSoftSourceConfig struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+// Soft360SourceConfig 360软件宝库官方源配置
+type Soft360SourceConfig struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 // SourcesConfig 多平台数据源配置
 type SourcesConfig struct {
 	Winget   WingetSourceConfig   `yaml:"winget"`
 	BrewCask BrewCaskSourceConfig `yaml:"brew_cask"`
 	Custom   CustomSourceConfig   `yaml:"custom"`
 	QQSoft   QQSoftSourceConfig   `yaml:"qq_soft"`
+	Soft360  Soft360SourceConfig  `yaml:"soft360"`
 }
 
 

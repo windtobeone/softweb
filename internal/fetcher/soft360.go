@@ -1,0 +1,571 @@
+package fetcher
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"math/rand"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"softweb/internal/bus"
+	"softweb/internal/config"
+	"softweb/internal/database"
+	"softweb/internal/pinyin"
+	"softweb/internal/service"
+)
+
+// Soft360Categories 360软件宝库全量 18 个标准分类映射
+var Soft360Categories = map[string]string{
+	"bgrj": "办公软件",
+	"txtx": "图形图像",
+	"srf":  "输入法",
+	"xzgj": "下载工具",
+	"llq":  "浏览器",
+	"aqsd": "安全杀毒",
+	"yyrj": "音乐软件",
+	"yskl": "压缩刻录",
+	"xtgj": "系统工具",
+	"bckf": "编程开发",
+	"ydfy": "阅读翻译",
+	"yxyl": "游戏娱乐",
+	"wlyx": "网络游戏",
+	"wlyy": "网络应用",
+	"jyxx": "教育学习",
+	"sjsm": "手机数码",
+	"ztbz": "主题壁纸",
+	"wygp": "股票网银",
+}
+
+// 核心正则提取器（匹配 360 宝库 HTML 结构）
+var (
+	soft360UlRegex       = regexp.MustCompile(`(?s)<ul[^>]*class="[^"]*mainList[^"]*"[^>]*data-total="([^"]*)"[^>]*data-current-page="([^"]*)"[^>]*data-type="([^"]*)"[^>]*>([\s\S]*?)</ul>`)
+	soft360ItemRegex     = regexp.MustCompile(`(?s)<a[^>]*href="(/[^"]+/\d+\.html)"[^>]*>([\s\S]*?)</a>`)
+	soft360LogoRegex     = regexp.MustCompile(`(?s)<img[^>]*class="[^"]*mainListIcon[^"]*"[^>]*src="([^"]+)"|<img[^>]*src="([^"]+)"[^>]*class="[^"]*mainListIcon[^"]*"`)
+	soft360H3TitleRegex  = regexp.MustCompile(`(?s)<h3[^>]*title="([^"]+)"`)
+	soft360PTitleRegex   = regexp.MustCompile(`(?s)<p[^>]*title="([^"]+)"`)
+	soft360SizeRegex     = regexp.MustCompile(`(?s)<div class="sizeViewer"[^>]*>[\s\S]*?<span>([^<]+)</span>`)
+	soft360VersionRegex  = regexp.MustCompile(`(?s)<span class="type-name">\s*版本\s*</span>\s*<span class="type-info">\s*([^<]+)\s*</span>`)
+	soft360PlatformRegex = regexp.MustCompile(`(?s)<span class="type-name">\s*平台\s*</span>\s*<span class="type-info">\s*([^<]+)\s*</span>`)
+	soft360BuDataRegex   = regexp.MustCompile(`(?s)<a[^>]*class="[^"]*normal-down-btn[^"]*"[^>]*bu-data="([^"]+)"|<a[^>]*bu-data="([^"]+)"[^>]*class="[^"]*normal-down-btn[^"]*"`)
+)
+
+type Soft360Fetcher struct {
+	eb      bus.EventBus
+	cfg     *config.Config
+	db      *database.DB
+	syncSvc *service.SyncService
+	client  *http.Client
+}
+
+func NewSoft360Fetcher(eb bus.EventBus, cfg *config.Config, db *database.DB, syncSvc *service.SyncService) *Soft360Fetcher {
+	f := &Soft360Fetcher{
+		eb:      eb,
+		cfg:     cfg,
+		db:      db,
+		syncSvc: syncSvc,
+		client: &http.Client{
+			Timeout: 30 * time.Second,
+		},
+	}
+
+	if eb != nil {
+		eb.Subscribe(bus.EventSyncStart, f.handleSyncStart)
+	}
+
+	return f
+}
+
+func (f *Soft360Fetcher) Name() string {
+	return "360_soft"
+}
+
+func (f *Soft360Fetcher) handleSyncStart(ctx context.Context, event bus.Event) error {
+	if !f.cfg.Sources.Soft360.Enabled {
+		return nil
+	}
+
+	payload, ok := event.Payload.(*bus.SyncStartPayload)
+	if !ok || payload == nil {
+		return fmt.Errorf("invalid SyncStartPayload")
+	}
+
+	return f.Fetch(ctx, payload.BatchID, payload.TargetSoftwareIDs)
+}
+
+func (f *Soft360Fetcher) setHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	req.Header.Set("Referer", "https://baoku.360.cn/")
+}
+
+// Decode360BuData 100% 逆向复刻 360 宝库前端 JS 普通下载解密算法
+func Decode360BuData(buData string) string {
+	parts := strings.Split(buData, "|||")
+	var sb strings.Builder
+
+	for _, part := range parts {
+		if part == "" {
+			sb.WriteString("/")
+			continue
+		}
+		decodedBytes, err := base64.StdEncoding.DecodeString(part)
+		if err != nil {
+			sb.WriteString(part + "/")
+		} else {
+			sb.WriteString(string(decodedBytes) + "/")
+		}
+	}
+
+	downloadURL := strings.TrimSuffix(sb.String(), "/")
+
+	// 升级特定 CDN 域名为 HTTPS
+	cdsDomains := []string{"cds-softdl.360tpcdn.com", "cds-big.360tpcdn.com", "cds.360tpcdn.com"}
+	for _, domain := range cdsDomains {
+		if strings.Contains(downloadURL, domain) {
+			downloadURL = strings.ReplaceAll(downloadURL, "http://", "https://")
+			break
+		}
+	}
+
+	return downloadURL
+}
+
+// Fetch 实时按需（JIT）换取目标软件的官方纯净安装包直链并投递 RawMeta
+func (f *Soft360Fetcher) Fetch(ctx context.Context, batchID string, targetIDs []string) error {
+	targets := targetIDs
+	if len(targets) == 0 && f.syncSvc != nil {
+		subs, err := f.syncSvc.GetEnabledSubscriptions()
+		if err == nil {
+			for _, sub := range subs {
+				if sub.Source == "360_soft" {
+					targets = append(targets, sub.SoftwareID)
+				}
+			}
+		}
+	}
+
+	var softTargets []string
+	for _, id := range targets {
+		if strings.HasPrefix(id, "360soft.") {
+			softTargets = append(softTargets, id)
+		}
+	}
+
+	if len(softTargets) == 0 {
+		return nil
+	}
+
+	log.Printf("[Soft360Fetcher] Starting live JIT fetch for %d 360 apps in batch [%s]...", len(softTargets), batchID)
+
+	for _, rawID := range softTargets {
+		pureID := strings.TrimPrefix(rawID, "360soft.")
+		canonicalID := "360soft." + pureID
+
+		// 1. 从大盘检索已存的元数据（软件名、详情链接、图标、简介）
+		var swName, latestVer, iconURL, desc, detailURL string
+		err := f.db.QueryRow(`
+			SELECT name, latest_version, icon_url, description, homepage 
+			FROM tool_sync_catalog 
+			WHERE id = ? LIMIT 1
+		`, canonicalID).Scan(&swName, &latestVer, &iconURL, &desc, &detailURL)
+		if err != nil {
+			swName = "360Soft App " + pureID
+			latestVer = "1.0.0"
+		}
+
+		// 2. 访问详情页提取 bu-data 并解密真实直链
+		dlURL, verName, liveDesc, livePlatform := f.getLiveSoftwareDetail(canonicalID, pureID, detailURL, 3)
+		if dlURL == "" {
+			log.Printf("[Soft360Fetcher] ERROR: Failed to get live direct URL for 360 app [%s (%s)]", canonicalID, swName)
+			f.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
+				BatchID:      batchID,
+				SoftwareID:   canonicalID,
+				SoftwareName: swName,
+				Stage:        "fetch",
+				ErrorMsg:     "获取 360 官方实时纯净下载直链失败（可能已下架或页面结构变动）",
+				FailedAt:     time.Now(),
+			}))
+			continue
+		}
+
+		effectiveVersion := latestVer
+		if verName != "" {
+			effectiveVersion = verName
+			if verName != latestVer {
+				_, _ = f.db.Exec(`UPDATE tool_sync_catalog SET latest_version = ? WHERE id = ?`, verName, canonicalID)
+			}
+		}
+		if liveDesc != "" {
+			desc = liveDesc
+		}
+
+		// 3. 构建元数据载荷发布到 EventRawMetaReady
+		metaMap := map[string]interface{}{
+			"id":           canonicalID,
+			"pure_id":      pureID,
+			"name":         swName,
+			"version":      effectiveVersion,
+			"platform":     livePlatform,
+			"download_url": dlURL,
+			"icon_url":     iconURL,
+			"desc":         desc,
+		}
+		rawBytes, _ := json.Marshal(metaMap)
+
+		log.Printf("[Soft360Fetcher] Successfully fetched fresh live pure link for [%s (%s) %s]: %s",
+			canonicalID, swName, effectiveVersion, dlURL)
+
+		f.eb.Publish(ctx, bus.NewEvent(bus.EventRawMetaReady, &bus.RawMetaPayload{
+			BatchID:      batchID,
+			Source:       "360_soft",
+			SoftwareID:   canonicalID,
+			SoftwareName: swName,
+			RawBytes:     rawBytes,
+			Format:       "json",
+			MetaVersion:  effectiveVersion,
+			CreatedAt:    time.Now(),
+		}))
+	}
+
+	return nil
+}
+
+// getLiveSoftwareDetail 请求详情页并解析 bu-data
+func (f *Soft360Fetcher) getLiveSoftwareDetail(canonicalID, pureID, detailURL string, retry int) (dlURL, verName, desc, platform string) {
+	urlsToTry := []string{}
+	if detailURL != "" {
+		urlsToTry = append(urlsToTry, detailURL)
+	}
+
+	// 备选自动探测分类详情页
+	for cat := range Soft360Categories {
+		urlsToTry = append(urlsToTry, fmt.Sprintf("https://baoku.360.cn/%s/%s.html", cat, pureID))
+	}
+
+	for _, targetURL := range urlsToTry {
+		for attempt := 1; attempt <= retry; attempt++ {
+			req, err := http.NewRequest("GET", targetURL, nil)
+			if err != nil {
+				break
+			}
+			f.setHeaders(req)
+
+			resp, err := f.client.Do(req)
+			if err != nil {
+				time.Sleep(time.Duration(300+rand.Intn(400)) * time.Millisecond)
+				continue
+			}
+
+			bodyBytes, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusOK {
+				break
+			}
+
+			htmlStr := string(bodyBytes)
+
+			// 检查是否包含 normal-down-btn
+			if m := soft360BuDataRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+				rawBuData := m[1]
+				if rawBuData == "" && len(m) >= 3 {
+					rawBuData = m[2]
+				}
+				if rawBuData != "" {
+					dlURL = Decode360BuData(rawBuData)
+				}
+			}
+
+			if dlURL != "" {
+				// 提取细分版本号
+				if m := soft360VersionRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+					verName = strings.TrimSpace(m[1])
+				}
+				// 提取操作系统平台
+				if m := soft360PlatformRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+					platform = strings.TrimSpace(m[1])
+				}
+				// 提取完整描述
+				if m := soft360PTitleRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+					desc = strings.TrimSpace(m[1])
+				}
+				return dlURL, verName, desc, platform
+			}
+
+			break
+		}
+	}
+
+	return "", "", "", ""
+}
+
+// SyncCatalog 并发采集 360 宝库 18 个全量大分类元数据并入库 tool_sync_catalog
+func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
+	log.Println("[Soft360Fetcher] Starting robust full catalog sync for 18 360 categories...")
+	startTime := time.Now()
+
+	type CatalogEntry struct {
+		ID         string
+		Name       string
+		Version    string
+		Size       string
+		Desc       string
+		IconURL    string
+		Categories []string
+		DetailURL  string
+	}
+
+	var mu sync.Mutex
+	catalogMap := make(map[string]*CatalogEntry)
+
+	var wg sync.WaitGroup
+	semaphore := make(chan struct{}, 3) // 3并发平稳防封采集
+
+	for catSlug, catName := range Soft360Categories {
+		wg.Add(1)
+		go func(slug string, cname string) {
+			defer wg.Done()
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+
+			targetBase := fmt.Sprintf("https://baoku.360.cn/%s", slug)
+			maxPages := 5 // 每个分类默认抓取前 5 页进行丰富沉淀
+
+			for page := 1; page <= maxPages; page++ {
+				select {
+				case <-ctx.Done():
+					return
+				default:
+				}
+
+				pageURL := fmt.Sprintf("%s/", targetBase)
+				if page > 1 {
+					pageURL = fmt.Sprintf("%s_%d/", targetBase, page)
+				}
+
+				req, err := http.NewRequestWithContext(ctx, "GET", pageURL, nil)
+				if err != nil {
+					break
+				}
+				f.setHeaders(req)
+
+				resp, err := f.client.Do(req)
+				if err != nil {
+					time.Sleep(1 * time.Second)
+					continue
+				}
+
+				bodyBytes, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil || resp.StatusCode != http.StatusOK {
+					break
+				}
+
+				htmlContent := string(bodyBytes)
+				itemMatches := soft360ItemRegex.FindAllStringSubmatch(htmlContent, -1)
+				if len(itemMatches) == 0 {
+					break
+				}
+
+				for _, match := range itemMatches {
+					if len(match) < 3 {
+						continue
+					}
+					rawHref := strings.TrimSpace(match[1])
+					cardContent := match[2]
+
+					detailURL := rawHref
+					if !strings.HasPrefix(detailURL, "http") {
+						detailURL = "https://baoku.360.cn" + detailURL
+					}
+
+					pureID := ""
+					if idx := strings.LastIndex(rawHref, "/"); idx != -1 {
+						idPart := rawHref[idx+1:]
+						pureID = strings.TrimSuffix(idPart, ".html")
+					}
+					if pureID == "" {
+						continue
+					}
+
+					canonicalID := "360soft." + pureID
+
+					logoURL := ""
+					if m := soft360LogoRegex.FindStringSubmatch(cardContent); len(m) >= 3 {
+						if m[1] != "" {
+							logoURL = m[1]
+						} else {
+							logoURL = m[2]
+						}
+					}
+					if strings.HasPrefix(logoURL, "//") {
+						logoURL = "https:" + logoURL
+					}
+
+					name := ""
+					if m := soft360H3TitleRegex.FindStringSubmatch(cardContent); len(m) >= 2 {
+						name = m[1]
+					}
+					desc := ""
+					if m := soft360PTitleRegex.FindStringSubmatch(cardContent); len(m) >= 2 {
+						desc = m[1]
+					}
+					size := ""
+					if m := soft360SizeRegex.FindStringSubmatch(cardContent); len(m) >= 2 {
+						size = strings.TrimSpace(m[1])
+					}
+
+					name = strings.TrimSpace(name)
+					desc = strings.TrimSpace(desc)
+
+					mu.Lock()
+					if existing, exists := catalogMap[canonicalID]; exists {
+						hasCat := false
+						for _, c := range existing.Categories {
+							if c == cname {
+								hasCat = true
+								break
+							}
+						}
+						if !hasCat {
+							existing.Categories = append(existing.Categories, cname)
+						}
+					} else {
+						catalogMap[canonicalID] = &CatalogEntry{
+							ID:         canonicalID,
+							Name:       name,
+							Version:    "最新版",
+							Size:       size,
+							Desc:       desc,
+							IconURL:    logoURL,
+							Categories: []string{cname},
+							DetailURL:  detailURL,
+						}
+					}
+					mu.Unlock()
+				}
+
+				time.Sleep(300 * time.Millisecond)
+			}
+		}(catSlug, catName)
+	}
+
+	wg.Wait()
+
+	totalCollected := len(catalogMap)
+	log.Printf("[Soft360Fetcher] Collected %d unique 360 apps. Batch inserting to SQLite...", totalCollected)
+
+	tx, err := f.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT INTO tool_sync_catalog (
+			id, name, publisher, latest_version, os, source, description, 
+			homepage, icon_url, moniker, tags, norm_names, commands, update_time
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name,
+			icon_url = CASE WHEN excluded.icon_url != '' THEN excluded.icon_url ELSE tool_sync_catalog.icon_url END,
+			description = CASE WHEN excluded.description != '' THEN excluded.description ELSE tool_sync_catalog.description END,
+			homepage = excluded.homepage,
+			tags = excluded.tags,
+			norm_names = excluded.norm_names,
+			update_time = CURRENT_TIMESTAMP
+	`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare stmt: %w", err)
+	}
+	defer stmt.Close()
+
+	for _, entry := range catalogMap {
+		normNames := pinyin.GenerateIndex(entry.Name)
+		tagsStr := strings.Join(entry.Categories, ",")
+		_, err := stmt.Exec(
+			entry.ID,
+			entry.Name,
+			"360软件宝库",
+			entry.Version,
+			"windows",
+			"360_soft",
+			entry.Desc,
+			entry.DetailURL,
+			entry.IconURL,
+			entry.ID,
+			tagsStr,
+			normNames,
+			"",
+		)
+		if err != nil {
+			log.Printf("[Soft360Fetcher] Error inserting %s: %v", entry.ID, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit catalog: %w", err)
+	}
+
+	log.Printf("[Soft360Fetcher] Catalog sync completed successfully in %v. Total: %d apps.", time.Since(startTime), totalCollected)
+	return nil
+}
+
+// Download360IconAndSave 下载 360 Logo 图标并保存在本地 storage/icons 目录
+func (f *Soft360Fetcher) Download360IconAndSave(iconURL string, canonicalID string) (string, error) {
+	if iconURL == "" {
+		return "", nil
+	}
+
+	cleanID := strings.ReplaceAll(canonicalID, ".", "_")
+	iconsDir := f.cfg.Storage.IconsDir
+	if iconsDir == "" {
+		iconsDir = "./storage/icons"
+	}
+	_ = os.MkdirAll(iconsDir, 0755)
+
+	targetFilename := fmt.Sprintf("%s.png", cleanID)
+	targetFilePath := filepath.Join(iconsDir, targetFilename)
+
+	if _, err := os.Stat(targetFilePath); err == nil {
+		return fmt.Sprintf("/api/v1/software/icon/%s", targetFilename), nil
+	}
+
+	req, err := http.NewRequest("GET", iconURL, nil)
+	if err != nil {
+		return iconURL, err
+	}
+	f.setHeaders(req)
+
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return iconURL, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return iconURL, fmt.Errorf("icon fetch status %d", resp.StatusCode)
+	}
+
+	outFile, err := os.Create(targetFilePath)
+	if err != nil {
+		return iconURL, err
+	}
+	defer outFile.Close()
+
+	_, err = io.Copy(outFile, resp.Body)
+	if err != nil {
+		return iconURL, err
+	}
+
+	return fmt.Sprintf("/api/v1/software/icon/%s", targetFilename), nil
+}
