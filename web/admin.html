@@ -396,6 +396,7 @@
           <div class="flex items-center gap-2">
             <button class="btn btn-primary btn-sm log-subtab-btn" id="subtab-btn-download" onclick="switchLogSubTab('download')">📥 用户下载审计日志</button>
             <button class="btn btn-secondary btn-sm log-subtab-btn" id="subtab-btn-sync" onclick="switchLogSubTab('sync')">🔄 同步与调度任务日志</button>
+            <button class="btn btn-secondary btn-sm log-subtab-btn" id="subtab-btn-catalog" onclick="switchLogSubTab('catalog')">📡 官方大盘采集日志</button>
             <button class="btn btn-secondary btn-sm log-subtab-btn" id="subtab-btn-notify" onclick="switchLogSubTab('notify')">🔔 告警通知连通性测试</button>
           </div>
           <div class="text-xs text-muted">实时审计数据由 SQLite 持久化记录</div>
@@ -543,6 +544,42 @@
                 <span class="text-xs text-muted" id="notifyTestResultTip"></span>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Sub-panel 4: 官方大盘采集日志 -->
+        <div id="log-subtab-catalog" style="display: none;">
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">📡 大盘采集任务状态</div>
+              <div class="text-base font-bold mt-1" id="catalogLogStatStatus"><span class="badge badge-success">运行就绪 (Idle)</span></div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">🎯 当前/最近目标源</div>
+              <div class="text-base font-bold text-primary mt-1 font-mono" id="catalogLogStatSource">-</div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">📝 采集流水总行数</div>
+              <div class="text-base font-bold text-warning mt-1" id="catalogLogStatLineCount">0 行</div>
+            </div>
+            <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
+              <div class="text-xs text-muted">⏱️ 采集调度模式</div>
+              <div class="text-base font-bold mt-1 text-muted" style="font-size:0.875rem;">异步流式后台爬虫</div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between mb-3 flex-wrap gap-3">
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-muted">💡 实时监视官方大盘（360 / 腾讯 / Winget / Homebrew）元数据采集、分类扫描与 SQLite 批量入库流水</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="clearCatalogSyncLocalLogs()">清屏</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="pollCatalogLogs()">🔄 刷新日志</button>
+            </div>
+          </div>
+
+          <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 1.25rem; height: 480px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; color: #e2e8f0; line-height: 1.7;" id="catalogSyncInlineLogConsole">
+            <div class="text-muted">暂无正在运行的大盘采集流水。在「自动化同步大盘」中点击抓取按钮即可在后台异步启动。</div>
           </div>
         </div>
       </div>
@@ -1016,30 +1053,6 @@
       <div class="flex justify-end gap-3 mt-6">
         <button type="button" class="btn btn-secondary btn-sm" onclick="copySyncError()">📋 复制错误信息</button>
         <button type="button" class="btn btn-primary btn-sm" id="syncErrorRetryBtn" onclick="">🔄 立即重试同步</button>
-      </div>
-    </div>
-  <!-- Catalog Sync Real-time Log Modal -->
-  <div id="catalogSyncLogModal" class="modal-backdrop" style="display: none;">
-    <div class="modal-content p-6" style="max-width: 800px; width: 95%;">
-      <div class="flex items-center justify-between mb-3">
-        <div class="flex items-center gap-2">
-          <span class="text-lg">📡</span>
-          <h3 class="text-lg font-bold">官方大盘元数据采集与同步控制台</h3>
-          <span id="catalogSyncModalStatusBadge" class="badge badge-primary">准备中...</span>
-        </div>
-        <button class="btn btn-secondary btn-sm" onclick="closeCatalogSyncModal()">✕ 关闭</button>
-      </div>
-
-      <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 1rem; height: 380px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; color: #e2e8f0; line-height: 1.6;" id="catalogSyncLogConsole">
-        <div class="text-muted">正在准备连接日志流...</div>
-      </div>
-
-      <div class="flex items-center justify-between mt-4">
-        <div class="text-xs text-muted" id="catalogSyncLogFooterTip">💡 正在采集官方分类目录并写入 SQLite，请稍候...</div>
-        <div class="flex items-center gap-2">
-          <button class="btn btn-secondary btn-sm" onclick="clearCatalogSyncLocalLogs()">清屏</button>
-          <button class="btn btn-primary btn-sm" id="catalogSyncModalDoneBtn" style="display: none;" onclick="closeCatalogSyncModal(); loadSyncCatalog(1);">✅ 完成并刷新大盘列表</button>
-        </div>
       </div>
     </div>
   </div>
@@ -2826,11 +2839,19 @@
       document.getElementById('log-subtab-download').style.display = (subTab === 'download') ? 'block' : 'none';
       document.getElementById('log-subtab-sync').style.display = (subTab === 'sync') ? 'block' : 'none';
       document.getElementById('log-subtab-notify').style.display = (subTab === 'notify') ? 'block' : 'none';
+      const catalogSubPanel = document.getElementById('log-subtab-catalog');
+      if (catalogSubPanel) catalogSubPanel.style.display = (subTab === 'catalog') ? 'block' : 'none';
 
       if (subTab === 'download') {
+        stopCatalogLogPolling();
         loadDownloadLogs(downloadLogPage);
       } else if (subTab === 'sync') {
+        stopCatalogLogPolling();
         loadSyncLogs(syncLogPage);
+      } else if (subTab === 'catalog') {
+        startCatalogLogPolling();
+      } else {
+        stopCatalogLogPolling();
       }
     }
 
@@ -3088,7 +3109,7 @@
     }
 
     // ==========================================
-    // 4. 官方大盘元数据采集与实时日志控制台
+    // 4. 官方大盘元数据采集与审计中心日志
     // ==========================================
     let catalogSyncLogTimer = null;
 
@@ -3113,40 +3134,16 @@
       const menu = document.getElementById('catalogSyncDropdownMenu');
       if (menu) menu.style.display = 'none';
 
-      const modal = document.getElementById('catalogSyncLogModal');
-      const badge = document.getElementById('catalogSyncModalStatusBadge');
-      const doneBtn = document.getElementById('catalogSyncModalDoneBtn');
-      const consoleEl = document.getElementById('catalogSyncLogConsole');
-      const tipEl = document.getElementById('catalogSyncLogFooterTip');
-
-      if (modal) modal.style.display = 'flex';
-      if (badge) {
-        badge.className = 'badge badge-primary';
-        badge.innerText = '🚀 启动中...';
-      }
-      if (doneBtn) doneBtn.style.display = 'none';
-      if (consoleEl) {
-        consoleEl.innerHTML = `<div class="text-primary font-bold">🚀 正在向服务端派发大盘采集任务 (目标数据源: ${source})...</div>`;
-      }
-
       try {
         const res = await fetchAPI('/api/v1/admin/sync/catalog/refresh', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ source: source })
         });
-        showToast(res.msg || '大盘元数据采集任务已在后台启动！', 'success');
+        showToast(res.msg || `大盘元数据采集任务已在后台启动！可随时在「日志与审计中心」查看流水`, 'success');
       } catch (err) {
-        if (consoleEl) {
-          consoleEl.innerHTML += `<div class="text-danger mt-2">❌ 派发失败: ${err.message}</div>`;
-        }
-        if (badge) {
-          badge.className = 'badge badge-danger';
-          badge.innerText = '任务异常';
-        }
+        showToast(err.message, 'error');
       }
-
-      startCatalogLogPolling();
     }
 
     function startCatalogLogPolling() {
@@ -3155,17 +3152,37 @@
       catalogSyncLogTimer = setInterval(pollCatalogLogs, 1000);
     }
 
+    function stopCatalogLogPolling() {
+      if (catalogSyncLogTimer) {
+        clearInterval(catalogSyncLogTimer);
+        catalogSyncLogTimer = null;
+      }
+    }
+
     async function pollCatalogLogs() {
       try {
         const res = await fetchAPI('/api/v1/admin/sync/catalog/logs');
         if (!res.data) return;
 
         const isRunning = res.data.is_running;
+        const currentSource = res.data.current_source || '-';
         const logs = res.data.logs || [];
-        const consoleEl = document.getElementById('catalogSyncLogConsole');
-        const badge = document.getElementById('catalogSyncModalStatusBadge');
-        const doneBtn = document.getElementById('catalogSyncModalDoneBtn');
-        const tipEl = document.getElementById('catalogSyncLogFooterTip');
+        const consoleEl = document.getElementById('catalogSyncInlineLogConsole');
+        const statusEl = document.getElementById('catalogLogStatStatus');
+        const sourceEl = document.getElementById('catalogLogStatSource');
+        const countEl = document.getElementById('catalogLogStatLineCount');
+
+        if (statusEl) {
+          statusEl.innerHTML = isRunning 
+            ? '<span class="badge badge-warning">🔄 正在流式采集中...</span>' 
+            : '<span class="badge badge-success">🟢 运行就绪 (Idle)</span>';
+        }
+        if (sourceEl) {
+          sourceEl.innerText = currentSource.toUpperCase();
+        }
+        if (countEl) {
+          countEl.innerText = `${logs.length} 行`;
+        }
 
         if (consoleEl && logs.length > 0) {
           consoleEl.innerHTML = logs.map(line => {
@@ -3174,44 +3191,21 @@
             else if (line.includes('✅') || line.includes('completed') || line.includes('成功') || line.includes('🎉')) color = '#4ade80';
             else if (line.includes('🚀') || line.includes('Starting')) color = '#60a5fa';
             else if (line.includes('⏳') || line.includes('Collecting')) color = '#fde047';
+            else if (line.includes('⏭️')) color = '#94a3b8';
             return `<div style="color: ${color}; white-space: pre-wrap;">${line}</div>`;
           }).join('');
           consoleEl.scrollTop = consoleEl.scrollHeight;
-        }
-
-        if (badge) {
-          if (isRunning) {
-            badge.className = 'badge badge-warning';
-            badge.innerHTML = '🔄 采集中...';
-            if (tipEl) tipEl.innerText = '💡 后台协程正在流式爬取并写入 SQLite，请稍候...';
-            if (doneBtn) doneBtn.style.display = 'none';
-          } else {
-            badge.className = 'badge badge-success';
-            badge.innerText = '✅ 同步就绪';
-            if (tipEl) tipEl.innerText = '🎉 大盘元数据已全部入库并完成拼音索引构建！';
-            if (doneBtn) doneBtn.style.display = 'inline-block';
-            if (catalogSyncLogTimer) {
-              clearInterval(catalogSyncLogTimer);
-              catalogSyncLogTimer = null;
-            }
-          }
         }
       } catch (err) {
         console.warn('Failed to poll catalog logs:', err);
       }
     }
 
-    function closeCatalogSyncModal() {
-      if (catalogSyncLogTimer) {
-        clearInterval(catalogSyncLogTimer);
-        catalogSyncLogTimer = null;
-      }
-      closeModal('catalogSyncLogModal');
-    }
-
     function clearCatalogSyncLocalLogs() {
-      const consoleEl = document.getElementById('catalogSyncLogConsole');
-      if (consoleEl) consoleEl.innerHTML = '<div class="text-muted">终端输出已清屏</div>';
+      const consoleEl = document.getElementById('catalogSyncInlineLogConsole');
+      if (consoleEl) consoleEl.innerHTML = '<div class="text-muted">控制台输出已清屏</div>';
+      const countEl = document.getElementById('catalogLogStatLineCount');
+      if (countEl) countEl.innerText = '0 行';
     }
 
     // ==========================================
