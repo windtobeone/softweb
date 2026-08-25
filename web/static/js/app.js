@@ -130,12 +130,18 @@ function copySHA256(text, btnElement) {
 // API Helper
 async function fetchAPI(url, options = {}) {
   try {
+    const headers = {
+      'Accept': 'application/json',
+      ...(options.headers || {})
+    };
+    const savedToken = localStorage.getItem('softweb_token');
+    if (savedToken && !headers['X-Admin-Token']) {
+      headers['X-Admin-Token'] = savedToken;
+    }
+
     const res = await fetch(url, {
       ...options,
-      headers: {
-        'Accept': 'application/json',
-        ...(options.headers || {})
-      }
+      headers
     });
 
     const contentType = res.headers.get('content-type') || '';
@@ -153,6 +159,7 @@ async function fetchAPI(url, options = {}) {
 
     if (!res.ok) {
       if (res.status === 401 && !url.includes('/auth/login') && !url.includes('/auth/me')) {
+        localStorage.removeItem('softweb_token');
         window.location.href = '/login.html';
       }
       throw new Error(data.msg || `请求错误 (${res.status})`);

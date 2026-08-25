@@ -80,10 +80,14 @@
           body: JSON.stringify({ username, password })
         });
 
+        if (res && res.data && res.data.token) {
+          localStorage.setItem('softweb_token', res.data.token);
+        }
+
         showToast('登录成功，正在跳转...', 'success');
         setTimeout(() => {
           window.location.href = '/admin.html';
-        }, 600);
+        }, 400);
       } catch (err) {
         showErrorAlert(err.message || '用户名或密码错误');
         btn.disabled = false;

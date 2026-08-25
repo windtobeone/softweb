@@ -345,7 +345,7 @@
       <!-- Tab 6: 自动化同步大盘 -->
       <div id="tab-sync" class="tab-content" style="display: none;">
         <div class="grid grid-cols-4 gap-4 mb-4">
-          <div class="card p-3 cursor-pointer hover:border-primary transition-all select-none" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);" onclick="openActiveTasksModal()" title="点击打开实时同步任务监视器">
+          <div class="card p-3 cursor-pointer hover:border-primary transition-all select-none" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);" onclick="openActiveTasksView()" title="点击一键在表格中查看当前正在同步的任务">
             <div class="flex items-center justify-between text-xs text-muted">
               <span>🔄 同步引擎状态</span>
               <span class="text-[10px] text-primary" id="syncEngineActionHint" style="display: none;">查看任务 ➔</span>
@@ -384,7 +384,9 @@
               <option value="brew_cask">Homebrew Cask</option>
             </select>
 
-
+            <button class="btn btn-secondary btn-sm" id="filterActiveTasksBtn" onclick="toggleOnlyActiveTasksFilter()" style="display: none;" title="点击在表格中仅显示当前活跃的同步任务">
+              🚀 正在同步 (<span id="activeFilterBadgeCount">0</span>)
+            </button>
           </div>
           <div class="flex items-center gap-2">
             <button class="btn btn-primary btn-sm" id="batchSyncBtn" style="display: none;" onclick="batchTriggerSelectedSync()">⚡ 批量同步所选 (<span id="selectedSyncCount">0</span>)</button>
@@ -402,6 +404,20 @@
               </div>
             </div>
             <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
+          </div>
+        </div>
+
+        <!-- 🚀 专属正在同步任务筛选状态横幅 (无刷覆盖) -->
+        <div id="activeFilterActiveBanner" class="p-3 rounded mb-3 flex items-center justify-between" style="display: none; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3);">
+          <div class="flex items-center gap-2">
+            <span class="sync-pill-dot" style="background: #10b981; box-shadow: 0 0 8px #10b981;"></span>
+            <span class="font-bold text-sm text-success">正在展示当前活跃的同步下载任务 (<span id="activeTasksBannerCount">0</span> 款软件)</span>
+            <span class="text-xs text-muted">所有正在下载、校验中与暂停的软件均在此集中呈现</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button class="btn btn-secondary btn-sm text-xs" onclick="pauseAllActiveTasks()" id="bannerPauseAllBtn">⏸️ 一键全部暂停</button>
+            <button class="btn btn-secondary btn-sm text-xs" onclick="resumeAllActiveTasks()" id="bannerResumeAllBtn">▶️ 一键全部继续</button>
+            <button class="btn btn-primary btn-sm text-xs" onclick="clearOnlyActiveTasksFilter()">✖ 返回全量大盘 (<span id="bannerCatalogTotalCount">-</span> 款)</button>
           </div>
         </div>
 
@@ -1178,53 +1194,6 @@
     </div>
   </div>
 
-  <!-- Active Sync Tasks Manager Modal (方案 B: 专属实时同步与下载任务监视大看板) -->
-  <div id="activeTasksModal" class="modal-backdrop" style="display: none;">
-    <div class="modal-content p-6" style="max-width: 52rem; width: 95%;">
-      <!-- Header -->
-      <div class="flex items-center justify-between pb-3 border-b" style="border-color: var(--border-color);">
-        <div>
-          <h3 class="text-lg font-bold flex items-center gap-2">
-            <span>🚀 实时同步任务监视器</span>
-            <span class="badge badge-primary text-xs font-mono" id="activeTasksCountBadge">0 个任务进行中</span>
-          </h3>
-          <div class="text-xs text-muted mt-1">全局聚合监控当前所有进行中、校验中与暂停的软件下载任务流</div>
-        </div>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('activeTasksModal')">✕</button>
-      </div>
-
-      <!-- Quick Metrics Bar -->
-      <div class="grid grid-cols-3 gap-3 my-4">
-        <div class="card p-3" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
-          <div class="text-[11px] text-muted">⚡ 实时活跃任务</div>
-          <div class="text-base font-bold text-primary mt-1" id="activeTasksRunningCount">0 款软件</div>
-        </div>
-        <div class="card p-3" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
-          <div class="text-[11px] text-muted">⏸️ 处于暂停状态</div>
-          <div class="text-base font-bold text-warning mt-1" id="activeTasksPausedCount">0 款软件</div>
-        </div>
-        <div class="card p-3" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
-          <div class="text-[11px] text-muted">📥 全局并发通道</div>
-          <div class="text-base font-bold text-success mt-1" id="activeTasksChannelInfo">多任务并行下载</div>
-        </div>
-      </div>
-
-      <!-- Tasks List Scroll Container -->
-      <div id="activeTasksListContainer" class="flex flex-col gap-3 overflow-y-auto pr-1" style="max-height: 24rem; min-height: 12rem;">
-        <!-- 动态渲染任务卡片列表 -->
-      </div>
-
-      <!-- Footer Actions -->
-      <div class="flex items-center justify-between pt-4 mt-4 border-t" style="border-color: var(--border-color);">
-        <div class="flex items-center gap-2">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="pauseAllActiveTasks()" id="pauseAllTasksBtn">⏸️ 一键全部暂停</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="resumeAllActiveTasks()" id="resumeAllTasksBtn">▶️ 一键全部继续</button>
-        </div>
-        <button type="button" class="btn btn-primary btn-sm" onclick="closeModal('activeTasksModal')">完成 / 关闭监视器</button>
-      </div>
-    </div>
-  </div>
-
   <script>
 
     let adminSoftwares = [];
@@ -1237,6 +1206,7 @@
       try {
         await fetchAPI('/api/v1/auth/me');
       } catch (e) {
+        localStorage.removeItem('softweb_token');
         window.location.href = '/login.html';
         return;
       }
@@ -1256,10 +1226,12 @@
 
     async function handleLogout() {
       try {
+        localStorage.removeItem('softweb_token');
         await fetchAPI('/api/v1/auth/logout', { method: 'POST' });
         showToast('已登出', 'success');
-        setTimeout(() => window.location.href = '/login.html', 500);
+        setTimeout(() => window.location.href = '/login.html', 400);
       } catch (e) {
+        localStorage.removeItem('softweb_token');
         window.location.href = '/login.html';
       }
     }
@@ -2392,6 +2364,25 @@
         const ongoingTasks = activeTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying');
         const pausedTasks = activeTasks.filter(t => t.stage === 'paused');
 
+        // 🚀 更新筛选按钮角标与横幅状态
+        const filterBtn = document.getElementById('filterActiveTasksBtn');
+        const activeFilterBadge = document.getElementById('activeFilterBadgeCount');
+        const bannerCountEl = document.getElementById('activeTasksBannerCount');
+        const totalActive = ongoingTasks.length + pausedTasks.length;
+
+        if (filterBtn) {
+          if (totalActive > 0) {
+            filterBtn.style.display = 'inline-flex';
+            if (activeFilterBadge) activeFilterBadge.innerText = totalActive;
+          } else {
+            filterBtn.style.display = isOnlyShowActiveTasks ? 'inline-flex' : 'none';
+            if (activeFilterBadge) activeFilterBadge.innerText = '0';
+          }
+        }
+        if (bannerCountEl && isOnlyShowActiveTasks) {
+          bannerCountEl.innerText = totalActive;
+        }
+
         const statusBadge = document.getElementById('syncEngineStatusBadge');
         const hintEl = document.getElementById('syncEngineActionHint');
         if (statusBadge) {
@@ -2436,10 +2427,13 @@
           }
         }
 
-        // 若任务监视器弹窗正处于打开状态，同步更新监视器大看板数据
-        const activeModal = document.getElementById('activeTasksModal');
-        if (activeModal && activeModal.style.display === 'flex') {
-          renderActiveTasksModal(activeTasks);
+        // 若当前处于「仅看正在同步」筛选模式，且有新任务加入或完成退出，自动平滑同步列表行
+        if (isOnlyShowActiveTasks) {
+          const tbody = document.getElementById('adminSyncCatalogTableBody');
+          const currentRenderedCount = tbody ? tbody.querySelectorAll('tr').length : 0;
+          if (currentRenderedCount !== activeTasks.length && !tbody?.querySelector('.py-12')) {
+            loadSyncCatalog(1);
+          }
         }
 
         // 若当前没有任何活跃下载任务，降频至 2000ms 节省资源
@@ -2707,143 +2701,29 @@
       });
     }
 
-    // --- 🚀 专属实时同步任务监视器（Active Tasks Manager）---
-    function openActiveTasksModal() {
-      const modal = document.getElementById('activeTasksModal');
-      if (modal) {
-        modal.style.display = 'flex';
-      }
-      startProgressPolling(true);
-      const activeTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
-      renderActiveTasksModal(activeTasks);
+    // --- 🚀 专属正在同步任务筛选视图 (无刷原生体验) ---
+    let isOnlyShowActiveTasks = false;
+
+    function openActiveTasksView() {
+      switchTab('sync');
+      isOnlyShowActiveTasks = true;
+      loadSyncCatalog(1);
+      setTimeout(() => {
+        const banner = document.getElementById('activeFilterActiveBanner');
+        if (banner) {
+          banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }, 50);
     }
 
-    function renderActiveTasksModal(tasks) {
-      const container = document.getElementById('activeTasksListContainer');
-      if (!container) return;
+    function toggleOnlyActiveTasksFilter() {
+      isOnlyShowActiveTasks = !isOnlyShowActiveTasks;
+      loadSyncCatalog(1);
+    }
 
-      const activeTasks = (tasks || []).filter(t => t && t.stage !== 'canceled');
-      const runningCount = activeTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying').length;
-      const pausedCount = activeTasks.filter(t => t.stage === 'paused').length;
-
-      // 更新顶部统计卡片与标题 Badge
-      const countBadge = document.getElementById('activeTasksCountBadge');
-      if (countBadge) countBadge.innerText = `${activeTasks.length} 个任务活跃`;
-
-      const runningCountEl = document.getElementById('activeTasksRunningCount');
-      if (runningCountEl) runningCountEl.innerText = `${runningCount} 款正在下载`;
-
-      const pausedCountEl = document.getElementById('activeTasksPausedCount');
-      if (pausedCountEl) pausedCountEl.innerText = `${pausedCount} 款已暂停`;
-
-      const channelInfoEl = document.getElementById('activeTasksChannelInfo');
-      if (channelInfoEl) {
-        channelInfoEl.innerText = activeTasks.length > 0 ? `${activeTasks.length} 线程并行中` : '通道空闲';
-      }
-
-      // 按钮状态禁用控制
-      const pauseAllBtn = document.getElementById('pauseAllTasksBtn');
-      if (pauseAllBtn) pauseAllBtn.disabled = runningCount === 0;
-
-      const resumeAllBtn = document.getElementById('resumeAllTasksBtn');
-      if (resumeAllBtn) resumeAllBtn.disabled = pausedCount === 0;
-
-      // 无任务时的空状态展示
-      if (activeTasks.length === 0) {
-        container.innerHTML = `
-          <div class="card p-8 text-center" style="background: rgba(255,255,255,0.02); border: 1px dashed var(--border-color); border-radius: 0.5rem;">
-            <div class="text-3xl mb-2">🎉</div>
-            <div class="font-bold text-sm">当前暂无活跃的软件同步下载任务</div>
-            <div class="text-xs text-muted mt-2 leading-relaxed">
-              您可以在「自动化同步大盘」中点击任意软件的【⚡ 同步】按钮发起下载，系统将在此处自动实时聚合展示并发进度。
-            </div>
-          </div>
-        `;
-        return;
-      }
-
-      // 渲染每个活跃任务卡片
-      let html = '';
-      activeTasks.forEach(task => {
-        const swId = task.software_id;
-        const swName = task.software_name || swId;
-        const percent = Math.min(100, Math.max(0, task.percent || 0));
-        const dlStr = task.downloaded_str || '0 B';
-        const totalStr = task.total_str || '-';
-        const isPaused = task.stage === 'paused';
-        const isPrepare = task.stage === 'prepare';
-        const isVerifying = task.stage === 'verifying';
-        const isSuccess = task.stage === 'success';
-
-        let titleHtml = `📥 正在下载 ${percent}%`;
-        let titleColor = 'color: var(--color-primary);';
-        let fillStyle = `width: ${percent}%;`;
-        let sizeInfo = (task.total_bytes > 0 || dlStr !== '0 B') ? `${dlStr} / ${totalStr}` : '';
-        let speedText = task.speed_str ? `⚡ 速率: ${task.speed_str} ${sizeInfo ? '| 大小: '+sizeInfo : ''}` : (sizeInfo ? `📦 大小: ${sizeInfo}` : '⚡ 连接建立中');
-        let actionButtonsHtml = `
-          <button class="btn btn-secondary btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="pauseSyncTask('${swId}')" title="暂停下载">⏸️ 暂停</button>
-          <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
-        `;
-
-        if (isSuccess) {
-          titleHtml = `✅ 下载完成 100%`;
-          titleColor = 'color: var(--color-success);';
-          fillStyle = `width: 100%; background: var(--color-success);`;
-          speedText = `✅ 安装包已校验入库 (${dlStr})`;
-          actionButtonsHtml = `<span class="badge badge-success text-xs font-mono" style="padding: 0.2rem 0.6rem;">✅ 已就绪</span>`;
-        } else if (isPaused) {
-          titleHtml = `⏸️ 已暂停 ${percent}%`;
-          titleColor = 'color: var(--color-warning);';
-          fillStyle = `width: ${percent}%; background: var(--color-warning);`;
-          speedText = `⏸️ 任务已挂起，支持断点续传 ${sizeInfo ? '('+sizeInfo+')' : ''}`;
-          actionButtonsHtml = `
-            <button class="btn btn-primary btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="resumeSyncTask('${swId}')" title="继续断点续传">▶️ 继续下载</button>
-            <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
-          `;
-        } else if (isPrepare) {
-          titleHtml = task.customTip || '⏳ 正在连接官网 CDN 直链...';
-          titleColor = 'color: var(--color-primary);';
-          fillStyle = `width: 30%; background: var(--color-primary);`;
-          speedText = `⏳ 正在握手 CDN 并获取文件信息...`;
-          actionButtonsHtml = `
-            <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
-          `;
-        } else if (isVerifying) {
-          titleHtml = `🔒 正在校验 SHA256 哈希完整性...`;
-          titleColor = 'color: var(--color-warning);';
-          fillStyle = `width: 100%;`;
-          speedText = `🔒 正在比对官方散列特征码...`;
-          actionButtonsHtml = `
-            <span class="badge badge-warning text-xs font-mono" style="padding: 0.2rem 0.6rem;">🔒 校验中</span>
-          `;
-        }
-
-        html += `
-          <div class="card p-3.5" style="background: var(--bg-subtle, rgba(255,255,255,0.04)); border: 1px solid var(--border-color); box-shadow: 0 1px 3px rgba(0,0,0,0.05); border-radius: 0.5rem;">
-            <div class="flex items-center justify-between mb-2">
-              <div class="flex items-center gap-2 overflow-hidden">
-                <span class="font-bold text-sm text-truncate" style="max-width: 180px;" title="${swName}">${swName}</span>
-                <span class="badge badge-gray text-xs font-mono">${swId}</span>
-                ${task.version ? `<span class="badge badge-primary text-xs font-mono">${task.version}</span>` : ''}
-              </div>
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                ${actionButtonsHtml}
-              </div>
-            </div>
-
-            <div class="sync-progress-track mb-2" style="height: 7px; margin-top: 0;">
-              <div class="sync-progress-fill ${isVerifying ? 'verifying' : ''}" style="${fillStyle}"></div>
-            </div>
-
-            <div class="flex items-center justify-between text-xs font-mono gap-2 overflow-hidden">
-              <span class="font-bold flex-shrink-0" style="${titleColor}">${titleHtml}</span>
-              <span class="text-muted text-[11px] text-truncate text-right" style="max-width: 65%;" title="${speedText}">${speedText}</span>
-            </div>
-          </div>
-        `;
-      });
-
-      container.innerHTML = html;
+    function clearOnlyActiveTasksFilter() {
+      isOnlyShowActiveTasks = false;
+      loadSyncCatalog(syncCurrentPage || 1);
     }
 
     async function pauseAllActiveTasks() {
@@ -2863,7 +2743,6 @@
         await resumeSyncTask(t.software_id);
       }
     }
-
 
     function formatCatalogSoftwareName(item) {
       let name = (item.name || '').trim();
@@ -2900,7 +2779,6 @@
         return '<span class="badge badge-primary">Apple M系列</span> <span class="badge badge-gray" style="margin-left: 2px;">Intel x64</span>';
       }
 
-
       // Windows 平台细分架构与历史兼容版
       if (id.endsWith('.x86') || id.includes('win32') || id.includes('_32') || name.includes('32位') || id.includes('x86')) {
         return '<span class="badge badge-secondary">Win 32位 (x86)</span>';
@@ -2922,6 +2800,60 @@
       return `<span class="badge badge-secondary" style="opacity: 0.65;">待同步</span>`;
     }
 
+    function renderSyncCatalogRow(tbody, item) {
+      const isSubscribed = subscribedMap.has(item.id);
+      const tr = document.createElement('tr');
+
+      let sourceBadge = '<span class="badge badge-info">Winget</span>';
+      if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew</span>';
+      if (item.source === 'qq_soft') sourceBadge = '<span class="badge badge-success">腾讯源</span>';
+      if (item.source === '360_soft') sourceBadge = '<span class="badge badge-primary">360源</span>';
+      if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">官方直源</span>';
+
+      const domId = `sync-action-${sanitizeSoftwareDomId(item.id)}`;
+      const displayName = formatCatalogSoftwareName(item);
+      const archBadge = getPlatformArchBadge(item);
+      const sizeBadge = getCatalogPackageSizeBadge(item);
+
+      let matchTagHtml = '';
+      if (item.match_reason) {
+        matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.75rem;">💡 匹配: ${item.match_reason}</span></div>`;
+      }
+
+      tr.innerHTML = `
+        <td style="text-align: center;">
+          <input type="checkbox" class="sync-row-checkbox" value="${item.id}" onchange="updateSelectedSyncCount()">
+        </td>
+        <td>
+          <div class="font-bold text-sm leading-tight">${displayName}</div>
+          <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
+          ${matchTagHtml}
+        </td>
+        <td style="text-align: center;">${archBadge}</td>
+
+        <td style="text-align: center;">
+          <div><span class="badge badge-secondary font-mono">${item.latest_version || '-'}</span></div>
+          <div style="margin-top: 3px;">${sizeBadge}</div>
+        </td>
+        <td style="text-align: center;">${sourceBadge}</td>
+        <td style="text-align: right; vertical-align: middle;" id="${domId}" data-dom-type="idle" data-subscribed="${String(isSubscribed)}">
+          <div class="sync-action-cell-box">
+            <div class="flex items-center justify-end gap-2">
+              ${isSubscribed 
+                ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${item.id}', false)">取消订阅</button>` 
+                : `<button class="btn btn-primary btn-sm" onclick="toggleSyncSubscription('${item.id}', true)">+ 开启同步</button>`}
+              <button class="btn btn-secondary btn-sm" title="单独同步此软件" onclick="triggerManualSync('${item.id}')">⚡ 同步</button>
+            </div>
+          </div>
+        </td>
+      `;
+      tbody.appendChild(tr);
+
+      // 如果该软件刚好处于活动任务中，立即渲染进度条
+      if (syncProgressMap.has(item.id)) {
+        renderRowActionOrProgress(item.id, syncProgressMap.get(item.id));
+      }
+    }
 
     function debounceLoadSyncCatalog() {
       if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
@@ -2932,11 +2864,80 @@
 
     async function loadSyncCatalog(page = 1) {
       syncCurrentPage = page;
+      const bannerEl = document.getElementById('activeFilterActiveBanner');
+      const filterBtn = document.getElementById('filterActiveTasksBtn');
+      const bannerCountEl = document.getElementById('activeTasksBannerCount');
+      const bannerTotalEl = document.getElementById('bannerCatalogTotalCount');
+      const tbody = document.getElementById('adminSyncCatalogTableBody');
+
+      // 🌟 分支 1：专属正在同步任务筛选模式 (无刷覆盖呈现)
+      if (isOnlyShowActiveTasks) {
+        if (bannerEl) bannerEl.style.display = 'flex';
+        if (filterBtn) {
+          filterBtn.classList.remove('btn-secondary');
+          filterBtn.classList.add('btn-primary');
+        }
+
+        const activeTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled' && t.stage !== 'failed');
+        if (bannerCountEl) bannerCountEl.innerText = activeTasks.length;
+        if (bannerTotalEl) bannerTotalEl.innerText = (syncTotalCount || 0).toLocaleString();
+
+        const pageInfo = document.getElementById('syncCatalogPaginationInfo');
+        if (pageInfo) pageInfo.innerText = `当前聚合展示 ${activeTasks.length} 款正在同步中的软件`;
+        const pageNumEl = document.getElementById('syncCatalogPageNum');
+        if (pageNumEl) pageNumEl.innerText = `1 / 1`;
+        const prevBtn = document.getElementById('syncCatalogPrevBtn');
+        const nextBtn = document.getElementById('syncCatalogNextBtn');
+        if (prevBtn) prevBtn.disabled = true;
+        if (nextBtn) nextBtn.disabled = true;
+
+        if (!tbody) return;
+        tbody.style.opacity = '1';
+        tbody.style.pointerEvents = 'auto';
+
+        if (activeTasks.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="6" class="text-center py-12 text-muted">
+                <div class="text-3xl mb-2">🎉</div>
+                <div class="font-bold text-sm">当前暂无活跃的软件同步下载任务</div>
+                <div class="text-xs text-muted mt-2">
+                  <button class="btn btn-primary btn-sm mt-2" onclick="clearOnlyActiveTasksFilter()">返回全量大盘选购软件 ➔</button>
+                </div>
+              </td>
+            </tr>
+          `;
+          return;
+        }
+
+        tbody.innerHTML = '';
+        activeTasks.forEach(task => {
+          const item = {
+            id: task.software_id,
+            name: task.software_name || task.software_id,
+            os: task.os || 'Windows',
+            arch: task.arch || 'x64',
+            latest_version: task.version || '最新版',
+            downloaded_size: task.downloaded_str || '',
+            upstream_size: task.total_str || '',
+            source: task.source || 'qq_soft'
+          };
+          renderSyncCatalogRow(tbody, item);
+        });
+        return;
+      }
+
+      // 🌟 分支 2：常规全量大盘加载模式
+      if (bannerEl) bannerEl.style.display = 'none';
+      if (filterBtn) {
+        filterBtn.classList.remove('btn-primary');
+        filterBtn.classList.add('btn-secondary');
+      }
+
       const keyword = document.getElementById('syncSearchKeyword')?.value.trim() || '';
       const os = document.getElementById('syncOSFilter')?.value || '';
       const source = document.getElementById('syncSourceFilter')?.value || '';
 
-      const tbody = document.getElementById('adminSyncCatalogTableBody');
       if (tbody) {
         if (tbody.children.length === 0) {
           tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-muted">⏳ 正在载入大盘数据...</td></tr>';
@@ -2981,62 +2982,10 @@
         }
 
         list.forEach(item => {
-          const isSubscribed = subscribedMap.has(item.id);
-          const tr = document.createElement('tr');
-
-          let sourceBadge = '<span class="badge badge-info">Winget</span>';
-          if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew</span>';
-          if (item.source === 'qq_soft') sourceBadge = '<span class="badge badge-success">腾讯源</span>';
-          if (item.source === '360_soft') sourceBadge = '<span class="badge badge-primary">360源</span>';
-          if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">官方直源</span>';
-
-          const domId = `sync-action-${sanitizeSoftwareDomId(item.id)}`;
-          const displayName = formatCatalogSoftwareName(item);
-          const archBadge = getPlatformArchBadge(item);
-          const sizeBadge = getCatalogPackageSizeBadge(item);
-
-          let matchTagHtml = '';
-          if (item.match_reason) {
-            matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.75rem;">💡 匹配: ${item.match_reason}</span></div>`;
-          }
-
-          tr.innerHTML = `
-            <td style="text-align: center;">
-              <input type="checkbox" class="sync-row-checkbox" value="${item.id}" onchange="updateSelectedSyncCount()">
-            </td>
-            <td>
-              <div class="font-bold text-sm leading-tight">${displayName}</div>
-              <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
-              ${matchTagHtml}
-            </td>
-            <td style="text-align: center;">${archBadge}</td>
-
-            <td style="text-align: center;">
-              <div><span class="badge badge-secondary font-mono">${item.latest_version || '-'}</span></div>
-              <div style="margin-top: 3px;">${sizeBadge}</div>
-            </td>
-            <td style="text-align: center;">${sourceBadge}</td>
-            <td style="text-align: right; vertical-align: middle;" id="${domId}" data-dom-type="idle" data-subscribed="${String(isSubscribed)}">
-              <div class="sync-action-cell-box">
-                <div class="flex items-center justify-end gap-2">
-                  ${isSubscribed 
-                    ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${item.id}', false)">取消订阅</button>` 
-                    : `<button class="btn btn-primary btn-sm" onclick="toggleSyncSubscription('${item.id}', true)">+ 开启同步</button>`}
-                  <button class="btn btn-secondary btn-sm" title="单独同步此软件" onclick="triggerManualSync('${item.id}')">⚡ 同步</button>
-                </div>
-              </div>
-            </td>
-          `;
-          tbody.appendChild(tr);
-
-
-          // 如果该软件刚好处于活动任务中，立即渲染进度条
-          if (syncProgressMap.has(item.id)) {
-            renderRowActionOrProgress(item.id, syncProgressMap.get(item.id));
-          }
+          renderSyncCatalogRow(tbody, item);
         });
       } catch (err) {
-        if (tbody) tbody.innerHTML = `<tr><td colspan="9" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
+        if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
       }
     }
 
@@ -3899,7 +3848,7 @@
   </script>
 
   <!-- 全站右下角常驻悬浮同步胶囊 (FAB) -->
-  <div id="globalSyncFloatingWidget" class="floating-sync-pill" onclick="openActiveTasksModal()" title="点击随时查看正在进行的软件同步与下载任务">
+  <div id="globalSyncFloatingWidget" class="floating-sync-pill" onclick="openActiveTasksView()" title="点击一键在主大盘表格中聚合查看所有正在进行的软件同步与下载任务">
     <span class="sync-pill-dot" id="syncPillDot"></span>
     <span class="font-bold text-xs" id="syncPillTitle">🚀 同步任务 (0)</span>
     <span class="text-[11px] text-muted font-mono" id="syncPillSpeed" style="display: none;"></span>
