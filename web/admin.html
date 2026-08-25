@@ -8,9 +8,19 @@
   <script src="/static/js/app.js?v=2.2"></script>
 
   <style>
+    .sync-action-cell-box {
+      min-width: 220px;
+      min-height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      box-sizing: border-box;
+    }
     .sync-progress-container {
-      min-width: 190px;
-      padding: 0.35rem 0.6rem;
+      width: 100%;
+      min-width: 210px;
+      box-sizing: border-box;
+      padding: 0.3rem 0.55rem;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 0.375rem;
@@ -2013,103 +2023,166 @@
 
       const isSubscribed = subscribedMap.has(softwareId);
 
+      // 1. 无活动任务（空闲态）
       if (!task) {
+        if (container.dataset.domType === 'idle' && container.dataset.subscribed === String(isSubscribed)) {
+          return;
+        }
+        container.dataset.domType = 'idle';
+        container.dataset.subscribed = String(isSubscribed);
         container.innerHTML = `
-          <div class="flex items-center justify-end gap-2">
-            ${isSubscribed 
-              ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${softwareId}', false)">取消订阅</button>` 
-              : `<button class="btn btn-primary btn-sm" onclick="toggleSyncSubscription('${softwareId}', true)">+ 开启同步</button>`}
-            <button class="btn btn-secondary btn-sm" title="单独同步此软件" onclick="triggerManualSync('${softwareId}')">⚡ 同步</button>
+          <div class="sync-action-cell-box">
+            <div class="flex items-center justify-end gap-2">
+              ${isSubscribed 
+                ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${softwareId}', false)">取消订阅</button>` 
+                : `<button class="btn btn-primary btn-sm" onclick="toggleSyncSubscription('${softwareId}', true)">+ 开启同步</button>`}
+              <button class="btn btn-secondary btn-sm" title="单独同步此软件" onclick="triggerManualSync('${softwareId}')">⚡ 同步</button>
+            </div>
           </div>
         `;
         return;
       }
 
-      if (task.stage === 'prepare') {
-        const tip = task.customTip || '⏳ 正在连接官网 CDN...';
+      // 2. 终止状态：成功 / 失败 / 取消
+      if (task.stage === 'success') {
+        if (container.dataset.domType === 'success') return;
+        container.dataset.domType = 'success';
         container.innerHTML = `
-          <div class="sync-progress-container">
-            <div class="text-xs text-muted flex items-center justify-between font-mono">
-              <span style="color: var(--color-primary);">${tip}</span>
-              <span class="text-muted text-[10px]">连接中</span>
-            </div>
-            <div class="sync-progress-track">
-              <div class="sync-progress-fill" style="width: 25%; background: var(--color-primary);"></div>
+          <div class="sync-action-cell-box">
+            <div class="flex items-center justify-end gap-2">
+              <span class="badge badge-success text-xs py-1 px-2">✅ 已成功上架</span>
+              <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">⚡ 再次同步</button>
             </div>
           </div>
         `;
-      } else if (task.stage === 'downloading') {
-        const percent = Math.min(100, Math.max(0, task.percent || 0)).toFixed(1);
-        const dlStr = formatBytes(task.downloaded_bytes);
-        const totalStr = task.total_bytes > 0 ? formatBytes(task.total_bytes) : '流式下载';
-        container.innerHTML = `
-          <div class="sync-progress-container">
-            <div class="text-xs flex items-center justify-between font-mono" style="color: var(--color-primary);">
-              <span>📥 下载中 ${percent}%</span>
-              <span class="text-muted text-[10px]">${dlStr}/${totalStr}</span>
-            </div>
-            <div class="sync-progress-track">
-              <div class="sync-progress-fill" style="width: ${percent}%;"></div>
-            </div>
-            <div class="flex items-center justify-end gap-1 mt-1">
-              <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="pauseSyncTask('${softwareId}')" title="暂停下载">⏸️ 暂停</button>
-              <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="cancelSyncTask('${softwareId}')" title="取消并清理临时分片">⏹️ 取消</button>
-            </div>
-          </div>
-        `;
-      } else if (task.stage === 'paused') {
-        const percent = Math.min(100, Math.max(0, task.percent || 0)).toFixed(1);
-        const dlStr = formatBytes(task.downloaded_bytes);
-        const totalStr = task.total_bytes > 0 ? formatBytes(task.total_bytes) : '已缓存';
-        container.innerHTML = `
-          <div class="sync-progress-container">
-            <div class="text-xs flex items-center justify-between font-mono text-warning">
-              <span>⏸️ 已暂停 ${percent}%</span>
-              <span class="text-muted text-[10px]">${dlStr}/${totalStr}</span>
-            </div>
-            <div class="sync-progress-track">
-              <div class="sync-progress-fill" style="width: ${percent}%; background: var(--color-warning);"></div>
-            </div>
-            <div class="flex items-center justify-end gap-1 mt-1">
-              <button class="btn btn-primary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="resumeSyncTask('${softwareId}')" title="继续断点续传">▶️ 继续</button>
-              <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="cancelSyncTask('${softwareId}')" title="取消并清理临时分片">⏹️ 取消</button>
-            </div>
-          </div>
-        `;
-      } else if (task.stage === 'canceled') {
-        container.innerHTML = `
-          <div class="flex items-center justify-end gap-2">
-            <span class="badge badge-gray text-xs py-1 px-2">⏹️ 已取消</span>
-            <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">⚡ 重新开始</button>
-          </div>
-        `;
-      } else if (task.stage === 'verifying') {
-        container.innerHTML = `
-          <div class="sync-progress-container">
-            <div class="text-xs flex items-center justify-between text-warning font-mono">
-              <span>🔒 校验 SHA256 哈希...</span>
-              <span>99%</span>
-            </div>
-            <div class="sync-progress-track">
-              <div class="sync-progress-fill verifying" style="width: 100%;"></div>
-            </div>
-          </div>
-        `;
-      } else if (task.stage === 'success') {
-        container.innerHTML = `
-          <div class="flex items-center justify-end gap-2">
-            <span class="badge badge-success text-xs py-1 px-2">✅ 已成功上架</span>
-            <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">⚡ 再次同步</button>
-          </div>
-        `;
-      } else if (task.stage === 'failed') {
-        container.innerHTML = `
-          <div class="flex items-center justify-end gap-2">
-            <button class="btn btn-danger btn-sm" onclick="openSyncErrorModal('${softwareId}')" title="点击查看完整失败原因">❌ 失败 (查看详情)</button>
-            <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">🔄 重试</button>
-          </div>
-        `;
+        return;
       }
+
+      if (task.stage === 'failed') {
+        if (container.dataset.domType === 'failed') return;
+        container.dataset.domType = 'failed';
+        container.innerHTML = `
+          <div class="sync-action-cell-box">
+            <div class="flex items-center justify-end gap-2">
+              <button class="btn btn-danger btn-sm" onclick="openSyncErrorModal('${softwareId}')" title="点击查看完整失败原因">❌ 失败 (查看详情)</button>
+              <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">🔄 重试</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (task.stage === 'canceled') {
+        if (container.dataset.domType === 'canceled') return;
+        container.dataset.domType = 'canceled';
+        container.innerHTML = `
+          <div class="sync-action-cell-box">
+            <div class="flex items-center justify-end gap-2">
+              <span class="badge badge-gray text-xs py-1 px-2">⏹️ 已取消</span>
+              <button class="btn btn-secondary btn-sm" onclick="triggerManualSync('${softwareId}')">⚡ 重新开始</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // 3. 动态流转状态：prepare / downloading / paused / verifying
+      const percent = Math.min(100, Math.max(0, task.percent || 0)).toFixed(1);
+      const dlStr = formatBytes(task.downloaded_bytes);
+      const totalStr = task.total_bytes > 0 ? formatBytes(task.total_bytes) : (task.stage === 'paused' ? '已缓存' : '流式下载');
+
+      // 🌟【精细化局部差量更新】：若已经处于 progress 容器结构，只修改 width / text / class，严禁 innerHTML 撕毁重建！
+      if (container.dataset.domType === 'progress') {
+        const fillEl = container.querySelector('.sync-progress-fill');
+        const textTitleEl = container.querySelector('.sync-text-title');
+        const textSizeEl = container.querySelector('.sync-text-size');
+        const actionBtnEl = container.querySelector('.sync-action-btn');
+
+        if (fillEl && textTitleEl && textSizeEl && actionBtnEl) {
+          if (task.stage === 'prepare') {
+            const tip = task.customTip || '⏳ 正在连接官网 CDN...';
+            textTitleEl.innerHTML = `<span style="color: var(--color-primary);">${tip}</span>`;
+            textSizeEl.innerText = '连接中';
+            fillEl.style.width = '25%';
+            fillEl.style.background = 'var(--color-primary)';
+            actionBtnEl.style.display = 'none';
+          } else if (task.stage === 'downloading') {
+            textTitleEl.innerHTML = `<span style="color: var(--color-primary);">📥 下载中 ${percent}%</span>`;
+            textSizeEl.innerText = `${dlStr}/${totalStr}`;
+            fillEl.style.width = `${percent}%`;
+            fillEl.style.background = '';
+            fillEl.className = 'sync-progress-fill';
+            actionBtnEl.style.display = '';
+            actionBtnEl.className = 'btn btn-secondary btn-sm sync-action-btn';
+            actionBtnEl.innerHTML = '⏸️ 暂停';
+            actionBtnEl.title = '暂停下载';
+            actionBtnEl.onclick = () => pauseSyncTask(softwareId);
+          } else if (task.stage === 'paused') {
+            textTitleEl.innerHTML = `<span class="text-warning">⏸️ 已暂停 ${percent}%</span>`;
+            textSizeEl.innerText = `${dlStr}/${totalStr}`;
+            fillEl.style.width = `${percent}%`;
+            fillEl.style.background = 'var(--color-warning)';
+            fillEl.className = 'sync-progress-fill';
+            actionBtnEl.style.display = '';
+            actionBtnEl.className = 'btn btn-primary btn-sm sync-action-btn';
+            actionBtnEl.innerHTML = '▶️ 继续';
+            actionBtnEl.title = '继续断点续传';
+            actionBtnEl.onclick = () => resumeSyncTask(softwareId);
+          } else if (task.stage === 'verifying') {
+            textTitleEl.innerHTML = `<span class="text-warning">🔒 校验 SHA256 哈希...</span>`;
+            textSizeEl.innerText = '99%';
+            fillEl.style.width = '100%';
+            fillEl.className = 'sync-progress-fill verifying';
+            actionBtnEl.style.display = 'none';
+          }
+          return;
+        }
+      }
+
+      // 首次进入 progress 骨架构建
+      container.dataset.domType = 'progress';
+      const isPaused = task.stage === 'paused';
+      const isPrepare = task.stage === 'prepare';
+      const isVerifying = task.stage === 'verifying';
+
+      let titleHtml = `📥 下载中 ${percent}%`;
+      let titleColor = 'color: var(--color-primary);';
+      let fillStyle = `width: ${percent}%;`;
+      let btnHtml = `<button class="btn btn-secondary btn-sm sync-action-btn" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="pauseSyncTask('${softwareId}')" title="暂停下载">⏸️ 暂停</button>`;
+
+      if (isPaused) {
+        titleHtml = `⏸️ 已暂停 ${percent}%`;
+        titleColor = 'color: var(--color-warning);';
+        fillStyle = `width: ${percent}%; background: var(--color-warning);`;
+        btnHtml = `<button class="btn btn-primary btn-sm sync-action-btn" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="resumeSyncTask('${softwareId}')" title="继续断点续传">▶️ 继续</button>`;
+      } else if (isPrepare) {
+        titleHtml = task.customTip || '⏳ 正在连接官网 CDN...';
+        fillStyle = `width: 25%; background: var(--color-primary);`;
+        btnHtml = `<button class="btn btn-secondary btn-sm sync-action-btn" style="display:none; padding: 0.1rem 0.4rem; font-size: 0.7rem;"></button>`;
+      } else if (isVerifying) {
+        titleHtml = `🔒 校验 SHA256 哈希...`;
+        titleColor = 'color: var(--color-warning);';
+        fillStyle = `width: 100%;`;
+        btnHtml = `<button class="btn btn-secondary btn-sm sync-action-btn" style="display:none; padding: 0.1rem 0.4rem; font-size: 0.7rem;"></button>`;
+      }
+
+      container.innerHTML = `
+        <div class="sync-action-cell-box">
+          <div class="sync-progress-container">
+            <div class="text-xs flex items-center justify-between font-mono">
+              <span class="sync-text-title" style="${titleColor}">${titleHtml}</span>
+              <span class="sync-text-size text-muted text-[10px]">${isPrepare ? '连接中' : (isVerifying ? '99%' : `${dlStr}/${totalStr}`)}</span>
+            </div>
+            <div class="sync-progress-track">
+              <div class="sync-progress-fill ${isVerifying ? 'verifying' : ''}" style="${fillStyle}"></div>
+            </div>
+            <div class="flex items-center justify-end gap-1 mt-1">
+              ${btnHtml}
+              <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="cancelSyncTask('${softwareId}')" title="取消并清理临时分片">⏹️ 取消</button>
+            </div>
+          </div>
+        </div>
+      `;
     }
 
     async function pauseSyncTask(softwareId) {
@@ -2355,13 +2428,14 @@
               <div style="margin-top: 3px;">${sizeBadge}</div>
             </td>
             <td style="text-align: center;">${sourceBadge}</td>
-            <td style="text-align: right;" id="${domId}">
-
-              <div class="flex items-center justify-end gap-2">
-                ${isSubscribed 
-                  ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${item.id}', false)">取消订阅</button>` 
-                  : `<button class="btn btn-primary btn-sm" onclick="toggleSyncSubscription('${item.id}', true)">+ 开启同步</button>`}
-                <button class="btn btn-secondary btn-sm" title="单独同步此软件" onclick="triggerManualSync('${item.id}')">⚡ 同步</button>
+            <td style="text-align: right; vertical-align: middle;" id="${domId}" data-dom-type="idle" data-subscribed="${String(isSubscribed)}">
+              <div class="sync-action-cell-box">
+                <div class="flex items-center justify-end gap-2">
+                  ${isSubscribed 
+                    ? `<button class="btn btn-danger btn-sm" onclick="toggleSyncSubscription('${item.id}', false)">取消订阅</button>` 
+                    : `<button class="btn btn-primary btn-sm" onclick="toggleSyncSubscription('${item.id}', true)">+ 开启同步</button>`}
+                  <button class="btn btn-secondary btn-sm" title="单独同步此软件" onclick="triggerManualSync('${item.id}')">⚡ 同步</button>
+                </div>
               </div>
             </td>
           `;
