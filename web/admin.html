@@ -368,15 +368,16 @@
           </div>
         </div>
 
-        <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
-          <div class="flex items-center gap-3">
-            <input type="text" id="syncSearchKeyword" class="form-input" placeholder="搜索软件 ID、名称、发行商..." style="width: 18rem;" oninput="debounceLoadSyncCatalog()">
-            <select id="syncOSFilter" class="form-select" style="width: 9rem;" onchange="loadSyncCatalog(1)">
+        <div class="flex items-center justify-between mb-4 gap-3" style="flex-wrap: nowrap; overflow-x: auto;">
+          <!-- 左侧：搜索与下拉过滤区 (紧凑弹性，绝不折行) -->
+          <div class="flex items-center gap-2.5 flex-shrink-0" style="flex: 1; min-width: 0; max-width: 32rem;">
+            <input type="text" id="syncSearchKeyword" class="form-input" placeholder="搜索软件 ID、名称、发行商..." style="flex: 1; min-width: 140px;" oninput="debounceLoadSyncCatalog()">
+            <select id="syncOSFilter" class="form-select" style="width: 8rem; flex-shrink: 0;" onchange="loadSyncCatalog(1)">
               <option value="">全部操作系统</option>
               <option value="Windows">Windows</option>
               <option value="macOS">macOS</option>
             </select>
-            <select id="syncSourceFilter" class="form-select" style="width: 10.5rem;" onchange="loadSyncCatalog(1)">
+            <select id="syncSourceFilter" class="form-select" style="width: 9.5rem; flex-shrink: 0;" onchange="loadSyncCatalog(1)">
               <option value="">全部元数据源</option>
               <option value="qq_soft">腾讯官方源 (QQSoft)</option>
               <option value="360_soft">360软件宝库 (360Soft)</option>
@@ -384,24 +385,35 @@
               <option value="brew_cask">Homebrew Cask</option>
             </select>
           </div>
-          <div class="flex items-center gap-2">
-            <button class="btn btn-secondary btn-sm" id="topPauseAllBtn" style="display: none;" onclick="pauseAllActiveTasks()" title="暂停所有进行中的下载任务">⏸️ 全部暂停</button>
-            <button class="btn btn-secondary btn-sm" id="topResumeAllBtn" style="display: none;" onclick="resumeAllActiveTasks()" title="恢复所有已暂停的下载任务">▶️ 全部继续</button>
-            <button class="btn btn-primary btn-sm" id="batchSyncBtn" style="display: none;" onclick="batchTriggerSelectedSync()">⚡ 批量同步所选 (<span id="selectedSyncCount">0</span>)</button>
-            <button class="btn btn-secondary btn-sm" id="batchSubscribeBtn" style="display: none;" onclick="batchSubscribeSelectedSync()">+ 批量开启订阅</button>
-            <div style="position: relative; display: inline-block;">
-              <button class="btn btn-primary btn-sm" onclick="toggleCatalogSyncDropdown(event)">
-                📡 抓取官方大盘元数据 ▼
-              </button>
-              <div id="catalogSyncDropdownMenu" class="card p-2 shadow-lg" style="display: none; position: absolute; right: 0; top: 110%; z-index: 100; min-width: 240px; border: 1px solid var(--border-color); background: var(--bg-card); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);">
-                <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('all')">🌟 全量更新所有源 (360/腾讯/Winget)</button>
-                <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('360')">🟢 仅更新 360 软件宝库 (~3,900款)</button>
-                <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('qq')">🔵 仅更新 腾讯软件中心 (~1,500款)</button>
-                <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('winget')">🟣 仅更新 Winget 微软源</button>
-                <button type="button" class="btn btn-secondary btn-sm w-full" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('brew_cask')">🟡 仅更新 Homebrew Cask</button>
+
+          <!-- 右侧：操作区（默认操作组 vs 勾选批量操作组 平滑联动替换，高度与宽度恒定不变） -->
+          <div class="flex items-center gap-2 flex-shrink-0">
+            <!-- 1. 默认常规操作组（未勾选时显示） -->
+            <div id="syncDefaultActionsGroup" class="flex items-center gap-2">
+              <button class="btn btn-secondary btn-sm" id="topPauseAllBtn" style="display: none;" onclick="pauseAllActiveTasks()" title="暂停所有进行中的下载任务">⏸️ 全部暂停</button>
+              <button class="btn btn-secondary btn-sm" id="topResumeAllBtn" style="display: none;" onclick="resumeAllActiveTasks()" title="恢复所有已暂停的下载任务">▶️ 全部继续</button>
+              <div style="position: relative; display: inline-block;">
+                <button class="btn btn-primary btn-sm" onclick="toggleCatalogSyncDropdown(event)">
+                  📡 抓取官方大盘元数据 ▼
+                </button>
+                <div id="catalogSyncDropdownMenu" class="card p-2 shadow-lg" style="display: none; position: absolute; right: 0; top: 110%; z-index: 100; min-width: 240px; border: 1px solid var(--border-color); background: var(--bg-card); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);">
+                  <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('all')">🌟 全量更新所有源 (360/腾讯/Winget)</button>
+                  <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('360')">🟢 仅更新 360 软件宝库 (~3,900款)</button>
+                  <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('qq')">🔵 仅更新 腾讯软件中心 (~1,500款)</button>
+                  <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('winget')">🟣 仅更新 Winget 微软源</button>
+                  <button type="button" class="btn btn-secondary btn-sm w-full" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('brew_cask')">🟡 仅更新 Homebrew Cask</button>
+                </div>
               </div>
+              <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
             </div>
-            <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
+
+            <!-- 2. 勾选专属批量操作组（勾选 ≥1 款软件时联动替换显示，宽度完全契合） -->
+            <div id="syncBatchActionsGroup" class="flex items-center gap-2" style="display: none;">
+              <span class="badge badge-primary font-mono text-xs" style="padding: 0.35rem 0.6rem;">已选 <strong id="selectedSyncCount">0</strong> 款</span>
+              <button class="btn btn-primary btn-sm" onclick="batchTriggerSelectedSync()">⚡ 批量同步</button>
+              <button class="btn btn-secondary btn-sm" onclick="batchSubscribeSelectedSync()">+ 开启订阅</button>
+              <button class="btn btn-secondary btn-sm" onclick="clearAllSyncSelections()" title="取消所有勾选">✖ 取消所选</button>
+            </div>
           </div>
         </div>
 
@@ -3008,10 +3020,24 @@
       const countSpan = document.getElementById('selectedSyncCount');
       if (countSpan) countSpan.innerText = count;
 
-      const batchSyncBtn = document.getElementById('batchSyncBtn');
-      const batchSubBtn = document.getElementById('batchSubscribeBtn');
-      if (batchSyncBtn) batchSyncBtn.style.display = count > 0 ? 'inline-flex' : 'none';
-      if (batchSubBtn) batchSubBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+      const defaultGroup = document.getElementById('syncDefaultActionsGroup');
+      const batchGroup = document.getElementById('syncBatchActionsGroup');
+
+      if (count > 0) {
+        if (defaultGroup) defaultGroup.style.display = 'none';
+        if (batchGroup) batchGroup.style.display = 'flex';
+      } else {
+        if (defaultGroup) defaultGroup.style.display = 'flex';
+        if (batchGroup) batchGroup.style.display = 'none';
+      }
+    }
+
+    function clearAllSyncSelections() {
+      const checkboxes = document.querySelectorAll('.sync-row-checkbox');
+      checkboxes.forEach(cb => cb.checked = false);
+      const master = document.getElementById('syncMasterCheckbox');
+      if (master) master.checked = false;
+      updateSelectedSyncCount();
     }
 
     async function batchTriggerSelectedSync() {
