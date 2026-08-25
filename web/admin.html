@@ -202,15 +202,14 @@
             <thead>
               <tr>
                 <th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllPackagesCheckbox" onchange="toggleSelectAllPackages(this)" title="全选/取消全选"></th>
-                <th style="width: 60px;">ID</th>
-                <th style="min-width: 160px;">所属软件</th>
+                <th style="width: 55px;">ID</th>
+                <th style="min-width: 140px;">所属软件</th>
                 <th style="min-width: 110px;">版本号</th>
-                <th style="min-width: 130px; text-align: center;">系统 / 架构</th>
-                <th style="min-width: 100px; text-align: center;">文件大小</th>
-                <th style="min-width: 90px; text-align: center;">版本类型</th>
-                <th style="min-width: 100px; text-align: center;">文件状态</th>
-                <th style="min-width: 180px;">SHA256 哈希</th>
-                <th style="min-width: 160px; text-align: right;">操作</th>
+                <th style="min-width: 110px; text-align: center;">系统 / 架构</th>
+                <th style="min-width: 90px; text-align: center;">文件大小</th>
+                <th style="min-width: 90px; text-align: center;">文件状态</th>
+                <th style="min-width: 140px;">SHA256 哈希</th>
+                <th style="min-width: 140px; text-align: right;">操作</th>
               </tr>
             </thead>
             <tbody id="adminPackageTableBody"></tbody>
@@ -1535,33 +1534,33 @@
       if (batchBtn) batchBtn.style.display = 'none';
 
       if (adminPackages.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-6 text-muted">暂无版本包数据</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center py-6 text-muted">暂无版本包数据</td></tr>';
         return;
       }
 
       adminPackages.forEach(pkg => {
         const tr = document.createElement('tr');
         const shortSHA = pkg.sha256 ? `${pkg.sha256.substring(0, 8)}...${pkg.sha256.substring(pkg.sha256.length - 6)}` : '-';
+        const tagBadgeHtml = (pkg.tag_type && pkg.tag_type > 1) ? ` ${getTagBadge(pkg.tag_type)}` : '';
 
         tr.innerHTML = `
           <td style="text-align: center;"><input type="checkbox" class="pkg-checkbox" value="${pkg.id}" onchange="updateSelectedPackageCount()"></td>
           <td><code>#${pkg.id}</code></td>
-          <td><b>${pkg.software_name || '软件#'+pkg.software_id}</b></td>
-          <td><b class="text-primary">${pkg.version}</b></td>
-          <td style="text-align: center;"><span class="badge badge-gray">${pkg.os} / ${pkg.arch}</span></td>
-          <td style="text-align: center; font-weight: 500;">${pkg.size}</td>
-          <td style="text-align: center;">${getTagBadge(pkg.tag_type)}</td>
-          <td style="text-align: center;">${getFileStatusBadge(pkg.file_status)}</td>
+          <td><b class="text-truncate" style="max-width: 160px; display: inline-block;" title="${pkg.software_name || ''}">${pkg.software_name || '软件#'+pkg.software_id}</b></td>
+          <td><b class="text-primary font-mono">${pkg.version}</b>${tagBadgeHtml}</td>
+          <td style="text-align: center;"><span class="badge badge-gray font-mono text-xs" style="white-space: nowrap;">${pkg.os} / ${pkg.arch}</span></td>
+          <td style="text-align: center; font-weight: 500; white-space: nowrap;">${pkg.size}</td>
+          <td style="text-align: center; white-space: nowrap;">${getFileStatusBadge(pkg.file_status)}</td>
           <td>
-            <button class="btn btn-secondary btn-sm font-mono text-xs" onclick="copySHA256('${pkg.sha256}', this)" title="点击复制完整哈希: ${pkg.sha256}">
+            <button class="btn btn-secondary btn-sm font-mono text-xs" onclick="copySHA256('${pkg.sha256}', this)" title="点击复制完整哈希: ${pkg.sha256}" style="white-space: nowrap;">
               📋 ${shortSHA}
             </button>
           </td>
           <td style="text-align: right;">
-            <div class="flex items-center justify-end gap-2">
-              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-secondary btn-sm" title="下载测试">📥</a>
-              <button class="btn btn-secondary btn-sm" onclick="checkSinglePackageFile(${pkg.id})" title="单文件检测">🔍 检测</button>
-              <button class="btn btn-danger btn-sm" onclick="deletePackage(${pkg.id})">删除</button>
+            <div class="flex items-center justify-end gap-1">
+              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-secondary btn-sm" title="下载安装包">📥 下载</a>
+              <button class="btn btn-secondary btn-sm" onclick="checkSinglePackageFile(${pkg.id})" title="单文件完整性检测">🔍 体检</button>
+              <button class="btn btn-danger btn-sm" onclick="deletePackage(${pkg.id})" title="删除此版本包">🗑️</button>
             </div>
           </td>
         `;
