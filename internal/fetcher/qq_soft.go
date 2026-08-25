@@ -65,20 +65,25 @@ type QQSoftListPage struct {
 	List  []QQSoftRawItem `json:"list"`
 }
 
-// QQSoftProxyResp 直链查询响应
+// QQSoftProxyItem 腾讯直链软件项
+type QQSoftProxyItem struct {
+	SoftID           interface{} `json:"soft_id"`
+	DisplayName      string      `json:"display_name"`
+	SoftName         string      `json:"soft_name"`
+	VerName          string      `json:"ver_name"`
+	FileName         string      `json:"file_name"`
+	FileSize         interface{} `json:"file_size"`
+	Logo48File       string      `json:"Logo48File"`
+	DownloadHTTPSURL string      `json:"download_https_url"`
+	DownloadURL      string      `json:"download_url"`
+}
+
+// QQSoftProxyResp 直链查询响应 (完全兼容外层/内层 retCode 及各种字段形态)
 type QQSoftProxyResp struct {
 	Code int `json:"code"`
 	Resp struct {
-		SoftList []struct {
-			SoftID           interface{} `json:"soft_id"`
-			SoftName         string      `json:"soft_name"`
-			VerName          string      `json:"ver_name"`
-			FileName         string      `json:"file_name"`
-			FileSize         string      `json:"file_size"`
-			Logo48File       string      `json:"Logo48File"`
-			DownloadHTTPSURL string      `json:"download_https_url"`
-			DownloadURL      string      `json:"download_url"`
-		} `json:"soft_list"`
+		RetCode  int               `json:"retCode"`
+		SoftList []QQSoftProxyItem `json:"soft_list"`
 	} `json:"resp"`
 }
 
@@ -126,12 +131,19 @@ func (f *QQSoftFetcher) handleSyncStart(ctx context.Context, event bus.Event) er
 	return f.Fetch(ctx, payload.BatchID, payload.TargetSoftwareIDs)
 }
 
+// setHeaders 1:1 对齐真实现代浏览器 Fetch 请求标头（完全遵循 credentials: omit 访客模式）
 func (f *QQSoftFetcher) setHeaders(req *http.Request) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36")
-	req.Header.Set("Referer", "https://pc.qq.com/")
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
-	req.Header.Set("Cookie", "RK=4Sq6YHcw5A; ptcz=bc9a526697c5fa73b1ff65832ce51346e3c31e31a7786337193f70f1ad36832c; qq_domain_video_guid_verify=3967101534882ddd; _qimei_uuid42=1a7160c1f38100a9a43130542e56f82f4479d9b4b5; pgv_pvid=8896279058; _qimei_fingerprint=8a9b8edf89986c0756bfa88fc1881d54; _qimei_h38=fded9489a43130542e56f82f0200000e41a716; pgv_info=ssid=s1818069044;")
+	req.Header.Set("Referer", "https://pc.qq.com/")
+	req.Header.Set("Origin", "https://pc.qq.com")
+	req.Header.Set("sec-ch-ua", `"Not=A?Brand";v="99", "Google Chrome";v="151", "Chromium";v="151"`)
+	req.Header.Set("sec-ch-ua-mobile", "?0")
+	req.Header.Set("sec-ch-ua-platform", `"Windows"`)
+	req.Header.Set("sec-fetch-dest", "empty")
+	req.Header.Set("sec-fetch-mode", "cors")
+	req.Header.Set("sec-fetch-site", "same-site")
 }
 
 // Fetch 触发按需换取实时 CDN 直链 (JIT 实时授权，绝不过期)
