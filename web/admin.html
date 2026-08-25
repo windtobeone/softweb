@@ -521,27 +521,62 @@
 
         <!-- Sub-panel 3: 告警通知连通性测试 -->
         <div id="log-subtab-notify" style="display: none;">
-          <div class="card p-6" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); max-width: 680px;">
-            <h4 class="text-base font-bold mb-2">🔔 多渠道告警广播连通性测试</h4>
-            <p class="text-xs text-muted mb-4">点击下方按钮可向当前在 <code>config.yaml</code> 中已开启配置的告警通道（企业微信群机器人、钉钉机器人、飞书机器人、SMTP 邮件）推送一条即时测试消息，用于验证网络连通性与 Webhook 准确性。</p>
+          <!-- 4 宫格通道状态卡片 (与其它页面统一高度 76px) -->
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+            <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px; min-height: 76px; max-height: 76px; overflow: hidden;">
+              <div class="text-xs text-muted" style="white-space: nowrap;">💬 企业微信群机器人</div>
+              <div class="text-base font-bold mt-1 text-truncate" id="notifyStatWeCom"><span class="badge badge-secondary">检测中...</span></div>
+            </div>
+            <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px; min-height: 76px; max-height: 76px; overflow: hidden;">
+              <div class="text-xs text-muted" style="white-space: nowrap;">💬 钉钉群机器人</div>
+              <div class="text-base font-bold mt-1 text-truncate" id="notifyStatDingTalk"><span class="badge badge-secondary">检测中...</span></div>
+            </div>
+            <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px; min-height: 76px; max-height: 76px; overflow: hidden;">
+              <div class="text-xs text-muted" style="white-space: nowrap;">💬 飞书群机器人</div>
+              <div class="text-base font-bold mt-1 text-truncate" id="notifyStatFeiShu"><span class="badge badge-secondary" style="background:rgba(255,255,255,0.1);color:#94a3b8;">未启用</span></div>
+            </div>
+            <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px; min-height: 76px; max-height: 76px; overflow: hidden;">
+              <div class="text-xs text-muted" style="white-space: nowrap;">📧 SMTP 邮件通知</div>
+              <div class="text-base font-bold mt-1 text-truncate" id="notifyStatEmail"><span class="badge badge-secondary" style="background:rgba(255,255,255,0.1);color:#94a3b8;">未启用</span></div>
+            </div>
+          </div>
 
-            <div class="flex flex-col gap-4">
+          <!-- 全宽主操作卡片 (大边框与全屏自适应对齐) -->
+          <div class="card p-6" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); width: 100%;">
+            <div class="flex items-center justify-between mb-4 flex-wrap gap-3 pb-3" style="border-bottom: 1px solid var(--border-color);">
               <div>
-                <label class="form-label">指定测试渠道</label>
-                <select id="notifyTestChannelSelect" class="form-select" style="max-width: 320px;">
-                  <option value="全部已启用通道">📢 全部已启用通道 (企业微信 / 钉钉 / 飞书 / 邮件)</option>
-                  <option value="企业微信机器人 (WeCom)">💬 企业微信群机器人</option>
-                  <option value="钉钉群机器人 (DingTalk)">💬 钉钉群机器人</option>
-                  <option value="飞书群机器人 (FeiShu)">💬 飞书群机器人</option>
-                  <option value="SMTP 邮件通知 (Email)">📧 SMTP 邮件通知</option>
-                </select>
+                <h4 class="text-base font-bold flex items-center gap-2">
+                  <span>🔔 多渠道告警广播与连通性验证</span>
+                  <span class="badge badge-primary text-xs">即时推送</span>
+                </h4>
+                <p class="text-xs text-muted mt-1">向当前已在系统设置中配置的群机器人与邮件通道推送一条即时测试 Markdown 消息，验证网络出口连通性。</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminTab('config')">⚙️ 前往「系统配置中心」修改 Webhook</button>
+            </div>
+
+            <div class="flex flex-col gap-5">
+              <div>
+                <label class="form-label font-bold text-sm mb-2">指定测试目标渠道</label>
+                <div class="flex items-center gap-3 flex-wrap">
+                  <select id="notifyTestChannelSelect" class="form-select" style="min-width: 300px; max-width: 450px;">
+                    <option value="全部已启用通道">📢 全部已启用通道 (企业微信 / 钉钉 / 飞书 / 邮件)</option>
+                    <option value="企业微信机器人 (WeCom)">💬 企业微信群机器人</option>
+                    <option value="钉钉群机器人 (DingTalk)">💬 钉钉群机器人</option>
+                    <option value="飞书群机器人 (FeiShu)">💬 飞书群机器人</option>
+                    <option value="SMTP 邮件通知 (Email)">📧 SMTP 邮件通知</option>
+                  </select>
+                  <button type="button" class="btn btn-primary" id="sendNotifyTestBtn" onclick="triggerNotificationTest()">
+                    🚀 立即发送测试告警消息
+                  </button>
+                </div>
               </div>
 
-              <div class="flex items-center gap-3 mt-2">
-                <button type="button" class="btn btn-primary" id="sendNotifyTestBtn" onclick="triggerNotificationTest()">
-                  🚀 立即发送测试告警消息
-                </button>
-                <span class="text-xs text-muted" id="notifyTestResultTip"></span>
+              <!-- 结果回显控制台 -->
+              <div>
+                <label class="form-label text-xs text-muted mb-1">连通性测试执行回显</label>
+                <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 1rem; min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; color: #e2e8f0; line-height: 1.6;" id="notifyTestResultConsole">
+                  <div class="text-muted">等待触发连通性测试...点击上方「立即发送测试告警消息」开始验证。</div>
+                </div>
               </div>
             </div>
           </div>
@@ -2892,6 +2927,9 @@
         loadSyncLogs(syncLogPage);
       } else if (subTab === 'catalog') {
         startCatalogLogPolling();
+      } else if (subTab === 'notify') {
+        stopCatalogLogPolling();
+        loadNotifyChannelsStatus();
       } else {
         stopCatalogLogPolling();
       }
@@ -3111,18 +3149,51 @@
     }
 
     // --- 3. 告警通知连通性测试 ---
+    async function loadNotifyChannelsStatus() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/config');
+        const c = res.data;
+        const wecomEl = document.getElementById('notifyStatWeCom');
+        const dingtalkEl = document.getElementById('notifyStatDingTalk');
+        const feishuEl = document.getElementById('notifyStatFeiShu');
+        const emailEl = document.getElementById('notifyStatEmail');
+
+        if (wecomEl) {
+          if (c?.notify?.wecom_webhook) {
+            wecomEl.innerHTML = '<span class="badge badge-success">🟢 已配置 Webhook</span>';
+          } else {
+            wecomEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未配置</span>';
+          }
+        }
+        if (dingtalkEl) {
+          if (c?.notify?.dingtalk_webhook) {
+            dingtalkEl.innerHTML = '<span class="badge badge-success">🟢 已配置 Webhook</span>';
+          } else {
+            dingtalkEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未配置</span>';
+          }
+        }
+        if (feishuEl) {
+          feishuEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未启用</span>';
+        }
+        if (emailEl) {
+          emailEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未配置 SMTP</span>';
+        }
+      } catch (err) {
+        console.warn('Failed to load notify status:', err);
+      }
+    }
+
     async function triggerNotificationTest() {
-      const channel = document.getElementById('notifyTestChannelSelect')?.value || '全部通道';
-      const tipSpan = document.getElementById('notifyTestResultTip');
+      const channel = document.getElementById('notifyTestChannelSelect')?.value || '全部已启用通道';
+      const consoleEl = document.getElementById('notifyTestResultConsole');
       const btn = document.getElementById('sendNotifyTestBtn');
 
       if (btn) {
         btn.disabled = true;
-        btn.innerText = '⏳ 正在广播测试消息...';
+        btn.innerText = '⏳ 正在向 Webhook 广播测试消息...';
       }
-      if (tipSpan) {
-        tipSpan.innerText = '正在向 Webhook / SMTP 发送请求...';
-        tipSpan.className = 'text-xs text-muted';
+      if (consoleEl) {
+        consoleEl.innerHTML = `<div class="text-primary font-bold">🚀 [${new Date().toLocaleTimeString()}] 正在向【${channel}】派发测试告警广播...</div>`;
       }
 
       try {
@@ -3131,16 +3202,16 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ channel: channel })
         });
-        showToast(res.msg || '测试告警广播已触发！请检查群机器人或收件箱', 'success');
-        if (tipSpan) {
-          tipSpan.innerText = `✅ 测试消息已成功发出 (${new Date().toLocaleTimeString()})`;
-          tipSpan.className = 'text-xs text-success font-bold';
+        showToast(res.msg || '测试告警广播已成功发出！请检查对应机器人群', 'success');
+        if (consoleEl) {
+          consoleEl.innerHTML += `<div class="text-success mt-1">✅ [${new Date().toLocaleTimeString()}] 广播成功: ${res.msg || '消息已成功推送至机器人网关'}</div>`;
+          consoleEl.innerHTML += `<div class="text-muted text-xs mt-2">💡 请在对应企业微信/钉钉群中查收由「局域网软件源调度引擎」发出的 Markdown 测试卡片。</div>`;
         }
       } catch (err) {
         showToast(err.message, 'error');
-        if (tipSpan) {
-          tipSpan.innerText = `❌ 发送失败: ${err.message}`;
-          tipSpan.className = 'text-xs text-danger';
+        if (consoleEl) {
+          consoleEl.innerHTML += `<div class="text-danger mt-1">❌ [${new Date().toLocaleTimeString()}] 广播异常: ${err.message}</div>`;
+          consoleEl.innerHTML += `<div class="text-muted text-xs mt-2">💡 建议检查「系统配置中心」中的 Webhook 地址格式以及服务器出口外网网络连通性。</div>`;
         }
       } finally {
         if (btn) {
