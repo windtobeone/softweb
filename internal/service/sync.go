@@ -8,6 +8,7 @@ import (
 	"time"
 
 
+	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/model"
 )
@@ -16,13 +17,19 @@ type SyncService struct {
 	db          *database.DB
 	storageSvc  *StorageService
 	softwareSvc *SoftwareService
+	cfg         *config.Config
 }
 
-func NewSyncService(db *database.DB, storageSvc *StorageService, softwareSvc *SoftwareService) *SyncService {
+func NewSyncService(db *database.DB, storageSvc *StorageService, softwareSvc *SoftwareService, cfgs ...*config.Config) *SyncService {
+	var cfg *config.Config
+	if len(cfgs) > 0 {
+		cfg = cfgs[0]
+	}
 	return &SyncService{
 		db:          db,
 		storageSvc:  storageSvc,
 		softwareSvc: softwareSvc,
+		cfg:         cfg,
 	}
 }
 
@@ -249,6 +256,29 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 	return tx.Commit()
 }
 
+func (s *SyncService) getEnabledSources() []string {
+	if s.cfg == nil {
+		return []string{"qq_soft", "360_soft", "winget", "brew_cask", "custom"}
+	}
+	var res []string
+	if s.cfg.Sources.QQSoft.Enabled {
+		res = append(res, "qq_soft")
+	}
+	if s.cfg.Sources.Soft360.Enabled {
+		res = append(res, "360_soft")
+	}
+	if s.cfg.Sources.Winget.Enabled {
+		res = append(res, "winget")
+	}
+	if s.cfg.Sources.BrewCask.Enabled {
+		res = append(res, "brew_cask")
+	}
+	if s.cfg.Sources.Custom.Enabled {
+		res = append(res, "custom")
+	}
+	return res
+}
+
 // ListCatalog 查询软件大盘列表 (支持基于 FTS5 全文索引+BM25 权重排序、名称/ID/别名/标签多维搜索、操作系统过滤、数据源过滤及分页)
 func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, pageSize int) ([]*model.SyncCatalog, int, error) {
 	if page <= 0 {
@@ -300,9 +330,32 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 		conditions = append(conditions, "LOWER(c.os) = LOWER(?)")
 		args = append(args, osFilter)
 	}
+
+	enabledSources := s.getEnabledSources()
+	if len(enabledSources) == 0 {
+		return []*model.SyncCatalog{}, 0, nil
+	}
+
 	if sourceFilter != "" && sourceFilter != "all" {
+		isAllowed := false
+		for _, es := range enabledSources {
+			if es == sourceFilter {
+				isAllowed = true
+				break
+			}
+		}
+		if !isAllowed {
+			return []*model.SyncCatalog{}, 0, nil
+		}
 		conditions = append(conditions, "c.source = ?")
 		args = append(args, sourceFilter)
+	} else {
+		placeholders := make([]string, len(enabledSources))
+		for i, es := range enabledSources {
+			placeholders[i] = "?"
+			args = append(args, es)
+		}
+		conditions = append(conditions, fmt.Sprintf("c.source IN (%s)", strings.Join(placeholders, ", ")))
 	}
 
 	whereClause := ""

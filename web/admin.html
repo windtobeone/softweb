@@ -2064,9 +2064,49 @@
     }
 
     async function loadSyncTab() {
+      await refreshSourceFiltersUI();
       await loadSyncStatus();
       await loadSyncCatalog(1);
       startProgressPolling();
+    }
+
+    async function refreshSourceFiltersUI() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/config');
+        const c = res?.data;
+        if (!c || !c.sources) return;
+
+        const select = document.getElementById('syncSourceFilter');
+        const currentVal = select ? select.value : '';
+        if (select) {
+          select.innerHTML = '<option value="">全部已启用源</option>';
+          if (c.sources.soft360?.enabled) select.innerHTML += '<option value="360_soft">360软件宝库 (360Soft)</option>';
+          if (c.sources.qq_soft?.enabled) select.innerHTML += '<option value="qq_soft">腾讯官方源 (QQSoft)</option>';
+          if (c.sources.winget?.enabled) select.innerHTML += '<option value="winget">Winget (官方)</option>';
+          if (c.sources.brew_cask?.enabled) select.innerHTML += '<option value="brew_cask">Homebrew Cask</option>';
+          select.value = currentVal;
+        }
+
+        const menu = document.getElementById('catalogSyncDropdownMenu');
+        if (menu) {
+          let html = '<button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'all\')">🌟 全量更新所有已开启源</button>';
+          if (c.sources.soft360?.enabled) {
+            html += '<button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'360\')">🟢 仅更新 360 软件宝库</button>';
+          }
+          if (c.sources.qq_soft?.enabled) {
+            html += '<button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'qq\')">🔵 仅更新 腾讯软件中心</button>';
+          }
+          if (c.sources.winget?.enabled) {
+            html += '<button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'winget\')">🟣 仅更新 Winget 微软源</button>';
+          }
+          if (c.sources.brew_cask?.enabled) {
+            html += '<button type="button" class="btn btn-secondary btn-sm w-full" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'brew_cask\')">🟡 仅更新 Homebrew Cask</button>';
+          }
+          menu.innerHTML = html;
+        }
+      } catch (err) {
+        console.warn('Failed to refresh source filter UI:', err);
+      }
     }
 
     async function loadSyncStatus() {
@@ -3252,6 +3292,7 @@
         });
 
         showToast(res.msg || '系统配置已保存并立即生效！', 'success');
+        await refreshSourceFiltersUI();
       } catch (err) {
         showToast('保存配置失败: ' + err.message, 'error');
       }

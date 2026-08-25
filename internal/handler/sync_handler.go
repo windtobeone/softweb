@@ -231,6 +231,18 @@ func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 
+	// 校验目标软件的数据源是否已在系统配置中开启
+	for _, tid := range body.TargetSoftwareIDs {
+		if strings.HasPrefix(tid, "360soft.") && !h.cfg.Sources.Soft360.Enabled {
+			BadRequest(w, fmt.Sprintf("软件 [%s] 所属的 360 软件宝库已在系统设置中禁用，无法同步！", tid))
+			return
+		}
+		if strings.HasPrefix(tid, "qqsoft.") && !h.cfg.Sources.QQSoft.Enabled {
+			BadRequest(w, fmt.Sprintf("软件 [%s] 所属的腾讯软件中心已在系统设置中禁用，无法同步！", tid))
+			return
+		}
+	}
+
 	// 1. 在 API 入口处原子预提升 target 的状态为 prepare，杜绝上一轮残余状态影响
 	for _, tid := range body.TargetSoftwareIDs {
 		downloader.GlobalProgress.Update(tid, &downloader.TaskProgress{
@@ -392,6 +404,26 @@ func (h *SyncHandler) CancelSync(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *SyncHandler) isSourceEnabled(name string) bool {
+	if h.cfg == nil {
+		return true
+	}
+	switch strings.ToLower(name) {
+	case "360_soft", "soft360", "360":
+		return h.cfg.Sources.Soft360.Enabled
+	case "qq_soft", "qq":
+		return h.cfg.Sources.QQSoft.Enabled
+	case "winget":
+		return h.cfg.Sources.Winget.Enabled
+	case "brew_cask", "brew":
+		return h.cfg.Sources.BrewCask.Enabled
+	case "custom":
+		return h.cfg.Sources.Custom.Enabled
+	default:
+		return true
+	}
+}
+
 // RefreshCatalog Web 后台触发全量或定向大盘元数据同步
 // 路由: POST /api/v1/admin/sync/catalog/refresh
 func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
@@ -409,6 +441,11 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 		targetSource = "all"
 	}
 
+	if targetSource != "all" && !h.isSourceEnabled(targetSource) {
+		BadRequest(w, fmt.Sprintf("数据源 [%s] 当前处于禁用状态，请先在「系统配置中心」开启后再同步！", targetSource))
+		return
+	}
+
 	if !h.tracker.Start(targetSource) {
 		BadRequest(w, "大盘元数据同步任务正在后台运行中，请等待其完成...")
 		return
@@ -424,6 +461,13 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 
 		for _, f := range h.fetchers {
 			name := f.Name()
+			if !h.isSourceEnabled(name) {
+				if src == "all" {
+					h.tracker.Log("⏭️ 数据源 [%s] 已在系统设置中禁用 (Enabled=false)，跳过本次采集.", name)
+				}
+				continue
+			}
+
 			shouldRun := false
 			if src == "all" {
 				shouldRun = true

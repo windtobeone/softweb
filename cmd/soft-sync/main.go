@@ -73,7 +73,7 @@ func main() {
 	// 5. 初始化业务组件并挂载到 EventBus
 	storageSvc := service.NewStorageService(cfg)
 	softwareSvc := service.NewSoftwareService(db, storageSvc)
-	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc)
+	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc, cfg)
 
 	// Fetchers: Winget, BrewCask, Custom, QQSoft, Soft360
 	wingetFetcher := fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)

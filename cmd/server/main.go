@@ -72,7 +72,7 @@ func main() {
 	packageSvc := service.NewPackageService(db, storageSvc, softwareSvc)
 	noticeSvc := service.NewNoticeService(db)
 	statsSvc := service.NewStatsService(db, storageSvc)
-	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc)
+	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc, cfg)
 
 	// 4. Initialize EventBus & Automated Sync Pipeline
 	eb := bus.NewEventBus(cfg.Sync.Concurrency * 10)
