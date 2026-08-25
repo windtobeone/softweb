@@ -81,6 +81,7 @@ func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
 	if eb != nil {
 		eb.Subscribe(bus.EventDownloadTaskReady, d.handleDownloadTaskReady)
 		eb.Subscribe(bus.EventDownloadFailed, d.handleDownloadFailedEvent)
+		eb.Subscribe(bus.EventDownloadSucceed, d.handleDownloadSucceedEvent)
 	}
 
 	return d
@@ -253,6 +254,19 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 	// 存入内存任务缓存，供后续毫秒级断点直连使用
 	taskPayloadCache.Store(task.SoftwareID, task)
 
+	// 🚀 立即更新直链并推进为 downloading 准备态，杜绝被看门狗误判超时
+	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
+		TaskID:          task.TaskID,
+		SoftwareID:      task.SoftwareID,
+		SoftwareName:    task.SoftwareName,
+		Version:         task.Version,
+		DownloadURL:     task.DownloadURL,
+		Stage:           "downloading",
+		DownloadedBytes: 0,
+		TotalBytes:      0,
+		Percent:         0.0,
+	})
+
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
@@ -262,6 +276,26 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 		d.executeDownload(ctx, task)
 	}()
 
+	return nil
+}
+
+func (d *Downloader) handleDownloadSucceedEvent(ctx context.Context, event bus.Event) error {
+	payload, ok := event.Payload.(*bus.DownloadSuccessPayload)
+	if !ok || payload == nil || payload.SoftwareID == "" {
+		return nil
+	}
+
+	log.Printf("[Downloader] ✅ 收到成功事件: 软件 [%s (%s) %s] 已成功上架",
+		payload.SoftwareName, payload.SoftwareID, payload.Version)
+
+	GlobalProgress.Update(payload.SoftwareID, &TaskProgress{
+		TaskID:       payload.TaskID,
+		SoftwareID:   payload.SoftwareID,
+		SoftwareName: payload.SoftwareName,
+		Version:      payload.Version,
+		Stage:        "success",
+		Percent:      100.0,
+	})
 	return nil
 }
 

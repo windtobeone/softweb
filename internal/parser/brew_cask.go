@@ -76,6 +76,14 @@ func (p *BrewCaskParser) handleRawMetaReady(ctx context.Context, event bus.Event
 		if p.isAlreadyDownloaded(task.SoftwareID, task.Version, task.Arch, task.SHA256) {
 			log.Printf("[BrewCaskParser] Idempotency: [%s %s %s] already exists with matching SHA256, skipping download.",
 				task.SoftwareName, task.Version, task.Arch)
+			p.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadSucceed, &bus.DownloadSuccessPayload{
+				BatchID:      payload.BatchID,
+				TaskID:       task.TaskID,
+				SoftwareID:   task.SoftwareID,
+				SoftwareName: task.SoftwareName,
+				Version:      task.Version,
+				Arch:         task.Arch,
+			}))
 			continue
 		}
 

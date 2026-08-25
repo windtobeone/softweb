@@ -64,10 +64,18 @@ func (p *QQSoftParser) handleRawMetaReady(ctx context.Context, event bus.Event) 
 		return err
 	}
 
-	// 幂等性判断：如果数据库已存在该版本且文件正常可用
+	// 幂等性判断：如果数据库已存在该版本且文件正常可用，立即向大盘更新为 success 并派发成功事件
 	if p.isAlreadyDownloaded(task.SoftwareName, task.Version, task.Arch) {
-		log.Printf("[QQSoftParser] Idempotency: [%s %s %s] already exists and active, skipping download.",
+		log.Printf("[QQSoftParser] Idempotency: [%s %s %s] already exists and active, setting status to success.",
 			task.SoftwareName, task.Version, task.Arch)
+		p.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadSucceed, &bus.DownloadSuccessPayload{
+			BatchID:      payload.BatchID,
+			TaskID:       task.TaskID,
+			SoftwareID:   task.SoftwareID,
+			SoftwareName: task.SoftwareName,
+			Version:      task.Version,
+			Arch:         task.Arch,
+		}))
 		return nil
 	}
 
