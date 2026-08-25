@@ -219,6 +219,14 @@ func (d *Downloader) Resume(softwareID string) bool {
 
 func (d *Downloader) Cancel(softwareID string) bool {
 	taskPayloadCache.Delete(softwareID)
+	GlobalProgress.MarkCanceled(softwareID)
+	// 同时处理潜在的前缀别名
+	if strings.HasPrefix(softwareID, "360soft.") {
+		GlobalProgress.MarkCanceled(strings.TrimPrefix(softwareID, "360soft."))
+	}
+	if strings.HasPrefix(softwareID, "qqsoft.") {
+		GlobalProgress.MarkCanceled(strings.TrimPrefix(softwareID, "qqsoft."))
+	}
 
 	val, ok := d.activeTasks.Load(softwareID)
 	if ok {
@@ -300,6 +308,13 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 	task, ok := event.Payload.(*bus.DownloadTaskPayload)
 	if !ok || task == nil {
 		return fmt.Errorf("invalid DownloadTaskPayload")
+	}
+
+	// 🛑 核心修复：如果在派发前已被用户取消，直接丢弃
+	if IsTaskCanceled(task.SoftwareID) {
+		log.Printf("[Downloader] 🛑 软件 [%s %s] 在派发前已被用户取消，跳过下载任务创建", task.SoftwareName, task.Version)
+		GlobalProgress.Clear(task.SoftwareID)
+		return nil
 	}
 
 	// 存入内存任务缓存，供后续毫秒级断点直连使用

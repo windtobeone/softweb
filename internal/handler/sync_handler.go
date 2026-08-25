@@ -254,12 +254,54 @@ func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 1. 在 API 入口处原子预提升 target 的状态为 prepare，杜绝上一轮残余状态影响
+	// 1. 在 API 入口处，0ms 瞬间在 GlobalProgress 挂号，并补齐软件名、系统与数据源元数据
 	for _, tid := range body.TargetSoftwareIDs {
+		downloader.GlobalProgress.UnmarkCanceled(tid)
+		if strings.HasPrefix(tid, "360soft.") {
+			downloader.GlobalProgress.UnmarkCanceled(strings.TrimPrefix(tid, "360soft."))
+		}
+		if strings.HasPrefix(tid, "qqsoft.") {
+			downloader.GlobalProgress.UnmarkCanceled(strings.TrimPrefix(tid, "qqsoft."))
+		}
+
+		var name, ver, osName, source string
+		if h.db != nil {
+			_ = h.db.QueryRow(`SELECT name, latest_version, os, source FROM tool_sync_catalog WHERE id = ? LIMIT 1`, tid).Scan(&name, &ver, &osName, &source)
+		}
+		if name == "" {
+			name = tid
+		}
+		if ver == "" {
+			ver = "最新版"
+		}
+		if osName == "" {
+			if strings.HasPrefix(tid, "qqsoft.") || strings.HasPrefix(tid, "360soft.") || (!strings.HasPrefix(tid, "mac.") && strings.Contains(tid, ".")) {
+				osName = "Windows"
+			} else {
+				osName = "macOS"
+			}
+		}
+		if source == "" {
+			if strings.HasPrefix(tid, "qqsoft.") {
+				source = "qq_soft"
+			} else if strings.HasPrefix(tid, "360soft.") {
+				source = "360_soft"
+			} else if strings.Contains(tid, ".") && !strings.Contains(tid, "-") {
+				source = "winget"
+			} else {
+				source = "brew_cask"
+			}
+		}
+
 		downloader.GlobalProgress.Update(tid, &downloader.TaskProgress{
-			SoftwareID: tid,
-			Stage:      "prepare",
-			Percent:    5.0,
+			SoftwareID:   tid,
+			SoftwareName: name,
+			Version:      ver,
+			OS:           osName,
+			Arch:         "x64",
+			Source:       source,
+			Stage:        "prepare",
+			Percent:      0.0,
 		})
 	}
 

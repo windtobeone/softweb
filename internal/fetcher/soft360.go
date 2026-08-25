@@ -19,6 +19,7 @@ import (
 	"softweb/internal/bus"
 	"softweb/internal/config"
 	"softweb/internal/database"
+	"softweb/internal/downloader"
 	"softweb/internal/pinyin"
 	"softweb/internal/service"
 )
@@ -170,6 +171,13 @@ func (f *Soft360Fetcher) Fetch(ctx context.Context, batchID string, targetIDs []
 		pureID := strings.TrimPrefix(rawID, "360soft.")
 		canonicalID := "360soft." + pureID
 
+		// 🛡️ 核心修复：解析前检查是否已被用户取消
+		if downloader.IsTaskCanceled(canonicalID) || downloader.IsTaskCanceled(pureID) || downloader.IsTaskCanceled(rawID) {
+			log.Printf("[Soft360Fetcher] 🛑 软件 [%s] 已被用户取消，跳过网络解析", canonicalID)
+			downloader.GlobalProgress.Clear(canonicalID)
+			continue
+		}
+
 		// 1. 从大盘检索已存的元数据（软件名、详情链接、图标、简介）
 		var swName, latestVer, iconURL, desc, detailURL string
 		err := f.db.QueryRow(`
@@ -184,6 +192,14 @@ func (f *Soft360Fetcher) Fetch(ctx context.Context, batchID string, targetIDs []
 
 		// 2. 访问详情页提取 bu-data 并解密真实直链
 		dlURL, verName, liveDesc, livePlatform := f.getLiveSoftwareDetail(canonicalID, pureID, detailURL, 3)
+
+		// 🛡️ 核心修复：解析后检查是否已被用户取消
+		if downloader.IsTaskCanceled(canonicalID) || downloader.IsTaskCanceled(pureID) || downloader.IsTaskCanceled(rawID) {
+			log.Printf("[Soft360Fetcher] 🛑 软件 [%s] 在抓取后检测到已被取消，丢弃直链", canonicalID)
+			downloader.GlobalProgress.Clear(canonicalID)
+			continue
+		}
+
 		if dlURL == "" {
 			log.Printf("[Soft360Fetcher] ERROR: Failed to get live direct URL for 360 app [%s (%s)]", canonicalID, swName)
 			f.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{

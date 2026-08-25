@@ -26,16 +26,58 @@ type TaskProgress struct {
 
 
 type ProgressTracker struct {
-	mu    sync.RWMutex
-	tasks map[string]*TaskProgress
+	mu          sync.RWMutex
+	tasks       map[string]*TaskProgress
+	canceledMap map[string]time.Time
 }
 
 var GlobalProgress = NewProgressTracker()
 
 func NewProgressTracker() *ProgressTracker {
 	return &ProgressTracker{
-		tasks: make(map[string]*TaskProgress),
+		tasks:       make(map[string]*TaskProgress),
+		canceledMap: make(map[string]time.Time),
 	}
+}
+
+func (pt *ProgressTracker) MarkCanceled(softwareID string) {
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+	if pt.canceledMap == nil {
+		pt.canceledMap = make(map[string]time.Time)
+	}
+	pt.canceledMap[softwareID] = time.Now()
+	delete(pt.tasks, softwareID)
+}
+
+func (pt *ProgressTracker) UnmarkCanceled(softwareID string) {
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+	if pt.canceledMap != nil {
+		delete(pt.canceledMap, softwareID)
+	}
+}
+
+func (pt *ProgressTracker) IsCanceled(softwareID string) bool {
+	pt.mu.RLock()
+	defer pt.mu.RUnlock()
+	if pt.canceledMap == nil {
+		return false
+	}
+	t, ok := pt.canceledMap[softwareID]
+	if !ok {
+		return false
+	}
+	// 5 分钟内保留取消标记，之后自动过期
+	if time.Since(t) > 5*time.Minute {
+		return false
+	}
+	return true
+}
+
+// IsTaskCanceled 全局便捷查询任务是否已被用户取消
+func IsTaskCanceled(softwareID string) bool {
+	return GlobalProgress.IsCanceled(softwareID)
 }
 
 func (pt *ProgressTracker) Update(softwareID string, p *TaskProgress) {

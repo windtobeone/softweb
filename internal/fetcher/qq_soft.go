@@ -17,6 +17,7 @@ import (
 	"softweb/internal/bus"
 	"softweb/internal/config"
 	"softweb/internal/database"
+	"softweb/internal/downloader"
 	"softweb/internal/pinyin"
 	"softweb/internal/service"
 )
@@ -175,6 +176,13 @@ func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 		pureID := strings.TrimPrefix(rawID, "qqsoft.")
 		canonicalID := "qqsoft." + pureID
 
+		// 🛡️ 核心修复：解析前检查是否已被用户取消
+		if downloader.IsTaskCanceled(canonicalID) || downloader.IsTaskCanceled(pureID) || downloader.IsTaskCanceled(rawID) {
+			log.Printf("[QQSoftFetcher] 🛑 软件 [%s] 已被用户取消，跳过网络解析", canonicalID)
+			downloader.GlobalProgress.Clear(canonicalID)
+			continue
+		}
+
 		// 1. 从大盘获取元数据基本信息（软件名、版本、图标）
 		var swName, latestVer, iconURL, desc string
 		err := f.db.QueryRow(`
@@ -189,6 +197,14 @@ func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 
 		// 2. 实时向腾讯请求最新带 Token 的官方 HTTPS 直链及完整细分版本号
 		dlURL, verName, liveLogo := f.getLiveSoftwareDetail(pureID, 3)
+
+		// 🛡️ 核心修复：解析后检查是否已被用户取消
+		if downloader.IsTaskCanceled(canonicalID) || downloader.IsTaskCanceled(pureID) || downloader.IsTaskCanceled(rawID) {
+			log.Printf("[QQSoftFetcher] 🛑 软件 [%s] 在抓取后检测到已被取消，丢弃直链", canonicalID)
+			downloader.GlobalProgress.Clear(canonicalID)
+			continue
+		}
+
 		if dlURL == "" {
 			log.Printf("[QQSoftFetcher] ERROR: Failed to get live download URL for app [%s (%s)]", canonicalID, swName)
 			f.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{

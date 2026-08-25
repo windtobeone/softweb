@@ -10,6 +10,7 @@ import (
 
 	"softweb/internal/bus"
 	"softweb/internal/database"
+	"softweb/internal/downloader"
 )
 
 type Soft360MetaPayload struct {
@@ -77,6 +78,13 @@ func (p *Soft360Parser) handleRawMetaReady(ctx context.Context, event bus.Event)
 			Version:      task.Version,
 			Arch:         task.Arch,
 		}))
+		return nil
+	}
+
+	// 🛡️ 核心修复：如果在解析后准备派发前已被用户取消，直接丢弃
+	if downloader.IsTaskCanceled(task.SoftwareID) {
+		log.Printf("[Soft360Parser] 🛑 软件 [%s] 已被用户取消，跳过派发下载任务", task.SoftwareID)
+		downloader.GlobalProgress.Clear(task.SoftwareID)
 		return nil
 	}
 

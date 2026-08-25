@@ -3112,10 +3112,18 @@
       const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) return;
       showToast(`正在批量取消选中的 ${ids.length} 款软件任务...`, 'warning');
+      ids.forEach(id => {
+        syncProgressMap.delete(id);
+        optimisticLocks.set(id, { stage: null, expiresAt: Date.now() + 3000 });
+        renderRowActionOrProgress(id, null);
+      });
+      clearAllSyncSelections();
       for (const id of ids) {
         await cancelSyncTask(id);
       }
-      clearAllSyncSelections();
+      if (isOnlyShowActiveTasks) {
+        await loadSyncCatalog(1);
+      }
     }
 
     async function batchTriggerSelectedSync() {
@@ -3129,8 +3137,9 @@
         syncProgressMap.set(id, {
           software_id: id,
           stage: 'prepare',
-          percent: 10
+          percent: 0
         });
+        optimisticLocks.set(id, { stage: 'prepare', expiresAt: Date.now() + 3000 });
         renderRowActionOrProgress(id, syncProgressMap.get(id));
       });
 
