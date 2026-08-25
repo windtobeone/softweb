@@ -142,15 +142,25 @@ func (d *Downloader) Resume(softwareID string) bool {
 		act.mu.Unlock()
 	}
 
-	// 🚀 原子预先提升状态为 prepare/downloading，确保任何毫秒级轮询读到的都是最新状态！
+	var currentPct float64 = 0
+	var dlBytes, totBytes int64
+	if oldP, ok := GlobalProgress.Get(softwareID); ok && oldP != nil {
+		currentPct = oldP.Percent
+		dlBytes = oldP.DownloadedBytes
+		totBytes = oldP.TotalBytes
+	}
+
+	// 🚀 原子预先提升状态为 downloading，并 100% 沿用真实进度与分片大小，彻底消除 50% 假数据跳变！
 	GlobalProgress.Update(softwareID, &TaskProgress{
-		TaskID:       task.TaskID,
-		SoftwareID:   task.SoftwareID,
-		SoftwareName: task.SoftwareName,
-		Version:      task.Version,
-		DownloadURL:  task.DownloadURL,
-		Stage:        "downloading",
-		Percent:      50.0,
+		TaskID:          task.TaskID,
+		SoftwareID:      task.SoftwareID,
+		SoftwareName:    task.SoftwareName,
+		Version:         task.Version,
+		DownloadURL:     task.DownloadURL,
+		Stage:           "downloading",
+		DownloadedBytes: dlBytes,
+		TotalBytes:      totBytes,
+		Percent:         currentPct,
 	})
 
 	log.Printf("[Downloader] ⚡ [内存直连续传] 软件 [%s %s] 直接拉起 HTTP Range 断点续传流 (0ms)", task.SoftwareName, task.Version)
@@ -405,15 +415,24 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	if err != nil {
 		if act.isPaused {
 			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s]", task.SoftwareName, task.Version)
+			var currentPct float64 = 0
+			var totBytes int64 = existingBytes
+			if oldP, ok := GlobalProgress.Get(task.SoftwareID); ok && oldP != nil {
+				currentPct = oldP.Percent
+				if oldP.TotalBytes > 0 {
+					totBytes = oldP.TotalBytes
+				}
+			}
 			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
 				TaskID:          task.TaskID,
 				SoftwareID:      task.SoftwareID,
 				SoftwareName:    task.SoftwareName,
 				Version:         task.Version,
+				DownloadURL:     task.DownloadURL,
 				Stage:           "paused",
 				DownloadedBytes: existingBytes,
-				TotalBytes:      existingBytes,
-				Percent:         50.0,
+				TotalBytes:      totBytes,
+				Percent:         currentPct,
 			})
 			return
 		}

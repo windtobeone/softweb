@@ -2110,8 +2110,8 @@
     }
 
     async function pauseSyncTask(softwareId) {
-      // 0ms 乐观更新：瞬间在界面上将状态设为暂停
-      const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 50 };
+      // 0ms 乐观更新：瞬间在界面上将状态设为暂停（完全保留当前真实进度百分比）
+      const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 0 };
       p.stage = 'paused';
       syncProgressMap.set(softwareId, p);
       optimisticLocks.set(softwareId, { stage: 'paused', expiresAt: Date.now() + 1200 });
@@ -2132,8 +2132,8 @@
     }
 
     async function resumeSyncTask(softwareId) {
-      // 0ms 乐观更新：瞬间在界面上显示恢复连接中，给用户最强确定感
-      const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 50 };
+      // 0ms 乐观更新：瞬间在界面上显示恢复连接中（完全保留当前真实进度百分比）
+      const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 0 };
       p.stage = 'prepare';
       p.customTip = '⏳ 正在恢复断点续传...';
       syncProgressMap.set(softwareId, p);

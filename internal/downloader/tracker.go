@@ -60,6 +60,18 @@ func (pt *ProgressTracker) GetAll() []*TaskProgress {
 	return list
 }
 
+func (pt *ProgressTracker) Get(softwareID string) (*TaskProgress, bool) {
+	pt.mu.RLock()
+	defer pt.mu.RUnlock()
+	p, ok := pt.tasks[softwareID]
+	if !ok || p == nil {
+		return nil, false
+	}
+	// 返回副本防止外部并发修改
+	cp := *p
+	return &cp, true
+}
+
 func (pt *ProgressTracker) Clear(softwareID string) {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()

@@ -287,11 +287,20 @@ func (h *SyncHandler) ResumeSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. 若内存未命中缓存，原子预先提升状态并走常规调度器异步重新拉起
+	// 2. 若内存未命中缓存，原子预先提升状态并走常规调度器异步重新拉起（完整保留已有进度）
+	var currentPct float64 = 0
+	var dlBytes, totBytes int64
+	if oldP, ok := downloader.GlobalProgress.Get(body.SoftwareID); ok && oldP != nil {
+		currentPct = oldP.Percent
+		dlBytes = oldP.DownloadedBytes
+		totBytes = oldP.TotalBytes
+	}
 	downloader.GlobalProgress.Update(body.SoftwareID, &downloader.TaskProgress{
-		SoftwareID: body.SoftwareID,
-		Stage:      "prepare",
-		Percent:    10.0,
+		SoftwareID:      body.SoftwareID,
+		Stage:           "prepare",
+		DownloadedBytes: dlBytes,
+		TotalBytes:      totBytes,
+		Percent:         currentPct,
 	})
 
 	bgCtx := context.Background()
