@@ -8,6 +8,10 @@
   <script src="/static/js/app.js?v=2.2"></script>
 
   <style>
+    html {
+      scrollbar-gutter: stable;
+      overflow-y: scroll;
+    }
     .sync-action-cell-box {
       min-width: 220px;
       min-height: 52px;
@@ -1216,7 +1220,14 @@
       }
     }
 
-    function switchTab(tabName, btn = null) {
+    let currentActiveTab = 'software';
+
+    function switchTab(tabName, btn = null, force = false) {
+      if (currentActiveTab === tabName && !force) {
+        return; // 防重入：重复点击当前已激活页面时不进行无意义的 DOM 销毁和重新拉取
+      }
+      currentActiveTab = tabName;
+
       document.querySelectorAll('#adminTabs .tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
 
@@ -2633,7 +2644,14 @@
       const source = document.getElementById('syncSourceFilter')?.value || '';
 
       const tbody = document.getElementById('adminSyncCatalogTableBody');
-      if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">正在载入大盘数据...</td></tr>';
+      if (tbody) {
+        if (tbody.children.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-muted">⏳ 正在载入大盘数据...</td></tr>';
+        } else {
+          tbody.style.opacity = '0.5';
+          tbody.style.pointerEvents = 'none';
+        }
+      }
 
       try {
         const url = `/api/v1/admin/sync/catalog?keyword=${encodeURIComponent(keyword)}&os=${encodeURIComponent(os)}&source=${encodeURIComponent(source)}&page=${page}&page_size=${syncPageSize}`;
@@ -2656,6 +2674,8 @@
         document.getElementById('syncCatalogNextBtn').disabled = page >= Math.ceil(syncTotalCount / syncPageSize);
 
         if (!tbody) return;
+        tbody.style.opacity = '1';
+        tbody.style.pointerEvents = 'auto';
         tbody.innerHTML = '';
 
         const master = document.getElementById('syncMasterCheckbox');
@@ -2948,7 +2968,12 @@
       const tbody = document.getElementById('downloadLogTableBody');
       if (!tbody) return;
 
-      tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-muted">⏳ 正在加载下载审计数据...</td></tr>`;
+      if (tbody.children.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-muted">⏳ 正在加载下载审计数据...</td></tr>`;
+      } else {
+        tbody.style.opacity = '0.5';
+        tbody.style.pointerEvents = 'none';
+      }
 
       try {
         const url = `/api/v1/admin/logs/download?keyword=${encodeURIComponent(keyword)}&page=${page}&page_size=${downloadLogPageSize}`;
@@ -2956,6 +2981,9 @@
         const data = res.data || {};
         const list = data.list || [];
         downloadLogTotal = data.total || 0;
+
+        tbody.style.opacity = '1';
+        tbody.style.pointerEvents = 'auto';
 
         // 渲染统计指标
         if (data.stats) {
@@ -2993,6 +3021,8 @@
 
         updateDownloadLogPagination();
       } catch (err) {
+        tbody.style.opacity = '1';
+        tbody.style.pointerEvents = 'auto';
         tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-danger">加载失败: ${err.message}</td></tr>`;
       }
     }
@@ -3054,7 +3084,12 @@
       const tbody = document.getElementById('syncLogTableBody');
       if (!tbody) return;
 
-      tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-muted">⏳ 正在加载同步任务日志...</td></tr>`;
+      if (tbody.children.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-muted">⏳ 正在加载同步任务日志...</td></tr>`;
+      } else {
+        tbody.style.opacity = '0.5';
+        tbody.style.pointerEvents = 'none';
+      }
 
       try {
         const url = `/api/v1/admin/logs/sync?keyword=${encodeURIComponent(keyword)}&status=${encodeURIComponent(status)}&page=${page}&page_size=${syncLogPageSize}`;
@@ -3062,6 +3097,9 @@
         const data = res.data || {};
         const list = data.list || [];
         syncLogTotal = data.total || 0;
+
+        tbody.style.opacity = '1';
+        tbody.style.pointerEvents = 'auto';
 
         // 渲染统计指标
         if (data.stats) {
