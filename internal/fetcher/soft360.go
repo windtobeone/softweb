@@ -457,13 +457,14 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 
 				time.Sleep(300 * time.Millisecond)
 			}
+			LogProgress("⏳ [Soft360Fetcher] 分类 [%s] 采集完成 (当前累计 %d 款软件)", catName, len(catalogMap))
 		}(catSlug, catName)
 	}
 
 	wg.Wait()
 
 	totalCollected := len(catalogMap)
-	log.Printf("[Soft360Fetcher] Collected %d unique 360 apps. Batch inserting to SQLite...", totalCollected)
+	LogProgress("💾 [Soft360Fetcher] 19 个分类全部采集完毕，共 %d 款 360 软件。正在批量写入 SQLite...", totalCollected)
 
 	tx, err := f.db.Begin()
 	if err != nil {

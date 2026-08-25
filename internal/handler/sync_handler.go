@@ -75,12 +75,14 @@ type SyncHandler struct {
 }
 
 func NewSyncHandler(cfg *config.Config, syncSvc *service.SyncService, scheduler *scheduler.Scheduler, fetchers ...fetcher.Fetcher) *SyncHandler {
+	tracker := &CatalogSyncTracker{}
+	fetcher.SetGlobalLogFunc(tracker.Log)
 	return &SyncHandler{
 		cfg:       cfg,
 		syncSvc:   syncSvc,
 		scheduler: scheduler,
 		fetchers:  fetchers,
-		tracker:   &CatalogSyncTracker{},
+		tracker:   tracker,
 	}
 }
 

@@ -463,15 +463,13 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 				}
 				time.Sleep(120 * time.Millisecond)
 			}
-			log.Printf("[QQSoftFetcher] Finished category [%-4s (%2d)]: successfully collected %d/%d items",
-				cname, cid, fetchedInCat, catTotal)
+			LogProgress("⏳ [QQSoftFetcher] 分类 [%s] 扫描完成: 采集到 %d/%d 款软件", cname, fetchedInCat, catTotal)
 		}(catID, catName)
 	}
 
 	wg.Wait()
 
-	log.Printf("[QQSoftFetcher] Collected %d unique software items from 17 categories in %v. Writing to SQLite...",
-		len(catalogMap), time.Since(startTime))
+	LogProgress("💾 [QQSoftFetcher] 17 个分类全部采集完毕，共 %d 款软件。正在批量写入 SQLite...", len(catalogMap))
 
 
 	// 批量写入 SQLite 数据库
