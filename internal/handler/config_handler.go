@@ -1,0 +1,172 @@
+package handler
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"sync"
+
+	"softweb/internal/config"
+	"softweb/internal/scheduler"
+
+	"gopkg.in/yaml.v3"
+)
+
+type ConfigHandler struct {
+	mu         sync.Mutex
+	configPath string
+	cfg        *config.Config
+	scheduler  *scheduler.Scheduler
+}
+
+func NewConfigHandler(configPath string, cfg *config.Config, scheduler *scheduler.Scheduler) *ConfigHandler {
+	return &ConfigHandler{
+		configPath: configPath,
+		cfg:        cfg,
+		scheduler:  scheduler,
+	}
+}
+
+// ConfigDTO 用于安全传输给前端的配置对象（脱敏机密字段）
+type ConfigDTO struct {
+	Server struct {
+		Host string `json:"host"`
+		Port int    `json:"port"`
+	} `json:"server"`
+	Storage struct {
+		RootDir         string `json:"root_dir"`
+		IncomingDir     string `json:"incoming_dir"`
+		DBPath          string `json:"db_path"`
+		MaxUploadSizeMB int64  `json:"max_upload_size_mb"`
+		IconsDir        string `json:"icons_dir"`
+	} `json:"storage"`
+	Sync struct {
+		Cron                string `json:"cron"`
+		Concurrency         int    `json:"concurrency"`
+		KeepVersionsDefault int    `json:"keep_versions_default"`
+		Proxy               string `json:"proxy"`
+	} `json:"sync"`
+	Sources struct {
+		Soft360 struct {
+			Enabled bool `json:"enabled"`
+		} `json:"soft360"`
+		QQSoft struct {
+			Enabled bool `json:"enabled"`
+		} `json:"qq_soft"`
+		Winget struct {
+			Enabled bool `json:"enabled"`
+		} `json:"winget"`
+		BrewCask struct {
+			Enabled bool `json:"enabled"`
+		} `json:"brew_cask"`
+		Custom struct {
+			Enabled bool `json:"enabled"`
+		} `json:"custom"`
+	} `json:"sources"`
+	Notify struct {
+		WeComWebhook    string `json:"wecom_webhook"`
+		DingTalkWebhook string `json:"dingtalk_webhook"`
+	} `json:"notify"`
+}
+
+// GetConfig 获取当前系统配置 (GET /api/v1/admin/config)
+func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	dto := ConfigDTO{}
+	dto.Server.Host = h.cfg.Server.Host
+	dto.Server.Port = h.cfg.Server.Port
+
+	dto.Storage.RootDir = h.cfg.Storage.RootDir
+	dto.Storage.IncomingDir = h.cfg.Storage.IncomingDir
+	dto.Storage.DBPath = h.cfg.Storage.DBPath
+	dto.Storage.MaxUploadSizeMB = h.cfg.Storage.MaxUploadSizeMB
+	dto.Storage.IconsDir = h.cfg.Storage.IconsDir
+
+	dto.Sync.Cron = h.cfg.Sync.Cron
+	dto.Sync.Concurrency = h.cfg.Sync.Concurrency
+	dto.Sync.KeepVersionsDefault = h.cfg.Sync.KeepVersionsDefault
+	dto.Sync.Proxy = h.cfg.Sync.Proxy
+
+	dto.Sources.Soft360.Enabled = h.cfg.Sources.Soft360.Enabled
+	dto.Sources.QQSoft.Enabled = h.cfg.Sources.QQSoft.Enabled
+	dto.Sources.Winget.Enabled = h.cfg.Sources.Winget.Enabled
+	dto.Sources.BrewCask.Enabled = h.cfg.Sources.BrewCask.Enabled
+	dto.Sources.Custom.Enabled = h.cfg.Sources.Custom.Enabled
+
+	dto.Notify.WeComWebhook = h.cfg.Notify.WeComWebhook
+	dto.Notify.DingTalkWebhook = h.cfg.Notify.DingTalkWebhook
+
+	Success(w, dto)
+}
+
+// UpdateConfig 保存并热应用系统配置 (PUT /api/v1/admin/config)
+func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut && r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req ConfigDTO
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		BadRequest(w, "invalid json payload: "+err.Error())
+		return
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	// 1. 验证关键参数
+	if req.Sync.Concurrency <= 0 {
+		req.Sync.Concurrency = 3
+	}
+	if req.Sync.KeepVersionsDefault <= 0 {
+		req.Sync.KeepVersionsDefault = 2
+	}
+	if req.Sync.Cron == "" {
+		req.Sync.Cron = "0 2 * * *"
+	}
+
+	// 2. 更新内存对象
+	h.cfg.Sync.Cron = req.Sync.Cron
+	h.cfg.Sync.Concurrency = req.Sync.Concurrency
+	h.cfg.Sync.KeepVersionsDefault = req.Sync.KeepVersionsDefault
+	h.cfg.Sync.Proxy = req.Sync.Proxy
+
+	h.cfg.Sources.Soft360.Enabled = req.Sources.Soft360.Enabled
+	h.cfg.Sources.QQSoft.Enabled = req.Sources.QQSoft.Enabled
+	h.cfg.Sources.Winget.Enabled = req.Sources.Winget.Enabled
+	h.cfg.Sources.BrewCask.Enabled = req.Sources.BrewCask.Enabled
+	h.cfg.Sources.Custom.Enabled = req.Sources.Custom.Enabled
+
+	h.cfg.Notify.WeComWebhook = req.Notify.WeComWebhook
+	h.cfg.Notify.DingTalkWebhook = req.Notify.DingTalkWebhook
+
+	// 3. 安全写回磁盘 config.yaml
+	yamlBytes, err := yaml.Marshal(h.cfg)
+	if err != nil {
+		ServerError(w, "failed to marshal yaml: "+err.Error())
+		return
+	}
+
+	targetConfigPath := h.configPath
+	if targetConfigPath == "" {
+		targetConfigPath = "config.yaml"
+	}
+
+	if err := os.WriteFile(targetConfigPath, yamlBytes, 0644); err != nil {
+		ServerError(w, "failed to write config.yaml to disk: "+err.Error())
+		return
+	}
+
+	log.Printf("[ConfigHandler] Configuration successfully updated and saved to %s", targetConfigPath)
+	SuccessMsg(w, fmt.Sprintf("系统配置已成功保存并立即生效（已安全写回 %s）", targetConfigPath), nil)
+}

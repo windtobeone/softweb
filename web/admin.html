@@ -144,6 +144,7 @@
         <button class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)">📢 公告管理</button>
         <button class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)">🔄 自动化同步大盘</button>
         <button class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)">📜 日志与审计中心</button>
+        <button class="tab-btn" data-tab="config" onclick="switchTab('config', this)">⚙️ 系统配置中心</button>
       </div>
 
 
@@ -344,7 +345,19 @@
           <div class="flex items-center gap-2">
             <button class="btn btn-primary btn-sm" id="batchSyncBtn" style="display: none;" onclick="batchTriggerSelectedSync()">⚡ 批量同步所选 (<span id="selectedSyncCount">0</span>)</button>
             <button class="btn btn-secondary btn-sm" id="batchSubscribeBtn" style="display: none;" onclick="batchSubscribeSelectedSync()">+ 批量开启订阅</button>
-            <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)">🔄 刷新大盘列表</button>
+            <div style="position: relative; display: inline-block;">
+              <button class="btn btn-primary btn-sm" onclick="toggleCatalogSyncDropdown(event)">
+                📡 抓取官方大盘元数据 ▼
+              </button>
+              <div id="catalogSyncDropdownMenu" class="card p-2 shadow-lg" style="display: none; position: absolute; right: 0; top: 110%; z-index: 100; min-width: 240px; border: 1px solid var(--border-color); background: var(--bg-card); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);">
+                <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('all')">🌟 全量更新所有源 (360/腾讯/Winget)</button>
+                <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('360')">🟢 仅更新 360 软件宝库 (~3,900款)</button>
+                <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('qq')">🔵 仅更新 腾讯软件中心 (~1,500款)</button>
+                <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('winget')">🟣 仅更新 Winget 微软源</button>
+                <button type="button" class="btn btn-secondary btn-sm w-full" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('brew_cask')">🟡 仅更新 Homebrew Cask</button>
+              </div>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
           </div>
         </div>
 
@@ -532,6 +545,126 @@
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- Tab 8: 系统配置中心 -->
+      <div id="tab-config" class="tab-content" style="display: none;">
+        <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <div>
+            <h3 class="text-lg font-bold">⚙️ 系统运行与数据源配置中心</h3>
+            <p class="text-xs text-muted mt-1">可视化在线修改系统核心配置，保存后将自动安全写回 <code>config.yaml</code> 并实时热生效，无需重启服务器。</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="loadSystemConfig()">🔄 重新载入</button>
+            <button type="button" class="btn btn-primary" onclick="saveSystemConfig(event)">💾 保存并应用配置</button>
+          </div>
+        </div>
+
+        <form id="systemConfigForm" onsubmit="saveSystemConfig(event)" class="flex flex-col gap-6">
+          
+          <!-- 1. 自动化同步与调度设置 -->
+          <div class="card p-5" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+            <h4 class="text-base font-bold mb-3 flex items-center gap-2">
+              <span>⏰</span> 自动化同步与调度设置
+            </h4>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label class="form-label font-semibold">自动同步巡检周期 (Cron 表达式)</label>
+                <input type="text" id="cfgSyncCron" class="form-input font-mono" placeholder="0 2 * * *" required>
+                <div class="flex items-center gap-1 mt-2 flex-wrap text-xs">
+                  <span class="text-muted">快捷预设:</span>
+                  <button type="button" class="btn btn-secondary btn-sm py-0 px-2" style="font-size:0.75rem;" onclick="setCronPreset('0 2 * * *')">每天凌晨2点</button>
+                  <button type="button" class="btn btn-secondary btn-sm py-0 px-2" style="font-size:0.75rem;" onclick="setCronPreset('0 */4 * * *')">每4小时</button>
+                  <button type="button" class="btn btn-secondary btn-sm py-0 px-2" style="font-size:0.75rem;" onclick="setCronPreset('0 0,12 * * *')">每天两次(0点/12点)</button>
+                  <button type="button" class="btn btn-secondary btn-sm py-0 px-2" style="font-size:0.75rem;" onclick="setCronPreset('*/30 * * * *')">每30分钟</button>
+                </div>
+              </div>
+
+              <div>
+                <label class="form-label font-semibold">最大下载并发协程数</label>
+                <input type="number" id="cfgSyncConcurrency" class="form-input" min="1" max="10" placeholder="3" required>
+                <span class="text-xs text-muted">建议 3~5 并发，防止抢占局域网出口带宽或触发源站频控</span>
+              </div>
+
+              <div>
+                <label class="form-label font-semibold">历史版本默认保留数</label>
+                <input type="number" id="cfgSyncKeepVersions" class="form-input" min="1" max="10" placeholder="2" required>
+                <span class="text-xs text-muted">每个软件本地保留的最大稳定版文件数，超出自动淘汰老旧包</span>
+              </div>
+
+              <div>
+                <label class="form-label font-semibold">网络代理配置 (可选)</label>
+                <input type="text" id="cfgSyncProxy" class="form-input font-mono" placeholder="如 http://127.0.0.1:7890，留空表示直连">
+                <span class="text-xs text-muted">用于拉取 GitHub Winget 或海外源时的可选代理</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 多平台官方数据源开关 -->
+          <div class="card p-5" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+            <h4 class="text-base font-bold mb-3 flex items-center gap-2">
+              <span>🌐</span> 多平台官方数据源启闭开关
+            </h4>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+                <div>
+                  <div class="font-bold text-sm">360 软件宝库 (360Soft)</div>
+                  <div class="text-xs text-muted">国内优质官方直源，覆盖 19 个纯净生产力分类 (~3,900+ 款)</div>
+                </div>
+                <input type="checkbox" id="cfgSourceSoft360" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+
+              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+                <div>
+                  <div class="font-bold text-sm">腾讯软件中心 (QQSoft)</div>
+                  <div class="text-xs text-muted">腾讯官方 CDN 极速源，覆盖 17 个核心软件大类 (~1,500+ 款)</div>
+                </div>
+                <input type="checkbox" id="cfgSourceQQSoft" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+
+              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+                <div>
+                  <div class="font-bold text-sm">Winget 微软官方源</div>
+                  <div class="text-xs text-muted">微软官方开源 Windows 包管理仓库 (~5,000+ 款)</div>
+                </div>
+                <input type="checkbox" id="cfgSourceWinget" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+
+              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+                <div>
+                  <div class="font-bold text-sm">Homebrew Cask 镜像源</div>
+                  <div class="text-xs text-muted">macOS 与跨平台软件全量官方 Cask 目录 (~5,000+ 款)</div>
+                </div>
+                <input type="checkbox" id="cfgSourceBrewCask" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. 告警通知 Webhook 配置 -->
+          <div class="card p-5" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+            <h4 class="text-base font-bold mb-3 flex items-center gap-2">
+              <span>🔔</span> 异常告警与自动化推送 Webhook
+            </h4>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label class="form-label font-semibold">企业微信群机器人 Webhook</label>
+                <input type="url" id="cfgNotifyWeCom" class="form-input font-mono" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
+                <span class="text-xs text-muted">同步失败或异常时自动向企业微信群推送告警卡片</span>
+              </div>
+
+              <div>
+                <label class="form-label font-semibold">钉钉群机器人 Webhook</label>
+                <input type="url" id="cfgNotifyDingTalk" class="form-input font-mono" placeholder="https://oapi.dingtalk.com/robot/send?access_token=...">
+                <span class="text-xs text-muted">同步失败或异常时自动向钉钉群推送通知</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-3">
+            <button type="submit" class="btn btn-primary">💾 保存并立即生效配置</button>
+          </div>
+
+        </form>
       </div>
 
     </div>
@@ -885,6 +1018,30 @@
         <button type="button" class="btn btn-primary btn-sm" id="syncErrorRetryBtn" onclick="">🔄 立即重试同步</button>
       </div>
     </div>
+  <!-- Catalog Sync Real-time Log Modal -->
+  <div id="catalogSyncLogModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-content p-6" style="max-width: 800px; width: 95%;">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">📡</span>
+          <h3 class="text-lg font-bold">官方大盘元数据采集与同步控制台</h3>
+          <span id="catalogSyncModalStatusBadge" class="badge badge-primary">准备中...</span>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeCatalogSyncModal()">✕ 关闭</button>
+      </div>
+
+      <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 1rem; height: 380px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; color: #e2e8f0; line-height: 1.6;" id="catalogSyncLogConsole">
+        <div class="text-muted">正在准备连接日志流...</div>
+      </div>
+
+      <div class="flex items-center justify-between mt-4">
+        <div class="text-xs text-muted" id="catalogSyncLogFooterTip">💡 正在采集官方分类目录并写入 SQLite，请稍候...</div>
+        <div class="flex items-center gap-2">
+          <button class="btn btn-secondary btn-sm" onclick="clearCatalogSyncLocalLogs()">清屏</button>
+          <button class="btn btn-primary btn-sm" id="catalogSyncModalDoneBtn" style="display: none;" onclick="closeCatalogSyncModal(); loadSyncCatalog(1);">✅ 完成并刷新大盘列表</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -990,6 +1147,7 @@
       if (tabName === 'software') loadAdminSoftwares();
       if (tabName === 'sync') loadSyncTab();
       if (tabName === 'logs') loadLogsTab();
+      if (tabName === 'config') loadSystemConfig();
     }
 
 
@@ -2886,6 +3044,216 @@
           btn.disabled = false;
           btn.innerText = '🚀 立即发送测试告警消息';
         }
+      }
+    }
+
+    // ==========================================
+    // 4. 官方大盘元数据采集与实时日志控制台
+    // ==========================================
+    let catalogSyncLogTimer = null;
+
+    function toggleCatalogSyncDropdown(e) {
+      if (e) e.stopPropagation();
+      const menu = document.getElementById('catalogSyncDropdownMenu');
+      if (menu) {
+        menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('catalogSyncDropdownMenu');
+      if (menu && menu.style.display === 'block') {
+        if (!e.target.closest('#catalogSyncDropdownMenu') && !e.target.closest('button[onclick*="toggleCatalogSyncDropdown"]')) {
+          menu.style.display = 'none';
+        }
+      }
+    });
+
+    async function triggerCatalogRefreshModal(source) {
+      const menu = document.getElementById('catalogSyncDropdownMenu');
+      if (menu) menu.style.display = 'none';
+
+      const modal = document.getElementById('catalogSyncLogModal');
+      const badge = document.getElementById('catalogSyncModalStatusBadge');
+      const doneBtn = document.getElementById('catalogSyncModalDoneBtn');
+      const consoleEl = document.getElementById('catalogSyncLogConsole');
+      const tipEl = document.getElementById('catalogSyncLogFooterTip');
+
+      if (modal) modal.style.display = 'flex';
+      if (badge) {
+        badge.className = 'badge badge-primary';
+        badge.innerText = '🚀 启动中...';
+      }
+      if (doneBtn) doneBtn.style.display = 'none';
+      if (consoleEl) {
+        consoleEl.innerHTML = `<div class="text-primary font-bold">🚀 正在向服务端派发大盘采集任务 (目标数据源: ${source})...</div>`;
+      }
+
+      try {
+        const res = await fetchAPI('/api/v1/admin/sync/catalog/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: source })
+        });
+        showToast(res.msg || '大盘元数据采集任务已在后台启动！', 'success');
+      } catch (err) {
+        if (consoleEl) {
+          consoleEl.innerHTML += `<div class="text-danger mt-2">❌ 派发失败: ${err.message}</div>`;
+        }
+        if (badge) {
+          badge.className = 'badge badge-danger';
+          badge.innerText = '任务异常';
+        }
+      }
+
+      startCatalogLogPolling();
+    }
+
+    function startCatalogLogPolling() {
+      if (catalogSyncLogTimer) clearInterval(catalogSyncLogTimer);
+      pollCatalogLogs();
+      catalogSyncLogTimer = setInterval(pollCatalogLogs, 1000);
+    }
+
+    async function pollCatalogLogs() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/sync/catalog/logs');
+        if (!res.data) return;
+
+        const isRunning = res.data.is_running;
+        const logs = res.data.logs || [];
+        const consoleEl = document.getElementById('catalogSyncLogConsole');
+        const badge = document.getElementById('catalogSyncModalStatusBadge');
+        const doneBtn = document.getElementById('catalogSyncModalDoneBtn');
+        const tipEl = document.getElementById('catalogSyncLogFooterTip');
+
+        if (consoleEl && logs.length > 0) {
+          consoleEl.innerHTML = logs.map(line => {
+            let color = '#e2e8f0';
+            if (line.includes('❌') || line.includes('Error') || line.includes('failed')) color = '#f87171';
+            else if (line.includes('✅') || line.includes('completed') || line.includes('成功') || line.includes('🎉')) color = '#4ade80';
+            else if (line.includes('🚀') || line.includes('Starting')) color = '#60a5fa';
+            else if (line.includes('⏳') || line.includes('Collecting')) color = '#fde047';
+            return `<div style="color: ${color}; white-space: pre-wrap;">${line}</div>`;
+          }).join('');
+          consoleEl.scrollTop = consoleEl.scrollHeight;
+        }
+
+        if (badge) {
+          if (isRunning) {
+            badge.className = 'badge badge-warning';
+            badge.innerHTML = '🔄 采集中...';
+            if (tipEl) tipEl.innerText = '💡 后台协程正在流式爬取并写入 SQLite，请稍候...';
+            if (doneBtn) doneBtn.style.display = 'none';
+          } else {
+            badge.className = 'badge badge-success';
+            badge.innerText = '✅ 同步就绪';
+            if (tipEl) tipEl.innerText = '🎉 大盘元数据已全部入库并完成拼音索引构建！';
+            if (doneBtn) doneBtn.style.display = 'inline-block';
+            if (catalogSyncLogTimer) {
+              clearInterval(catalogSyncLogTimer);
+              catalogSyncLogTimer = null;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to poll catalog logs:', err);
+      }
+    }
+
+    function closeCatalogSyncModal() {
+      if (catalogSyncLogTimer) {
+        clearInterval(catalogSyncLogTimer);
+        catalogSyncLogTimer = null;
+      }
+      closeModal('catalogSyncLogModal');
+    }
+
+    function clearCatalogSyncLocalLogs() {
+      const consoleEl = document.getElementById('catalogSyncLogConsole');
+      if (consoleEl) consoleEl.innerHTML = '<div class="text-muted">终端输出已清屏</div>';
+    }
+
+    // ==========================================
+    // 5. 系统配置中心 (Visual Config Management)
+    // ==========================================
+    async function loadSystemConfig() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/config');
+        const c = res.data;
+        if (!c) return;
+
+        if (document.getElementById('cfgSyncCron')) document.getElementById('cfgSyncCron').value = c.sync?.cron || '0 2 * * *';
+        if (document.getElementById('cfgSyncConcurrency')) document.getElementById('cfgSyncConcurrency').value = c.sync?.concurrency || 3;
+        if (document.getElementById('cfgSyncKeepVersions')) document.getElementById('cfgSyncKeepVersions').value = c.sync?.keep_versions_default || 2;
+        if (document.getElementById('cfgSyncProxy')) document.getElementById('cfgSyncProxy').value = c.sync?.proxy || '';
+
+        if (document.getElementById('cfgSourceSoft360')) document.getElementById('cfgSourceSoft360').checked = !!c.sources?.soft360?.enabled;
+        if (document.getElementById('cfgSourceQQSoft')) document.getElementById('cfgSourceQQSoft').checked = !!c.sources?.qq_soft?.enabled;
+        if (document.getElementById('cfgSourceWinget')) document.getElementById('cfgSourceWinget').checked = !!c.sources?.winget?.enabled;
+        if (document.getElementById('cfgSourceBrewCask')) document.getElementById('cfgSourceBrewCask').checked = !!c.sources?.brew_cask?.enabled;
+
+        if (document.getElementById('cfgNotifyWeCom')) document.getElementById('cfgNotifyWeCom').value = c.notify?.wecom_webhook || '';
+        if (document.getElementById('cfgNotifyDingTalk')) document.getElementById('cfgNotifyDingTalk').value = c.notify?.dingtalk_webhook || '';
+      } catch (err) {
+        showToast('获取系统配置失败: ' + err.message, 'error');
+      }
+    }
+
+    function setCronPreset(expr) {
+      const input = document.getElementById('cfgSyncCron');
+      if (input) {
+        input.value = expr;
+        showToast(`已设置调度周期: ${expr}`, 'info');
+      }
+    }
+
+    async function saveSystemConfig(e) {
+      if (e) e.preventDefault();
+
+      const cron = document.getElementById('cfgSyncCron')?.value.trim() || '0 2 * * *';
+      const concurrency = parseInt(document.getElementById('cfgSyncConcurrency')?.value) || 3;
+      const keepVersions = parseInt(document.getElementById('cfgSyncKeepVersions')?.value) || 2;
+      const proxy = document.getElementById('cfgSyncProxy')?.value.trim() || '';
+
+      const sourceSoft360 = document.getElementById('cfgSourceSoft360')?.checked || false;
+      const sourceQQSoft = document.getElementById('cfgSourceQQSoft')?.checked || false;
+      const sourceWinget = document.getElementById('cfgSourceWinget')?.checked || false;
+      const sourceBrewCask = document.getElementById('cfgSourceBrewCask')?.checked || false;
+
+      const wecom = document.getElementById('cfgNotifyWeCom')?.value.trim() || '';
+      const dingtalk = document.getElementById('cfgNotifyDingTalk')?.value.trim() || '';
+
+      const payload = {
+        sync: {
+          cron: cron,
+          concurrency: concurrency,
+          keep_versions_default: keepVersions,
+          proxy: proxy
+        },
+        sources: {
+          soft360: { enabled: sourceSoft360 },
+          qq_soft: { enabled: sourceQQSoft },
+          winget: { enabled: sourceWinget },
+          brew_cask: { enabled: sourceBrewCask },
+          custom: { enabled: true }
+        },
+        notify: {
+          wecom_webhook: wecom,
+          dingtalk_webhook: dingtalk
+        }
+      };
+
+      try {
+        const res = await fetchAPI('/api/v1/admin/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        showToast(res.msg || '系统配置已保存并立即生效！', 'success');
+      } catch (err) {
+        showToast('保存配置失败: ' + err.message, 'error');
       }
     }
   </script>

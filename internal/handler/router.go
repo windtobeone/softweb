@@ -23,6 +23,7 @@ type Router struct {
 	statsHandler    *StatsHandler
 	syncHandler     *SyncHandler
 	logHandler      *LogHandler
+	configHandler   *ConfigHandler
 	webFS           fs.FS
 }
 
@@ -38,6 +39,7 @@ func NewRouter(
 	statsHandler *StatsHandler,
 	syncHandler *SyncHandler,
 	logHandler *LogHandler,
+	configHandler *ConfigHandler,
 	webFS fs.FS,
 ) *Router {
 	return &Router{
@@ -52,6 +54,7 @@ func NewRouter(
 		statsHandler:    statsHandler,
 		syncHandler:     syncHandler,
 		logHandler:      logHandler,
+		configHandler:   configHandler,
 		webFS:           webFS,
 	}
 }
@@ -172,6 +175,8 @@ func (rt *Router) Setup() http.Handler {
 	// Admin Sync & Subscription Management
 	if rt.syncHandler != nil {
 		mux.Handle("/api/v1/admin/sync/catalog", adminAuth(http.HandlerFunc(rt.syncHandler.ListCatalog)))
+		mux.Handle("/api/v1/admin/sync/catalog/refresh", adminAuth(http.HandlerFunc(rt.syncHandler.RefreshCatalog)))
+		mux.Handle("/api/v1/admin/sync/catalog/logs", adminAuth(http.HandlerFunc(rt.syncHandler.GetCatalogLogs)))
 		mux.Handle("/api/v1/admin/sync/subscribe", adminAuth(http.HandlerFunc(rt.syncHandler.Subscribe)))
 		mux.Handle("/api/v1/admin/sync/unsubscribe", adminAuth(http.HandlerFunc(rt.syncHandler.Unsubscribe)))
 		mux.Handle("/api/v1/admin/sync/subscriptions", adminAuth(http.HandlerFunc(rt.syncHandler.ListSubscriptions)))
@@ -181,6 +186,20 @@ func (rt *Router) Setup() http.Handler {
 		mux.Handle("/api/v1/admin/sync/pause", adminAuth(http.HandlerFunc(rt.syncHandler.PauseSync)))
 		mux.Handle("/api/v1/admin/sync/resume", adminAuth(http.HandlerFunc(rt.syncHandler.ResumeSync)))
 		mux.Handle("/api/v1/admin/sync/cancel", adminAuth(http.HandlerFunc(rt.syncHandler.CancelSync)))
+	}
+
+	// Admin System Configuration
+	if rt.configHandler != nil {
+		mux.Handle("/api/v1/admin/config", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodGet:
+				rt.configHandler.GetConfig(w, r)
+			case http.MethodPut, http.MethodPost:
+				rt.configHandler.UpdateConfig(w, r)
+			default:
+				BadRequest(w, "Method not allowed")
+			}
+		})))
 	}
 
 	// Admin Logs & Auditing

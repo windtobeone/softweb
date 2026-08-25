@@ -3,28 +3,84 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"softweb/internal/config"
 	"softweb/internal/downloader"
+	"softweb/internal/fetcher"
 	"softweb/internal/scheduler"
 	"softweb/internal/service"
 )
 
+type CatalogSyncTracker struct {
+	mu            sync.Mutex
+	isRunning     bool
+	currentSource string
+	startTime     time.Time
+	endTime       time.Time
+	logs          []string
+}
+
+func (t *CatalogSyncTracker) Log(format string, args ...interface{}) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	msg := fmt.Sprintf("[%s] %s", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, args...))
+	t.logs = append(t.logs, msg)
+	if len(t.logs) > 500 {
+		t.logs = t.logs[len(t.logs)-500:]
+	}
+	log.Printf("[CatalogSync] %s", msg)
+}
+
+func (t *CatalogSyncTracker) GetState() (bool, string, []string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	copied := make([]string, len(t.logs))
+	copy(copied, t.logs)
+	return t.isRunning, t.currentSource, copied
+}
+
+func (t *CatalogSyncTracker) Start(source string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.isRunning {
+		return false
+	}
+	t.isRunning = true
+	t.currentSource = source
+	t.startTime = time.Now()
+	t.logs = []string{}
+	return true
+}
+
+func (t *CatalogSyncTracker) Finish() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.isRunning = false
+	t.endTime = time.Now()
+}
 
 type SyncHandler struct {
 	cfg       *config.Config
 	syncSvc   *service.SyncService
 	scheduler *scheduler.Scheduler
+	fetchers  []fetcher.Fetcher
+	tracker   *CatalogSyncTracker
 }
 
-func NewSyncHandler(cfg *config.Config, syncSvc *service.SyncService, scheduler *scheduler.Scheduler) *SyncHandler {
+func NewSyncHandler(cfg *config.Config, syncSvc *service.SyncService, scheduler *scheduler.Scheduler, fetchers ...fetcher.Fetcher) *SyncHandler {
 	return &SyncHandler{
 		cfg:       cfg,
 		syncSvc:   syncSvc,
 		scheduler: scheduler,
+		fetchers:  fetchers,
+		tracker:   &CatalogSyncTracker{},
 	}
 }
 
@@ -335,5 +391,91 @@ func (h *SyncHandler) CancelSync(w http.ResponseWriter, r *http.Request) {
 		"canceled":    true,
 	})
 }
+
+// RefreshCatalog Web 后台触发全量或定向大盘元数据同步
+// 路由: POST /api/v1/admin/sync/catalog/refresh
+func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req struct {
+		Source string `json:"source"` // "all", "360", "qq", "winget", "brew_cask"
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	targetSource := strings.ToLower(strings.TrimSpace(req.Source))
+	if targetSource == "" {
+		targetSource = "all"
+	}
+
+	if !h.tracker.Start(targetSource) {
+		BadRequest(w, "大盘元数据同步任务正在后台运行中，请等待其完成...")
+		return
+	}
+
+	go func(src string) {
+		defer h.tracker.Finish()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		defer cancel()
+
+		h.tracker.Log("🚀 正在启动大盘元数据同步任务 (目标源: %s)...", src)
+		startTime := time.Now()
+
+		for _, f := range h.fetchers {
+			name := f.Name()
+			shouldRun := false
+			if src == "all" {
+				shouldRun = true
+			} else if src == "360" && (name == "360_soft" || name == "soft360") {
+				shouldRun = true
+			} else if src == "qq" && (name == "qq_soft") {
+				shouldRun = true
+			} else if src == "winget" && (name == "winget") {
+				shouldRun = true
+			} else if (src == "brew" || src == "brew_cask") && (name == "brew_cask") {
+				shouldRun = true
+			} else if src == name {
+				shouldRun = true
+			}
+
+			if !shouldRun {
+				continue
+			}
+
+			h.tracker.Log("⏳ 正在采集并同步数据源 [%s] 的全量软件目录...", name)
+			fStart := time.Now()
+			if err := f.SyncCatalog(ctx); err != nil {
+				h.tracker.Log("❌ 数据源 [%s] 同步异常: %v", name, err)
+			} else {
+				h.tracker.Log("✅ 数据源 [%s] 大盘元数据同步完成，耗时 %v.", name, time.Since(fStart).Round(time.Millisecond))
+			}
+		}
+
+		h.tracker.Log("🎉 本轮大盘元数据同步全部执行完毕，总耗时 %v！", time.Since(startTime).Round(time.Millisecond))
+	}(targetSource)
+
+	SuccessMsg(w, fmt.Sprintf("大盘元数据同步任务已在后台启动 (目标源: %s)", targetSource), map[string]interface{}{
+		"target_source": targetSource,
+		"status":        "running",
+	})
+}
+
+// GetCatalogLogs 获取当前正在执行或最近一次的大盘同步实时日志
+// 路由: GET /api/v1/admin/sync/catalog/logs
+func (h *SyncHandler) GetCatalogLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	isRunning, currentSource, logs := h.tracker.GetState()
+	Success(w, map[string]interface{}{
+		"is_running":     isRunning,
+		"current_source": currentSource,
+		"logs":           logs,
+	})
+}
+
 
 

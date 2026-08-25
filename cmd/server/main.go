@@ -80,12 +80,12 @@ func main() {
 
 	logger.NewEventLogger(eb)
 
-	// Fetchers: Winget, BrewCask, Custom, QQSoft
-	fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
-	fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
-	fetcher.NewCustomFetcher(eb, cfg, db, syncSvc)
-	fetcher.NewQQSoftFetcher(eb, cfg, db, syncSvc)
-	fetcher.NewSoft360Fetcher(eb, cfg, db, syncSvc)
+	// Fetchers: Winget, BrewCask, Custom, QQSoft, Soft360
+	wingetFetcher := fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
+	brewCaskFetcher := fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
+	customFetcher := fetcher.NewCustomFetcher(eb, cfg, db, syncSvc)
+	qqSoftFetcher := fetcher.NewQQSoftFetcher(eb, cfg, db, syncSvc)
+	soft360Fetcher := fetcher.NewSoft360Fetcher(eb, cfg, db, syncSvc)
 
 	// Parsers: Winget, BrewCask, Custom, QQSoft, Soft360
 	parser.NewWingetParser(eb, db)
@@ -117,7 +117,8 @@ func main() {
 	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter)
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
-	syncHandler := handler.NewSyncHandler(cfg, syncSvc, sch)
+	syncHandler := handler.NewSyncHandler(cfg, syncSvc, sch, soft360Fetcher, qqSoftFetcher, wingetFetcher, brewCaskFetcher, customFetcher)
+	configHandler := handler.NewConfigHandler(*configPath, cfg, sch)
 	logHandler := handler.NewLogHandler(logSvc)
 
 	// 6. Setup Router & Embedded Static Files
@@ -133,6 +134,7 @@ func main() {
 		statsHandler,
 		syncHandler,
 		logHandler,
+		configHandler,
 		web.GetSubFS(),
 	)
 
