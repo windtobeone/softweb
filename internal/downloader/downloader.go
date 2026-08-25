@@ -200,6 +200,17 @@ func (d *Downloader) Resume(softwareID string) bool {
 		d.workerPool <- struct{}{}
 		defer func() { <-d.workerPool }()
 
+		// 🛡️ 队列唤醒熔断校验：检查在等待并发槽位期间是否已被用户取消
+		if _, ok := taskPayloadCache.Load(task.SoftwareID); !ok {
+			log.Printf("[Downloader] 🛑 软件 [%s %s] 在续传排队期间已被取消，放弃执行", task.SoftwareName, task.Version)
+			GlobalProgress.Clear(task.SoftwareID)
+			return
+		}
+		if p, ok := GlobalProgress.Get(task.SoftwareID); ok && p != nil && p.Stage == "paused" {
+			log.Printf("[Downloader] ⏸️ 软件 [%s %s] 在排队期间已置为暂停，放弃执行", task.SoftwareName, task.Version)
+			return
+		}
+
 		d.executeDownload(context.Background(), task)
 	}()
 
@@ -316,6 +327,17 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 		d.workerPool <- struct{}{}
 		defer func() { <-d.workerPool }()
 
+		// 🛡️ 队列唤醒熔断校验：检查在等待并发槽位期间是否已被用户取消或暂停
+		if _, ok := taskPayloadCache.Load(task.SoftwareID); !ok {
+			log.Printf("[Downloader] 🛑 软件 [%s %s] 在排队等待并发槽位期间已被用户取消，放弃启动下载", task.SoftwareName, task.Version)
+			GlobalProgress.Clear(task.SoftwareID)
+			return
+		}
+		if p, ok := GlobalProgress.Get(task.SoftwareID); ok && p != nil && p.Stage == "paused" {
+			log.Printf("[Downloader] ⏸️ 软件 [%s %s] 在排队等待期间已置为暂停，放弃启动下载", task.SoftwareName, task.Version)
+			return
+		}
+
 		d.executeDownload(ctx, task)
 	}()
 
@@ -375,6 +397,17 @@ func (d *Downloader) handleDownloadFailedEvent(ctx context.Context, event bus.Ev
 }
 
 func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTaskPayload) {
+	// 二次确认是否仍处于有效下载缓存中（防止极端竞态）
+	if _, ok := taskPayloadCache.Load(task.SoftwareID); !ok {
+		log.Printf("[Downloader] 🛑 软件 [%s %s] 下载已被取消，放弃执行", task.SoftwareName, task.Version)
+		GlobalProgress.Clear(task.SoftwareID)
+		return
+	}
+	if p, ok := GlobalProgress.Get(task.SoftwareID); ok && p != nil && p.Stage == "paused" {
+		log.Printf("[Downloader] ⏸️ 软件 [%s %s] 处于暂停状态，放弃启动下载", task.SoftwareName, task.Version)
+		return
+	}
+
 	log.Printf("[Downloader] Starting download for [%s %s %s] from: %s",
 		task.SoftwareName, task.Version, task.Arch, task.DownloadURL)
 

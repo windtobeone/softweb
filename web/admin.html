@@ -2333,6 +2333,8 @@
                 return; // 忽略暂停时收到的旧 downloading/prepare 数据帧
               }
               if (lock.stage === null) {
+                syncProgressMap.delete(t.software_id);
+                renderRowActionOrProgress(t.software_id, null);
                 return; // 忽略取消后残存的旧帧
               }
             } else {
