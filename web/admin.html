@@ -69,12 +69,50 @@
       vertical-align: middle;
       padding: 0.75rem 0.85rem;
     }
-    .badge {
-      white-space: nowrap !important;
-      display: inline-flex;
+    /* 全站右下角常驻悬浮同步胶囊 */
+    .floating-sync-pill {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 990;
+      padding: 0.55rem 1rem;
+      background: var(--bg-card, #ffffff);
+      border: 1px solid var(--border-color, #e2e8f0);
+      border-radius: 9999px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+      cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      user-select: none;
+      backdrop-filter: blur(8px);
+      display: flex;
       align-items: center;
-      justify-content: center;
-      line-height: 1.2;
+      gap: 0.5rem;
+    }
+    .floating-sync-pill:hover {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+      border-color: var(--color-primary);
+    }
+    .floating-sync-pill.active {
+      border-color: rgba(16, 185, 129, 0.7);
+      background: rgba(16, 185, 129, 0.08);
+      animation: pill-glow 2s infinite ease-in-out;
+    }
+    .sync-pill-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+      display: inline-block;
+      transition: all 0.25s;
+    }
+    .floating-sync-pill.active .sync-pill-dot {
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
+    }
+    @keyframes pill-glow {
+      0%, 100% { box-shadow: 0 0 0 rgba(16, 185, 129, 0); }
+      50% { box-shadow: 0 0 14px rgba(16, 185, 129, 0.35); }
     }
   </style>
 
@@ -2351,6 +2389,8 @@
 
         const activeTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
         const activeCount = activeTasks.length;
+        const ongoingTasks = activeTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying');
+        const pausedTasks = activeTasks.filter(t => t.stage === 'paused');
 
         const statusBadge = document.getElementById('syncEngineStatusBadge');
         const hintEl = document.getElementById('syncEngineActionHint');
@@ -2366,6 +2406,33 @@
             if (hintEl) {
               hintEl.style.display = 'none';
             }
+          }
+        }
+
+        // 🚀 全局右下角常驻悬浮同步胶囊 (FAB) 动态联动
+        const floatWidget = document.getElementById('globalSyncFloatingWidget');
+        const pillTitle = document.getElementById('syncPillTitle');
+        const pillSpeed = document.getElementById('syncPillSpeed');
+
+        if (floatWidget && pillTitle) {
+          if (ongoingTasks.length > 0) {
+            floatWidget.classList.add('active');
+            pillTitle.innerText = `🚀 正在同步 (${ongoingTasks.length})`;
+            const speedItems = ongoingTasks.filter(t => t.speed_str).map(t => t.speed_str);
+            if (speedItems.length > 0 && pillSpeed) {
+              pillSpeed.style.display = 'inline';
+              pillSpeed.innerText = `⚡ ${speedItems[0]}`;
+            } else if (pillSpeed) {
+              pillSpeed.style.display = 'none';
+            }
+          } else if (pausedTasks.length > 0) {
+            floatWidget.classList.remove('active');
+            pillTitle.innerText = `⏸️ 已暂停 (${pausedTasks.length})`;
+            if (pillSpeed) pillSpeed.style.display = 'none';
+          } else {
+            floatWidget.classList.remove('active');
+            pillTitle.innerText = `🚀 同步任务 (0)`;
+            if (pillSpeed) pillSpeed.style.display = 'none';
           }
         }
 
@@ -2706,21 +2773,29 @@
         const isPaused = task.stage === 'paused';
         const isPrepare = task.stage === 'prepare';
         const isVerifying = task.stage === 'verifying';
+        const isSuccess = task.stage === 'success';
 
         let titleHtml = `📥 正在下载 ${percent}%`;
         let titleColor = 'color: var(--color-primary);';
         let fillStyle = `width: ${percent}%;`;
-        let speedText = task.speed_str ? `⚡ 实时速率: ${task.speed_str} | 大小: ${dlStr} / ${totalStr}` : `📦 大小: ${dlStr} / ${totalStr}`;
+        let sizeInfo = (task.total_bytes > 0 || dlStr !== '0 B') ? `${dlStr} / ${totalStr}` : '';
+        let speedText = task.speed_str ? `⚡ 速率: ${task.speed_str} ${sizeInfo ? '| 大小: '+sizeInfo : ''}` : (sizeInfo ? `📦 大小: ${sizeInfo}` : '⚡ 连接建立中');
         let actionButtonsHtml = `
           <button class="btn btn-secondary btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="pauseSyncTask('${swId}')" title="暂停下载">⏸️ 暂停</button>
           <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
         `;
 
-        if (isPaused) {
+        if (isSuccess) {
+          titleHtml = `✅ 下载完成 100%`;
+          titleColor = 'color: var(--color-success);';
+          fillStyle = `width: 100%; background: var(--color-success);`;
+          speedText = `✅ 安装包已校验入库 (${dlStr})`;
+          actionButtonsHtml = `<span class="badge badge-success text-xs font-mono" style="padding: 0.2rem 0.6rem;">✅ 已就绪</span>`;
+        } else if (isPaused) {
           titleHtml = `⏸️ 已暂停 ${percent}%`;
           titleColor = 'color: var(--color-warning);';
           fillStyle = `width: ${percent}%; background: var(--color-warning);`;
-          speedText = `⏸️ 任务已挂起，支持断点续传 (${dlStr} / ${totalStr})`;
+          speedText = `⏸️ 任务已挂起，支持断点续传 ${sizeInfo ? '('+sizeInfo+')' : ''}`;
           actionButtonsHtml = `
             <button class="btn btn-primary btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="resumeSyncTask('${swId}')" title="继续断点续传">▶️ 继续下载</button>
             <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
@@ -2729,7 +2804,7 @@
           titleHtml = task.customTip || '⏳ 正在连接官网 CDN 直链...';
           titleColor = 'color: var(--color-primary);';
           fillStyle = `width: 30%; background: var(--color-primary);`;
-          speedText = `⏳ 正在握手 CDN 并获取文件头信息...`;
+          speedText = `⏳ 正在握手 CDN 并获取文件信息...`;
           actionButtonsHtml = `
             <button class="btn btn-danger btn-sm" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;" onclick="cancelSyncTask('${swId}')" title="取消任务">⏹️ 取消</button>
           `;
@@ -2737,21 +2812,21 @@
           titleHtml = `🔒 正在校验 SHA256 哈希完整性...`;
           titleColor = 'color: var(--color-warning);';
           fillStyle = `width: 100%;`;
-          speedText = `🔒 正在计算文件散列值并比对官方特征码...`;
+          speedText = `🔒 正在比对官方散列特征码...`;
           actionButtonsHtml = `
-            <span class="badge badge-warning text-xs">🔒 校验中</span>
+            <span class="badge badge-warning text-xs font-mono" style="padding: 0.2rem 0.6rem;">🔒 校验中</span>
           `;
         }
 
         html += `
-          <div class="card p-3.5" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 0.5rem;">
+          <div class="card p-3.5" style="background: var(--bg-subtle, rgba(255,255,255,0.04)); border: 1px solid var(--border-color); box-shadow: 0 1px 3px rgba(0,0,0,0.05); border-radius: 0.5rem;">
             <div class="flex items-center justify-between mb-2">
-              <div class="flex items-center gap-2">
-                <span class="font-bold text-sm">${swName}</span>
+              <div class="flex items-center gap-2 overflow-hidden">
+                <span class="font-bold text-sm text-truncate" style="max-width: 180px;" title="${swName}">${swName}</span>
                 <span class="badge badge-gray text-xs font-mono">${swId}</span>
                 ${task.version ? `<span class="badge badge-primary text-xs font-mono">${task.version}</span>` : ''}
               </div>
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-1.5 flex-shrink-0">
                 ${actionButtonsHtml}
               </div>
             </div>
@@ -2760,9 +2835,9 @@
               <div class="sync-progress-fill ${isVerifying ? 'verifying' : ''}" style="${fillStyle}"></div>
             </div>
 
-            <div class="flex items-center justify-between text-xs font-mono">
-              <span class="font-bold" style="${titleColor}">${titleHtml}</span>
-              <span class="text-muted text-[11px]">${speedText}</span>
+            <div class="flex items-center justify-between text-xs font-mono gap-2 overflow-hidden">
+              <span class="font-bold flex-shrink-0" style="${titleColor}">${titleHtml}</span>
+              <span class="text-muted text-[11px] text-truncate text-right" style="max-width: 65%;" title="${speedText}">${speedText}</span>
             </div>
           </div>
         `;
@@ -3822,6 +3897,14 @@
       }
     }
   </script>
+
+  <!-- 全站右下角常驻悬浮同步胶囊 (FAB) -->
+  <div id="globalSyncFloatingWidget" class="floating-sync-pill" onclick="openActiveTasksModal()" title="点击随时查看正在进行的软件同步与下载任务">
+    <span class="sync-pill-dot" id="syncPillDot"></span>
+    <span class="font-bold text-xs" id="syncPillTitle">🚀 同步任务 (0)</span>
+    <span class="text-[11px] text-muted font-mono" id="syncPillSpeed" style="display: none;"></span>
+  </div>
+
 </body>
 
 </html>

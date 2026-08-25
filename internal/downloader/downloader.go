@@ -329,12 +329,19 @@ func (d *Downloader) handleDownloadSucceedEvent(ctx context.Context, event bus.E
 		payload.SoftwareName, payload.SoftwareID, payload.Version)
 
 	GlobalProgress.Update(payload.SoftwareID, &TaskProgress{
-		TaskID:       payload.TaskID,
-		SoftwareID:   payload.SoftwareID,
-		SoftwareName: payload.SoftwareName,
-		Version:      payload.Version,
-		Stage:        "success",
-		Percent:      100.0,
+		TaskID:          payload.TaskID,
+		SoftwareID:      payload.SoftwareID,
+		SoftwareName:    payload.SoftwareName,
+		Version:         payload.Version,
+		Stage:           "success",
+		DownloadedBytes: payload.SizeBytes,
+		TotalBytes:      payload.SizeBytes,
+		Percent:         100.0,
+	})
+
+	// 3 秒后从全局活跃任务中自动退出，保持任务面板纯净聚焦
+	time.AfterFunc(3*time.Second, func() {
+		GlobalProgress.Clear(payload.SoftwareID)
 	})
 	return nil
 }
