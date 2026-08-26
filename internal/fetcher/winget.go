@@ -318,7 +318,7 @@ func (f *WingetFetcher) ReadSoftwareRawMeta(batchID string, softwareID string) (
 
 // syncFromIndexDB 直接秒级解析微软 index.db 高度优化的多维关联索引库
 func (f *WingetFetcher) syncFromIndexDB(ctx context.Context, indexDBPath string) error {
-	log.Printf("[WingetFetcher] Found pre-compiled index.db at %s! Starting instant bulk sync...", indexDBPath)
+	LogProgress("📦 [WingetFetcher] 发现预编译 index.db 索引库 (%s)，正在执行秒级批量全量同步...", indexDBPath)
 	db, err := sql.Open("sqlite", indexDBPath)
 	if err != nil {
 		return err
@@ -349,6 +349,8 @@ func (f *WingetFetcher) syncFromIndexDB(ctx context.Context, indexDBPath string)
 		}
 	}
 	rows.Close()
+
+	LogProgress("💾 [WingetFetcher] 成功读取 %d 款 Winget 软件包元数据，正在批量写入大盘数据库...", len(pkgs))
 
 	// 2. 构建 norm_names 映射 (含中文本地化名与 ProductCodes)
 	normNamesMap := make(map[int64][]string)
@@ -463,7 +465,7 @@ func (f *WingetFetcher) syncFromIndexDB(ctx context.Context, indexDBPath string)
 		_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
 	}
 
-	log.Printf("[WingetFetcher] Successfully populated %d packages from index.db!", len(pkgs))
+	LogProgress("✅ [WingetFetcher] 成功将 %d 款 Winget 官方软件包同步写入大盘！", len(pkgs))
 	return nil
 }
 

@@ -526,7 +526,7 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 
 				time.Sleep(300 * time.Millisecond)
 			}
-			LogProgress("⏳ [Soft360Fetcher] 分类 [%s] 采集完成 (当前累计 %d 款软件)", catName, len(catalogMap))
+			LogProgress("⏳ [Soft360Fetcher] 分类 [%s] 采集完成 (当前累计 %d 款软件)", cname, len(catalogMap))
 		}(catSlug, catName)
 	}
 

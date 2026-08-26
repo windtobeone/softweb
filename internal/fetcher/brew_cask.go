@@ -227,14 +227,14 @@ func formatCaskDisplayName(c CaskItem) string {
 
 // SyncCatalog 请求清华/中科大/官方 Cask 镜像并将全量 5000+ 款 Mac 软件大盘入库
 func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
-	log.Println("[BrewCaskFetcher] Fetching macOS Cask index to populate tool_sync_catalog...")
+	LogProgress("⏳ [BrewCaskFetcher] 正在从镜像站拉取 Homebrew Cask 官方索引源...")
 
 	casks, err := f.fetchCaskIndex(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch cask index: %w", err)
 	}
 
-	log.Printf("[BrewCaskFetcher] Processing %d casks from mirror...", len(casks))
+	LogProgress("💾 [BrewCaskFetcher] 成功解析 %d 款 Mac 软件包，正在批量同步至大盘数据库...", len(casks))
 
 	var catalogBatch []*model.SyncCatalog
 	for _, c := range casks {
@@ -254,8 +254,6 @@ func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
 			})
 		}
 
-
-
 		if len(catalogBatch) >= 500 {
 			if f.syncSvc != nil {
 				_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
@@ -268,7 +266,7 @@ func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
 		_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
 	}
 
-	log.Println("[BrewCaskFetcher] Finished syncing macOS Cask catalog.")
+	LogProgress("✅ [BrewCaskFetcher] Homebrew Cask 大盘目录全部同步入库完毕！")
 	return nil
 }
 

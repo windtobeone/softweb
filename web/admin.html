@@ -442,17 +442,10 @@
                 <button class="btn btn-secondary btn-sm" onclick="clearAllFailedSyncTasks()" title="清空所有失败记录">🗑️ 清空失败记录</button>
               </div>
               <!-- 全量大盘视图抓取按钮 -->
-              <div id="defaultCatalogButtons" style="position: relative; display: inline-block;">
-                <button class="btn btn-primary btn-sm" onclick="toggleCatalogSyncDropdown(event)">
-                  📡 抓取官方大盘元数据 ▼
+              <div id="defaultCatalogButtons" class="flex items-center gap-2">
+                <button class="btn btn-primary btn-sm flex items-center gap-1.5" onclick="openCatalogRefreshModal()" title="打开官方大盘元数据采集控制台">
+                  <span>📡</span> 抓取官方大盘元数据
                 </button>
-                <div id="catalogSyncDropdownMenu" class="card p-2 shadow-lg" style="display: none; position: absolute; right: 0; top: 110%; z-index: 100; min-width: 240px; border: 1px solid var(--border-color); background: var(--bg-card); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);">
-                  <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('all')">🌟 全量更新所有源 (360/腾讯/Winget)</button>
-                  <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('360')">🟢 仅更新 360 软件宝库 (~3,900款)</button>
-                  <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('qq')">🔵 仅更新 腾讯软件中心 (~1,500款)</button>
-                  <button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('winget')">🟣 仅更新 Winget 微软源</button>
-                  <button type="button" class="btn btn-secondary btn-sm w-full" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal('brew_cask')">🟡 仅更新 Homebrew Cask</button>
-                </div>
               </div>
               <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
             </div>
@@ -1260,12 +1253,102 @@
     </div>
   </div>
 
+  <!-- 官方大盘元数据采集控制台 Modal -->
+  <div id="catalogRefreshModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 1050;">
+    <div class="modal-content p-6" style="max-width: 660px; width: 92%; max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);">
+      <div class="flex items-center justify-between pb-3 mb-4" style="border-bottom: 1px solid var(--border-color);">
+        <div class="flex items-center gap-2">
+          <span style="font-size: 1.35rem;">📡</span>
+          <div>
+            <h3 class="text-base font-bold">官方大盘元数据采集控制台</h3>
+            <p class="text-xs text-muted mt-0.5">从各大官方源增量拉取最新软件目录、版本与直链信息（仅采集元数据索引，不下载文件）</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeCatalogRefreshModal()">✕</button>
+      </div>
+
+      <!-- 数据源选择区 -->
+      <div class="mb-4">
+        <label class="form-label font-semibold text-xs text-muted mb-2 block">选择目标数据源</label>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2" id="catalogModalSourceGrid">
+          <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="selectCatalogModalSource('all')">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-bold text-xs">🌟 全量已开启源</span>
+              <input type="radio" name="modalCatalogSource" value="all" checked>
+            </div>
+            <span class="text-xs text-muted" style="font-size: 0.7rem;">全平台综合总库</span>
+          </label>
+          <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--border-color); background: rgba(255,255,255,0.02);" onclick="selectCatalogModalSource('360')">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-bold text-xs">🟢 360 软件宝库</span>
+              <input type="radio" name="modalCatalogSource" value="360">
+            </div>
+            <span class="text-xs text-muted" style="font-size: 0.7rem;">~3,900 款精选软件</span>
+          </label>
+          <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--border-color); background: rgba(255,255,255,0.02);" onclick="selectCatalogModalSource('qq')">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-bold text-xs">🔵 腾讯软件中心</span>
+              <input type="radio" name="modalCatalogSource" value="qq">
+            </div>
+            <span class="text-xs text-muted" style="font-size: 0.7rem;">~1,500 款官方源</span>
+          </label>
+          <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--border-color); background: rgba(255,255,255,0.02);" onclick="selectCatalogModalSource('winget')">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-bold text-xs">🟣 Winget 微软源</span>
+              <input type="radio" name="modalCatalogSource" value="winget">
+            </div>
+            <span class="text-xs text-muted" style="font-size: 0.7rem;">Windows 官方包源</span>
+          </label>
+          <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--border-color); background: rgba(255,255,255,0.02);" onclick="selectCatalogModalSource('brew_cask')">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-bold text-xs">🟡 Homebrew Cask</span>
+              <input type="radio" name="modalCatalogSource" value="brew_cask">
+            </div>
+            <span class="text-xs text-muted" style="font-size: 0.7rem;">macOS 官方软件源</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 控制与状态栏 -->
+      <div class="flex items-center justify-between mb-2">
+        <div class="flex items-center gap-2">
+          <span id="catalogModalStatusBadge" class="badge badge-success">🟢 运行就绪 (Idle)</span>
+          <span id="catalogModalLineCount" class="text-xs text-muted font-mono">0 行日志</span>
+        </div>
+        <button id="catalogModalStartBtn" type="button" class="btn btn-primary btn-sm px-4 flex items-center gap-1" onclick="startCatalogRefreshFromModal()">
+          <span>🚀</span> 开始抓取并入库
+        </button>
+      </div>
+
+      <!-- 实时流式控制台 -->
+      <div class="rounded p-3 font-mono text-xs overflow-y-auto flex-1 mb-4" id="catalogModalLogConsole" style="min-height: 180px; max-height: 240px; background: #0f172a; border: 1px solid #1e293b; color: #e2e8f0; line-height: 1.6; word-break: break-all;">
+        <div class="text-muted">// 选择上方数据源并点击「开始抓取并入库」，即可实时流式监控采集流水...</div>
+      </div>
+
+      <!-- 底部操作区 -->
+      <div class="flex items-center justify-between pt-3" style="border-top: 1px solid var(--border-color);">
+        <span class="text-xs text-muted">💡 提示：采集完成后将自动完成 FTS5 全文索引重构与大盘刷新</span>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeCatalogRefreshModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <script>
 
     let adminSoftwares = [];
     let adminCategories = [];
     let adminPackages = [];
     let adminNotices = [];
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
 
     document.addEventListener('DOMContentLoaded', async () => {
       // Check auth status
@@ -2313,22 +2396,62 @@
           select.value = currentVal;
         }
 
-        const menu = document.getElementById('catalogSyncDropdownMenu');
-        if (menu) {
-          let html = '<button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'all\')">🌟 全量更新所有已开启源</button>';
+        const sourceGrid = document.getElementById('catalogModalSourceGrid');
+        if (sourceGrid && c.sources) {
+          let html = `
+            <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="selectCatalogModalSource('all')">
+              <div class="flex items-center justify-between mb-1">
+                <span class="font-bold text-xs">🌟 全量已开启源</span>
+                <input type="radio" name="modalCatalogSource" value="all" checked>
+              </div>
+              <span class="text-xs text-muted" style="font-size: 0.7rem;">全平台综合总库</span>
+            </label>
+          `;
           if (c.sources.soft360?.enabled) {
-            html += '<button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'360\')">🟢 仅更新 360 软件宝库</button>';
+            html += `
+              <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--border-color); background: rgba(255,255,255,0.02);" onclick="selectCatalogModalSource('360')">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-bold text-xs">🟢 360 软件宝库</span>
+                  <input type="radio" name="modalCatalogSource" value="360">
+                </div>
+                <span class="text-xs text-muted" style="font-size: 0.7rem;">~3,900 款精选软件</span>
+              </label>
+            `;
           }
           if (c.sources.qq_soft?.enabled) {
-            html += '<button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'qq\')">🔵 仅更新 腾讯软件中心</button>';
+            html += `
+              <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--border-color); background: rgba(255,255,255,0.02);" onclick="selectCatalogModalSource('qq')">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-bold text-xs">🔵 腾讯软件中心</span>
+                  <input type="radio" name="modalCatalogSource" value="qq">
+                </div>
+                <span class="text-xs text-muted" style="font-size: 0.7rem;">~1,500 款官方源</span>
+              </label>
+            `;
           }
           if (c.sources.winget?.enabled) {
-            html += '<button type="button" class="btn btn-secondary btn-sm w-full mb-1" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'winget\')">🟣 仅更新 Winget 微软源</button>';
+            html += `
+              <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--border-color); background: rgba(255,255,255,0.02);" onclick="selectCatalogModalSource('winget')">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-bold text-xs">🟣 Winget 微软源</span>
+                  <input type="radio" name="modalCatalogSource" value="winget">
+                </div>
+                <span class="text-xs text-muted" style="font-size: 0.7rem;">Windows 官方包源</span>
+              </label>
+            `;
           }
           if (c.sources.brew_cask?.enabled) {
-            html += '<button type="button" class="btn btn-secondary btn-sm w-full" style="justify-content: flex-start; text-align: left;" onclick="triggerCatalogRefreshModal(\'brew_cask\')">🟡 仅更新 Homebrew Cask</button>';
+            html += `
+              <label class="catalog-src-label cursor-pointer p-2.5 rounded border flex flex-col justify-between transition-all" style="border-color: var(--border-color); background: rgba(255,255,255,0.02);" onclick="selectCatalogModalSource('brew_cask')">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-bold text-xs">🟡 Homebrew Cask</span>
+                  <input type="radio" name="modalCatalogSource" value="brew_cask">
+                </div>
+                <span class="text-xs text-muted" style="font-size: 0.7rem;">macOS 官方软件源</span>
+              </label>
+            `;
           }
-          menu.innerHTML = html;
+          sourceGrid.innerHTML = html;
         }
       } catch (err) {
         console.warn('Failed to refresh source filter UI:', err);
@@ -4022,30 +4145,82 @@
     }
 
     // ==========================================
-    // 4. 官方大盘元数据采集与审计中心日志
+    // 4. 官方大盘元数据采集控制台 (Modal 工作台 & 审计中心日志)
     // ==========================================
     let catalogSyncLogTimer = null;
+    let catalogModalLogTimer = null;
+    let isCatalogModalSyncTriggered = false;
+    let lastCatalogModalRunningState = false;
 
-    function toggleCatalogSyncDropdown(e) {
-      if (e) e.stopPropagation();
-      const menu = document.getElementById('catalogSyncDropdownMenu');
-      if (menu) {
-        menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+    function selectCatalogModalSource(sourceVal) {
+      const radios = document.querySelectorAll('input[name="modalCatalogSource"]');
+      radios.forEach(r => {
+        r.checked = (r.value === sourceVal);
+      });
+      updateCatalogModalSourceCardStyle();
+    }
+
+    function updateCatalogModalSourceCardStyle() {
+      const labels = document.querySelectorAll('.catalog-src-label');
+      labels.forEach(l => {
+        const input = l.querySelector('input[name="modalCatalogSource"]');
+        if (input && input.checked) {
+          l.style.borderColor = 'var(--color-primary)';
+          l.style.background = 'rgba(59, 130, 246, 0.08)';
+        } else {
+          l.style.borderColor = 'var(--border-color)';
+          l.style.background = 'rgba(255, 255, 255, 0.02)';
+        }
+      });
+    }
+
+    function openCatalogRefreshModal(defaultSource) {
+      if (!defaultSource) {
+        const currentFilter = document.getElementById('syncSourceFilter')?.value;
+        if (currentFilter === '360_soft') defaultSource = '360';
+        else if (currentFilter === 'qq_soft') defaultSource = 'qq';
+        else if (currentFilter === 'winget') defaultSource = 'winget';
+        else if (currentFilter === 'brew_cask') defaultSource = 'brew_cask';
+        else defaultSource = 'all';
+      }
+      selectCatalogModalSource(defaultSource);
+      const modal = document.getElementById('catalogRefreshModal');
+      if (modal) modal.style.display = 'flex';
+
+      isCatalogModalSyncTriggered = false;
+      startCatalogModalPolling();
+    }
+
+    function closeCatalogRefreshModal() {
+      const modal = document.getElementById('catalogRefreshModal');
+      if (modal) modal.style.display = 'none';
+      stopCatalogModalPolling();
+      if (isCatalogModalSyncTriggered) {
+        loadSyncCatalog(1, true);
+        refreshSyncDashboardHeaderAndBadges();
       }
     }
 
-    document.addEventListener('click', (e) => {
-      const menu = document.getElementById('catalogSyncDropdownMenu');
-      if (menu && menu.style.display === 'block') {
-        if (!e.target.closest('#catalogSyncDropdownMenu') && !e.target.closest('button[onclick*="toggleCatalogSyncDropdown"]')) {
-          menu.style.display = 'none';
-        }
-      }
-    });
+    async function startCatalogRefreshFromModal() {
+      const checkedRadio = document.querySelector('input[name="modalCatalogSource"]:checked');
+      const source = checkedRadio ? checkedRadio.value : 'all';
 
-    async function triggerCatalogRefreshModal(source) {
-      const menu = document.getElementById('catalogSyncDropdownMenu');
-      if (menu) menu.style.display = 'none';
+      const startBtn = document.getElementById('catalogModalStartBtn');
+      const statusBadge = document.getElementById('catalogModalStatusBadge');
+      const consoleEl = document.getElementById('catalogModalLogConsole');
+
+      if (startBtn) {
+        startBtn.disabled = true;
+        startBtn.innerHTML = '<span>⏳</span> 正在启动...';
+      }
+      if (statusBadge) {
+        statusBadge.innerHTML = '<span class="badge badge-warning">🔄 正在启动大盘采集...</span>';
+      }
+      if (consoleEl) {
+        consoleEl.innerHTML = '<div style="color: #60a5fa;">🚀 正在向服务端下发元数据同步指令 (源: ' + source + ')...</div>';
+      }
+
+      isCatalogModalSyncTriggered = true;
 
       try {
         const res = await fetchAPI('/api/v1/admin/sync/catalog/refresh', {
@@ -4053,9 +4228,102 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ source: source })
         });
-        showToast(res.msg || `大盘元数据采集任务已在后台启动！可随时在「日志与审计中心」查看流水`, 'success');
+        showToast(res.msg || '大盘元数据采集任务已在后台启动！', 'success');
+        startCatalogModalPolling();
       } catch (err) {
         showToast(err.message, 'error');
+        if (startBtn) {
+          startBtn.disabled = false;
+          startBtn.innerHTML = '<span>🚀</span> 开始抓取并入库';
+        }
+        if (statusBadge) {
+          statusBadge.innerHTML = '<span class="badge badge-danger">❌ 启动失败</span>';
+        }
+      }
+    }
+
+    function startCatalogModalPolling() {
+      if (catalogModalLogTimer) clearInterval(catalogModalLogTimer);
+      pollCatalogModalLogs();
+      catalogModalLogTimer = setInterval(pollCatalogModalLogs, 800);
+    }
+
+    function stopCatalogModalPolling() {
+      if (catalogModalLogTimer) {
+        clearInterval(catalogModalLogTimer);
+        catalogModalLogTimer = null;
+      }
+    }
+
+    async function pollCatalogModalLogs() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/sync/catalog/logs');
+        if (!res.data) return;
+
+        const isRunning = res.data.is_running;
+        const currentSource = res.data.current_source || '-';
+        const logs = res.data.logs || [];
+
+        const startBtn = document.getElementById('catalogModalStartBtn');
+        const statusBadge = document.getElementById('catalogModalStatusBadge');
+        const countEl = document.getElementById('catalogModalLineCount');
+        const consoleEl = document.getElementById('catalogModalLogConsole');
+
+        if (countEl) {
+          countEl.innerText = `${logs.length} 行日志`;
+        }
+
+        if (statusBadge) {
+          if (isRunning) {
+            let srcDisplay = currentSource.toUpperCase();
+            if (currentSource === '360' || currentSource === '360_soft') srcDisplay = '360 宝库';
+            else if (currentSource === 'qq' || currentSource === 'qq_soft') srcDisplay = '腾讯中心';
+            else if (currentSource === 'winget') srcDisplay = 'Winget 源';
+            else if (currentSource === 'brew' || currentSource === 'brew_cask') srcDisplay = 'Homebrew';
+            else if (currentSource === 'all') srcDisplay = '全平台大盘';
+            statusBadge.innerHTML = `<span class="badge badge-warning">🔄 正在流式采集中... (${srcDisplay})</span>`;
+          } else {
+            statusBadge.innerHTML = lastCatalogModalRunningState && isCatalogModalSyncTriggered
+              ? '<span class="badge badge-success">✅ 采集全部完成！</span>'
+              : '<span class="badge badge-success">🟢 运行就绪 (Idle)</span>';
+          }
+        }
+
+        if (startBtn) {
+          if (isRunning) {
+            startBtn.disabled = true;
+            startBtn.innerHTML = '<span>⏳</span> 正在流式采集中...';
+          } else {
+            startBtn.disabled = false;
+            startBtn.innerHTML = lastCatalogModalRunningState && isCatalogModalSyncTriggered
+              ? '<span>🚀</span> 再次抓取'
+              : '<span>🚀</span> 开始抓取并入库';
+          }
+        }
+
+        if (consoleEl && logs.length > 0) {
+          consoleEl.innerHTML = logs.map(line => {
+            let color = '#e2e8f0';
+            if (line.includes('❌') || line.includes('Error') || line.includes('failed')) color = '#f87171';
+            else if (line.includes('✅') || line.includes('completed') || line.includes('成功') || line.includes('🎉')) color = '#4ade80';
+            else if (line.includes('🚀') || line.includes('Starting')) color = '#60a5fa';
+            else if (line.includes('⏳') || line.includes('Collecting') || line.includes('💾')) color = '#fde047';
+            else if (line.includes('⏭️')) color = '#94a3b8';
+            return `<div style="color: ${color};">${escapeHtml(line)}</div>`;
+          }).join('');
+          consoleEl.scrollTop = consoleEl.scrollHeight;
+        }
+
+        // 状态翻转检测：从运行中变为完成
+        if (lastCatalogModalRunningState && !isRunning && isCatalogModalSyncTriggered) {
+          showToast('🎉 官方大盘元数据采集已顺利完成！', 'success');
+          loadSyncCatalog(1, true);
+          refreshSyncDashboardHeaderAndBadges();
+        }
+
+        lastCatalogModalRunningState = isRunning;
+      } catch (err) {
+        console.warn('Failed to poll catalog modal logs:', err);
       }
     }
 
