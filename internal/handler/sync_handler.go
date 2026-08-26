@@ -477,7 +477,7 @@ func (h *SyncHandler) isSourceEnabled(name string) bool {
 	}
 }
 
-// RefreshCatalog Web 后台触发全量或定向大盘元数据同步
+// RefreshCatalog Web 后台触发全量、单源或多源自由组合大盘元数据同步
 // 路由: POST /api/v1/admin/sync/catalog/refresh
 func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -486,54 +486,121 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Source string `json:"source"` // "all", "360", "qq", "winget", "brew_cask"
+		Source  string   `json:"source"`
+		Sources []string `json:"sources"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	targetSource := strings.ToLower(strings.TrimSpace(req.Source))
-	if targetSource == "" {
-		targetSource = "all"
+
+	var selectedSources []string
+	if len(req.Sources) > 0 {
+		for _, s := range req.Sources {
+			s = strings.ToLower(strings.TrimSpace(s))
+			if s != "" {
+				selectedSources = append(selectedSources, s)
+			}
+		}
+	} else if req.Source != "" {
+		s := strings.ToLower(strings.TrimSpace(req.Source))
+		if s != "" {
+			selectedSources = append(selectedSources, s)
+		}
 	}
 
-	if targetSource != "all" && !h.isSourceEnabled(targetSource) {
-		BadRequest(w, fmt.Sprintf("数据源 [%s] 当前处于禁用状态，请先在「系统配置中心」开启后再同步！", targetSource))
-		return
+	if len(selectedSources) == 0 {
+		selectedSources = []string{"all"}
 	}
 
-	if !h.tracker.Start(targetSource) {
+	// 检查是否包含 all 全选
+	isAll := false
+	for _, s := range selectedSources {
+		if s == "all" {
+			isAll = true
+			break
+		}
+	}
+
+	// 校验数据源启用状态
+	var validSources []string
+	if isAll {
+		validSources = []string{"all"}
+	} else {
+		for _, s := range selectedSources {
+			if h.isSourceEnabled(s) {
+				validSources = append(validSources, s)
+			}
+		}
+		if len(validSources) == 0 {
+			BadRequest(w, "所选的数据源当前均处于禁用状态，请先在「系统配置中心」开启后再同步！")
+			return
+		}
+	}
+
+	// 格式化展示标签
+	var displayNames []string
+	if isAll {
+		displayNames = append(displayNames, "全量已开启源")
+	} else {
+		for _, s := range validSources {
+			switch s {
+			case "360", "360_soft", "soft360":
+				displayNames = append(displayNames, "360软件宝库")
+			case "qq", "qq_soft":
+				displayNames = append(displayNames, "腾讯软件中心")
+			case "winget":
+				displayNames = append(displayNames, "Winget微软源")
+			case "brew", "brew_cask":
+				displayNames = append(displayNames, "Homebrew Cask")
+			default:
+				displayNames = append(displayNames, s)
+			}
+		}
+	}
+	sourceDesc := strings.Join(displayNames, " + ")
+
+	if !h.tracker.Start(sourceDesc) {
 		BadRequest(w, "大盘元数据同步任务正在后台运行中，请等待其完成...")
 		return
 	}
 
-	go func(src string) {
+	go func(targets []string, isAllSources bool, title string) {
 		defer h.tracker.Finish()
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 
-		h.tracker.Log("🚀 正在启动大盘元数据同步任务 (目标源: %s)...", src)
+		h.tracker.Log("🚀 正在启动大盘元数据同步任务 (目标源: %s)...", title)
 		startTime := time.Now()
 
 		for _, f := range h.fetchers {
 			name := f.Name()
 			if !h.isSourceEnabled(name) {
-				if src == "all" {
+				if isAllSources {
 					h.tracker.Log("⏭️ 数据源 [%s] 已在系统设置中禁用 (Enabled=false)，跳过本次采集.", name)
 				}
 				continue
 			}
 
 			shouldRun := false
-			if src == "all" {
+			if isAllSources {
 				shouldRun = true
-			} else if src == "360" && (name == "360_soft" || name == "soft360") {
-				shouldRun = true
-			} else if src == "qq" && (name == "qq_soft") {
-				shouldRun = true
-			} else if src == "winget" && (name == "winget") {
-				shouldRun = true
-			} else if (src == "brew" || src == "brew_cask") && (name == "brew_cask") {
-				shouldRun = true
-			} else if src == name {
-				shouldRun = true
+			} else {
+				for _, t := range targets {
+					if (t == "360" || t == "360_soft" || t == "soft360") && (name == "360_soft" || name == "soft360") {
+						shouldRun = true
+						break
+					} else if (t == "qq" || t == "qq_soft") && (name == "qq_soft") {
+						shouldRun = true
+						break
+					} else if t == "winget" && (name == "winget") {
+						shouldRun = true
+						break
+					} else if (t == "brew" || t == "brew_cask") && (name == "brew_cask") {
+						shouldRun = true
+						break
+					} else if t == name {
+						shouldRun = true
+						break
+					}
+				}
 			}
 
 			if !shouldRun {
@@ -550,42 +617,30 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 
 		totalDuration := time.Since(startTime)
-		h.tracker.Log("🎉 本轮大盘元数据同步全部执行完毕，总耗时 %v！", totalDuration.Round(time.Millisecond))
+		h.tracker.Log("🎉 所选大盘元数据同步全部执行完毕，总耗时 %v！", totalDuration.Round(time.Millisecond))
 
 		// 持久化记录到 SQLite 历史审计表
 		if h.db != nil {
 			var totalInDB int
-			if src == "all" {
-				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&totalInDB)
-			} else if src == "360" {
-				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = '360_soft'").Scan(&totalInDB)
-			} else if src == "qq" {
-				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = 'qq_soft'").Scan(&totalInDB)
-			} else if src == "winget" {
-				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = 'winget'").Scan(&totalInDB)
-			} else if src == "brew" || src == "brew_cask" {
-				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = 'brew_cask'").Scan(&totalInDB)
-			} else {
-				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE source = ?", src).Scan(&totalInDB)
-			}
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&totalInDB)
 
 			_, _, logs := h.tracker.GetState()
 			detailLogs := strings.Join(logs, "\n")
-			batchID := fmt.Sprintf("cat-%s-%s", src, startTime.Format("20060102150405"))
+			batchID := fmt.Sprintf("cat-%s", startTime.Format("20060102150405"))
 
 			_, insertErr := h.db.Exec(`
 				INSERT INTO tool_catalog_sync_log (
 					batch_id, source, status, collected_count, duration_ms, detail_logs, error_msg, created_at
 				) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			`, batchID, src, "success", totalInDB, totalDuration.Milliseconds(), detailLogs, "", startTime.Format("2006-01-02 15:04:05"))
+			`, batchID, title, "success", totalInDB, totalDuration.Milliseconds(), detailLogs, "", startTime.Format("2006-01-02 15:04:05"))
 			if insertErr != nil {
 				log.Printf("[CatalogSync] Failed to persist sync log: %v", insertErr)
 			}
 		}
-	}(targetSource)
+	}(validSources, isAll, sourceDesc)
 
-	SuccessMsg(w, fmt.Sprintf("大盘元数据同步任务已在后台启动 (目标源: %s)", targetSource), map[string]interface{}{
-		"target_source": targetSource,
+	SuccessMsg(w, fmt.Sprintf("大盘元数据同步任务已在后台启动 (目标源: %s)", sourceDesc), map[string]interface{}{
+		"target_source": sourceDesc,
 		"status":        "running",
 	})
 }
