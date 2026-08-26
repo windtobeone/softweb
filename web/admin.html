@@ -9,8 +9,11 @@
 
   <style>
     html {
-      scrollbar-gutter: stable;
-      overflow-y: scroll;
+      overflow-y: scroll !important;
+      scrollbar-gutter: stable both-edges;
+    }
+    body {
+      overflow-x: hidden;
     }
     .sync-action-cell-box {
       width: 290px !important;
@@ -3046,6 +3049,10 @@
       }, 350);
     }
 
+    function getSyncTableAnchorRowHtml() {
+      return '<tr style="height:0; visibility:collapse; border:none; padding:0; line-height:0; font-size:0;"><td style="width:48px; height:0; padding:0; border:none;"></td><td style="height:0; padding:0; border:none;"></td><td style="width:155px; height:0; padding:0; border:none;"></td><td style="width:135px; height:0; padding:0; border:none;"></td><td style="width:110px; height:0; padding:0; border:none;"></td><td style="width:310px; height:0; padding:0; border:none;"></td></tr>';
+    }
+
     async function loadSyncCatalog(page = 1) {
       syncCurrentPage = page;
       const tbody = document.getElementById('adminSyncCatalogTableBody');
@@ -3100,6 +3107,7 @@
 
         if (filteredTasks.length === 0) {
           tbody.innerHTML = `
+            ${getSyncTableAnchorRowHtml()}
             <tr>
               <td colspan="6" class="text-center py-12 text-muted">
                 <div class="text-3xl mb-2">🎉</div>
@@ -3190,6 +3198,7 @@
 
         if (filteredTasks.length === 0) {
           tbody.innerHTML = `
+            ${getSyncTableAnchorRowHtml()}
             <tr>
               <td colspan="6" class="text-center py-12 text-muted">
                 <div class="text-3xl mb-2">🎉</div>
@@ -3236,7 +3245,7 @@
       // 🌟 分支 2：常规全量大盘加载模式
       if (tbody) {
         if (tbody.children.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-muted">⏳ 正在载入大盘数据...</td></tr>';
+          tbody.innerHTML = getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">⏳ 正在载入大盘数据...</td></tr>';
         } else {
           tbody.style.opacity = '0.5';
           tbody.style.pointerEvents = 'none';
@@ -3269,7 +3278,7 @@
         tbody.innerHTML = '';
 
         if (list.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+          tbody.innerHTML = getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
           updateSelectedSyncCount();
           return;
         }
@@ -3279,7 +3288,7 @@
         });
         updateSelectedSyncCount();
       } catch (err) {
-        if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
+        if (tbody) tbody.innerHTML = getSyncTableAnchorRowHtml() + `<tr><td colspan="6" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
       }
     }
 

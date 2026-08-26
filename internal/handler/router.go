@@ -228,11 +228,23 @@ func (rt *Router) Setup() http.Handler {
 				path = "login.html"
 			}
 
-			data, err := fs.ReadFile(rt.webFS, path)
-			if err != nil {
-				http.NotFound(w, r)
-				return
+			// 优先读取本地磁盘 web/ 目录，方便实时热更新；若不存在则回退至 embed.FS
+			var data []byte
+			var err error
+			diskPath := filepath.Join("web", filepath.FromSlash(path))
+			if diskData, diskErr := os.ReadFile(diskPath); diskErr == nil {
+				data = diskData
+			} else {
+				data, err = fs.ReadFile(rt.webFS, path)
+				if err != nil {
+					http.NotFound(w, r)
+					return
+				}
 			}
+
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
 
 			switch {
 			case strings.HasSuffix(path, ".html"):
