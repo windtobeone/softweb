@@ -391,7 +391,7 @@
           </div>
 
           <!-- 卡片 3: 全平台大盘总收录 -->
-          <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;">
+          <div class="card p-3 cursor-pointer select-none hover:border-primary transition-all flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;" onclick="clearSyncTaskFilters()" title="点击切换回全平台大盘总收录">
             <div class="text-xs text-muted font-medium">🌐 全平台大盘总收录</div>
             <div class="text-lg font-bold text-primary mt-1 tracking-tight" id="syncCatalogTotalCount">- 款</div>
           </div>
@@ -2427,158 +2427,7 @@
           }
         });
 
-        const allTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
-        const ongoingTasks = allTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying');
-        const pausedTasks = allTasks.filter(t => t.stage === 'paused');
-        const activeRunningTasks = [...ongoingTasks, ...pausedTasks];
-        const failedTasks = allTasks.filter(t => t.stage === 'failed');
-
-        // 🚀 双状态槽位动态联动
-        const ongoingSlot = document.getElementById('syncOngoingSlot');
-        const ongoingCountEl = document.getElementById('syncOngoingCount');
-        const ongoingDot = document.getElementById('syncOngoingDot');
-
-        const failedSlot = document.getElementById('syncFailedSlot');
-        const failedCountEl = document.getElementById('syncFailedCount');
-        const failedDot = document.getElementById('syncFailedDot');
-
-        const viewIndicatorOngoing = document.getElementById('syncActiveViewIndicatorOngoing');
-        const viewIndicatorFailed = document.getElementById('syncActiveViewIndicatorFailed');
-
-        if (viewIndicatorOngoing) viewIndicatorOngoing.style.display = (syncFilterMode === 'active') ? 'inline' : 'none';
-        if (viewIndicatorFailed) viewIndicatorFailed.style.display = (syncFilterMode === 'failed') ? 'inline' : 'none';
-
-        if (ongoingCountEl) {
-          ongoingCountEl.innerHTML = `${activeRunningTasks.length} <span class="text-xs font-normal text-muted">款</span>`;
-        }
-        if (ongoingSlot && ongoingDot) {
-          if (activeRunningTasks.length > 0) {
-            ongoingDot.style.background = '#3b82f6';
-            ongoingDot.style.animation = 'pulse-soft 1.5s infinite';
-          } else {
-            ongoingDot.style.background = '#10b981';
-            ongoingDot.style.animation = 'none';
-          }
-          ongoingDot.style.display = (syncFilterMode === 'active') ? 'none' : 'inline-block';
-
-          if (syncFilterMode === 'active') {
-            ongoingSlot.style.borderColor = 'var(--primary-color, #3b82f6)';
-            ongoingSlot.style.background = 'rgba(59, 130, 246, 0.1)';
-            ongoingSlot.style.boxShadow = '0 0 0 2px rgba(59, 130, 246, 0.2)';
-          } else {
-            ongoingSlot.style.borderColor = 'var(--border-color)';
-            ongoingSlot.style.background = 'rgba(255, 255, 255, 0.03)';
-            ongoingSlot.style.boxShadow = 'none';
-          }
-        }
-
-        if (failedCountEl) {
-          failedCountEl.innerHTML = `${failedTasks.length} <span class="text-xs font-normal text-muted">款</span>`;
-          failedCountEl.style.color = failedTasks.length > 0 ? '#ef4444' : 'var(--text-color)';
-        }
-        if (failedSlot && failedDot) {
-          if (failedTasks.length > 0) {
-            failedDot.style.background = '#ef4444';
-            failedDot.style.animation = 'pulse-soft 2s infinite';
-          } else {
-            failedDot.style.background = '#9ca3af';
-            failedDot.style.animation = 'none';
-          }
-          failedDot.style.display = (syncFilterMode === 'failed') ? 'none' : 'inline-block';
-
-          if (syncFilterMode === 'failed') {
-            failedSlot.style.borderColor = '#ef4444';
-            failedSlot.style.background = 'rgba(239, 68, 68, 0.1)';
-            failedSlot.style.boxShadow = '0 0 0 2px rgba(239, 68, 68, 0.2)';
-          } else {
-            failedSlot.style.borderColor = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-color)';
-            failedSlot.style.background = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.03)' : 'rgba(255, 255, 255, 0.03)';
-            failedSlot.style.boxShadow = 'none';
-          }
-        }
-
-        // 🚀 控制顶部默认操作组中的子按钮切换
-        const defaultActiveGroup = document.getElementById('defaultActiveTasksButtons');
-        const defaultFailedGroup = document.getElementById('defaultFailedTasksButtons');
-        const defaultCatalogGroup = document.getElementById('defaultCatalogButtons');
-
-        if (defaultActiveGroup) defaultActiveGroup.style.display = syncFilterMode === 'active' ? 'flex' : 'none';
-        if (defaultFailedGroup) defaultFailedGroup.style.display = syncFilterMode === 'failed' ? 'flex' : 'none';
-        if (defaultCatalogGroup) defaultCatalogGroup.style.display = syncFilterMode === 'all' ? 'inline-block' : 'none';
-
-        // 🚀 控制批量操作组中的子按钮切换
-        const batchActiveGroup = document.getElementById('batchActiveTasksButtons');
-        const batchFailedGroup = document.getElementById('batchFailedTasksButtons');
-        const batchCatalogGroup = document.getElementById('batchCatalogButtons');
-
-        if (batchActiveGroup) batchActiveGroup.style.display = syncFilterMode === 'active' ? 'flex' : 'none';
-        if (batchFailedGroup) batchFailedGroup.style.display = syncFilterMode === 'failed' ? 'flex' : 'none';
-        if (batchCatalogGroup) batchCatalogGroup.style.display = syncFilterMode === 'all' ? 'flex' : 'none';
-
-        // 🚀 全局右下角常驻悬浮同步胶囊 (FAB) 动态联动（双向智能切换）
-        const floatWidget = document.getElementById('globalSyncFloatingWidget');
-        const pillTitle = document.getElementById('syncPillTitle');
-        const pillSpeed = document.getElementById('syncPillSpeed');
-        const pillDot = document.getElementById('syncPillDot');
-
-        if (floatWidget && pillTitle) {
-          if (syncFilterMode !== 'all') {
-            // 当前正处于「正在同步」或「失败待办」筛选模式，胶囊化身为「返回大盘」返回按钮
-            floatWidget.classList.add('active');
-            pillTitle.innerText = '✖ 返回大盘';
-            if (pillDot) {
-              pillDot.style.background = '#10b981';
-              pillDot.style.animation = 'none';
-            }
-            if (pillSpeed) {
-              if (ongoingTasks.length > 0) {
-                const speedItems = ongoingTasks.filter(t => t.speed_str).map(t => t.speed_str);
-                pillSpeed.style.display = speedItems.length > 0 ? 'inline' : 'none';
-                pillSpeed.innerText = speedItems.length > 0 ? `⚡ ${speedItems[0]}` : '';
-              } else {
-                pillSpeed.style.display = 'none';
-              }
-            }
-          } else if (ongoingTasks.length > 0) {
-            floatWidget.classList.add('active');
-            pillTitle.innerText = `🚀 正在同步 (${ongoingTasks.length})`;
-            if (pillDot) {
-              pillDot.style.background = '#10b981';
-              pillDot.style.animation = 'pulse-soft 1.5s infinite';
-            }
-            const speedItems = ongoingTasks.filter(t => t.speed_str).map(t => t.speed_str);
-            if (speedItems.length > 0 && pillSpeed) {
-              pillSpeed.style.display = 'inline';
-              pillSpeed.innerText = `⚡ ${speedItems[0]}`;
-            } else if (pillSpeed) {
-              pillSpeed.style.display = 'none';
-            }
-          } else if (pausedTasks.length > 0) {
-            floatWidget.classList.remove('active');
-            pillTitle.innerText = `⏸️ 已暂停 (${pausedTasks.length})`;
-            if (pillDot) {
-              pillDot.style.background = '#f59e0b';
-              pillDot.style.animation = 'none';
-            }
-            if (pillSpeed) pillSpeed.style.display = 'none';
-          } else if (failedTasks.length > 0) {
-            floatWidget.classList.add('active');
-            pillTitle.innerText = `⚠️ 失败待办 (${failedTasks.length})`;
-            if (pillDot) {
-              pillDot.style.background = '#ef4444';
-              pillDot.style.animation = 'pulse-soft 2s infinite';
-            }
-            if (pillSpeed) pillSpeed.style.display = 'none';
-          } else {
-            floatWidget.classList.remove('active');
-            pillTitle.innerText = `🚀 同步任务 (0)`;
-            if (pillDot) {
-              pillDot.style.background = '#10b981';
-              pillDot.style.animation = 'none';
-            }
-            if (pillSpeed) pillSpeed.style.display = 'none';
-          }
-        }
+        refreshSyncDashboardHeaderAndBadges();
 
         // 若当前处于「仅看正在进行」或「仅看失败」筛选模式，仅当列表 ID 集合发生变化时才平滑重新加载
         if (syncFilterMode !== 'all') {
@@ -2863,6 +2712,162 @@
       });
     }
 
+    // 🚀 双状态槽位与卡片样式瞬时响应函数 (0ms 乐观更新)
+    function refreshSyncDashboardHeaderAndBadges() {
+      const allTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
+      const ongoingTasks = allTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying');
+      const pausedTasks = allTasks.filter(t => t.stage === 'paused');
+      const activeRunningTasks = [...ongoingTasks, ...pausedTasks];
+      const failedTasks = allTasks.filter(t => t.stage === 'failed');
+
+      // 🚀 双状态槽位动态联动
+      const ongoingSlot = document.getElementById('syncOngoingSlot');
+      const ongoingCountEl = document.getElementById('syncOngoingCount');
+      const ongoingDot = document.getElementById('syncOngoingDot');
+
+      const failedSlot = document.getElementById('syncFailedSlot');
+      const failedCountEl = document.getElementById('syncFailedCount');
+      const failedDot = document.getElementById('syncFailedDot');
+
+      const viewIndicatorOngoing = document.getElementById('syncActiveViewIndicatorOngoing');
+      const viewIndicatorFailed = document.getElementById('syncActiveViewIndicatorFailed');
+
+      if (viewIndicatorOngoing) viewIndicatorOngoing.style.display = (syncFilterMode === 'active') ? 'inline' : 'none';
+      if (viewIndicatorFailed) viewIndicatorFailed.style.display = (syncFilterMode === 'failed') ? 'inline' : 'none';
+
+      if (ongoingCountEl) {
+        ongoingCountEl.innerHTML = `${activeRunningTasks.length} <span class="text-xs font-normal text-muted">款</span>`;
+      }
+      if (ongoingSlot && ongoingDot) {
+        if (activeRunningTasks.length > 0) {
+          ongoingDot.style.background = '#3b82f6';
+          ongoingDot.style.animation = 'pulse-soft 1.5s infinite';
+        } else {
+          ongoingDot.style.background = '#10b981';
+          ongoingDot.style.animation = 'none';
+        }
+        ongoingDot.style.display = (syncFilterMode === 'active') ? 'none' : 'inline-block';
+
+        if (syncFilterMode === 'active') {
+          ongoingSlot.style.borderColor = 'var(--primary-color, #3b82f6)';
+          ongoingSlot.style.background = 'rgba(59, 130, 246, 0.1)';
+          ongoingSlot.style.boxShadow = '0 0 0 2px rgba(59, 130, 246, 0.2)';
+        } else {
+          ongoingSlot.style.borderColor = 'var(--border-color)';
+          ongoingSlot.style.background = 'rgba(255, 255, 255, 0.03)';
+          ongoingSlot.style.boxShadow = 'none';
+        }
+      }
+
+      if (failedCountEl) {
+        failedCountEl.innerHTML = `${failedTasks.length} <span class="text-xs font-normal text-muted">款</span>`;
+        failedCountEl.style.color = failedTasks.length > 0 ? '#ef4444' : 'var(--text-color)';
+      }
+      if (failedSlot && failedDot) {
+        if (failedTasks.length > 0) {
+          failedDot.style.background = '#ef4444';
+          failedDot.style.animation = 'pulse-soft 2s infinite';
+        } else {
+          failedDot.style.background = '#9ca3af';
+          failedDot.style.animation = 'none';
+        }
+        failedDot.style.display = (syncFilterMode === 'failed') ? 'none' : 'inline-block';
+
+        if (syncFilterMode === 'failed') {
+          failedSlot.style.borderColor = '#ef4444';
+          failedSlot.style.background = 'rgba(239, 68, 68, 0.1)';
+          failedSlot.style.boxShadow = '0 0 0 2px rgba(239, 68, 68, 0.2)';
+        } else {
+          failedSlot.style.borderColor = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-color)';
+          failedSlot.style.background = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.03)' : 'rgba(255, 255, 255, 0.03)';
+          failedSlot.style.boxShadow = 'none';
+        }
+      }
+
+      // 🚀 控制顶部默认操作组中的子按钮切换
+      const defaultActiveGroup = document.getElementById('defaultActiveTasksButtons');
+      const defaultFailedGroup = document.getElementById('defaultFailedTasksButtons');
+      const defaultCatalogGroup = document.getElementById('defaultCatalogButtons');
+
+      if (defaultActiveGroup) defaultActiveGroup.style.display = syncFilterMode === 'active' ? 'flex' : 'none';
+      if (defaultFailedGroup) defaultFailedGroup.style.display = syncFilterMode === 'failed' ? 'flex' : 'none';
+      if (defaultCatalogGroup) defaultCatalogGroup.style.display = syncFilterMode === 'all' ? 'inline-block' : 'none';
+
+      // 🚀 控制批量操作组中的子按钮切换
+      const batchActiveGroup = document.getElementById('batchActiveTasksButtons');
+      const batchFailedGroup = document.getElementById('batchFailedTasksButtons');
+      const batchCatalogGroup = document.getElementById('batchCatalogButtons');
+
+      if (batchActiveGroup) batchActiveGroup.style.display = syncFilterMode === 'active' ? 'flex' : 'none';
+      if (batchFailedGroup) batchFailedGroup.style.display = syncFilterMode === 'failed' ? 'flex' : 'none';
+      if (batchCatalogGroup) batchCatalogGroup.style.display = syncFilterMode === 'all' ? 'flex' : 'none';
+
+      // 🚀 全局右下角常驻悬浮同步胶囊 (FAB) 动态联动（双向智能切换）
+      const floatWidget = document.getElementById('globalSyncFloatingWidget');
+      const pillTitle = document.getElementById('syncPillTitle');
+      const pillSpeed = document.getElementById('syncPillSpeed');
+      const pillDot = document.getElementById('syncPillDot');
+
+      if (floatWidget && pillTitle) {
+        if (syncFilterMode !== 'all') {
+          // 当前正处于「正在同步」或「失败待办」筛选模式，胶囊化身为「返回大盘」返回按钮
+          floatWidget.classList.add('active');
+          pillTitle.innerText = '✖ 返回大盘';
+          if (pillDot) {
+            pillDot.style.background = '#10b981';
+            pillDot.style.animation = 'none';
+          }
+          if (pillSpeed) {
+            if (ongoingTasks.length > 0) {
+              const speedItems = ongoingTasks.filter(t => t.speed_str).map(t => t.speed_str);
+              pillSpeed.style.display = speedItems.length > 0 ? 'inline' : 'none';
+              pillSpeed.innerText = speedItems.length > 0 ? `⚡ ${speedItems[0]}` : '';
+            } else {
+              pillSpeed.style.display = 'none';
+            }
+          }
+        } else if (ongoingTasks.length > 0) {
+          floatWidget.classList.add('active');
+          pillTitle.innerText = `🚀 正在同步 (${ongoingTasks.length})`;
+          if (pillDot) {
+            pillDot.style.background = '#10b981';
+            pillDot.style.animation = 'pulse-soft 1.5s infinite';
+          }
+          const speedItems = ongoingTasks.filter(t => t.speed_str).map(t => t.speed_str);
+          if (speedItems.length > 0 && pillSpeed) {
+            pillSpeed.style.display = 'inline';
+            pillSpeed.innerText = `⚡ ${speedItems[0]}`;
+          } else if (pillSpeed) {
+            pillSpeed.style.display = 'none';
+          }
+        } else if (pausedTasks.length > 0) {
+          floatWidget.classList.remove('active');
+          pillTitle.innerText = `⏸️ 已暂停 (${pausedTasks.length})`;
+          if (pillDot) {
+            pillDot.style.background = '#f59e0b';
+            pillDot.style.animation = 'none';
+          }
+          if (pillSpeed) pillSpeed.style.display = 'none';
+        } else if (failedTasks.length > 0) {
+          floatWidget.classList.add('active');
+          pillTitle.innerText = `⚠️ 失败待办 (${failedTasks.length})`;
+          if (pillDot) {
+            pillDot.style.background = '#ef4444';
+            pillDot.style.animation = 'pulse-soft 2s infinite';
+          }
+          if (pillSpeed) pillSpeed.style.display = 'none';
+        } else {
+          floatWidget.classList.remove('active');
+          pillTitle.innerText = `🚀 同步任务 (0)`;
+          if (pillDot) {
+            pillDot.style.background = '#10b981';
+            pillDot.style.animation = 'none';
+          }
+          if (pillSpeed) pillSpeed.style.display = 'none';
+        }
+      }
+    }
+
     // --- 🚀 专属任务筛选视图 (无刷原生体验: 'all' | 'active' | 'failed') ---
     let syncFilterMode = 'all';
     const selectedSyncSoftwareIds = new Set();
@@ -2870,6 +2875,7 @@
     function toggleOnlyActiveTasksFilter() {
       syncFilterMode = (syncFilterMode === 'active') ? 'all' : 'active';
       clearAllSyncSelections();
+      refreshSyncDashboardHeaderAndBadges(); // 0ms 瞬间响应卡片样式与按钮组切换
       switchTab('sync');
       loadSyncCatalog(1);
     }
@@ -2877,6 +2883,7 @@
     function toggleOnlyFailedTasksFilter() {
       syncFilterMode = (syncFilterMode === 'failed') ? 'all' : 'failed';
       clearAllSyncSelections();
+      refreshSyncDashboardHeaderAndBadges(); // 0ms 瞬间响应卡片样式与按钮组切换
       switchTab('sync');
       loadSyncCatalog(1);
     }
@@ -2884,6 +2891,7 @@
     function clearSyncTaskFilters() {
       syncFilterMode = 'all';
       clearAllSyncSelections();
+      refreshSyncDashboardHeaderAndBadges(); // 0ms 瞬间响应卡片样式与按钮组切换
       loadSyncCatalog(syncCurrentPage || 1);
     }
 
@@ -2908,7 +2916,12 @@
 
     // 兼容历史调用
     function toggleActiveTasksView() { handleFloatingSyncWidgetClick(); }
-    function openActiveTasksView() { syncFilterMode = 'active'; clearAllSyncSelections(); loadSyncCatalog(1); }
+    function openActiveTasksView() { 
+      syncFilterMode = 'active'; 
+      clearAllSyncSelections(); 
+      refreshSyncDashboardHeaderAndBadges(); 
+      loadSyncCatalog(1); 
+    }
     function clearOnlyActiveTasksFilter() { clearSyncTaskFilters(); }
 
     async function pauseAllActiveTasks() {
@@ -3052,6 +3065,9 @@
     function getSyncTableAnchorRowHtml() {
       return '<tr style="height:0; visibility:collapse; border:none; padding:0; line-height:0; font-size:0;"><td style="width:48px; height:0; padding:0; border:none;"></td><td style="height:0; padding:0; border:none;"></td><td style="width:155px; height:0; padding:0; border:none;"></td><td style="width:135px; height:0; padding:0; border:none;"></td><td style="width:110px; height:0; padding:0; border:none;"></td><td style="width:310px; height:0; padding:0; border:none;"></td></tr>';
     }
+
+    let lastCatalogCacheData = null;
+    let lastCatalogCacheKey = '';
 
     async function loadSyncCatalog(page = 1) {
       syncCurrentPage = page;
@@ -3242,13 +3258,47 @@
         return;
       }
 
-      // 🌟 分支 2：常规全量大盘加载模式
-      if (tbody) {
-        if (tbody.children.length === 0) {
-          tbody.innerHTML = getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">⏳ 正在载入大盘数据...</td></tr>';
-        } else {
-          tbody.style.opacity = '0.5';
-          tbody.style.pointerEvents = 'none';
+      // 🌟 分支 2：常规全量大盘加载模式 (支持 SWR 0ms 瞬间秒切快照体验)
+      const cacheKey = `${keyword}_${os}_${source}_${page}_${syncPageSize}`;
+      const hasValidCache = lastCatalogCacheData && lastCatalogCacheKey === cacheKey;
+
+      if (hasValidCache) {
+        // 🚀 0ms 瞬间秒渲染上一次的缓存快照！零等待、零暗淡！
+        const list = lastCatalogCacheData.list || [];
+        syncTotalCount = lastCatalogCacheData.total || 0;
+
+        const totalCountEl = document.getElementById('syncCatalogTotalCount');
+        if (totalCountEl) totalCountEl.innerText = `${syncTotalCount.toLocaleString()} 款`;
+
+        const pageInfo = document.getElementById('syncCatalogPaginationInfo');
+        const startIdx = syncTotalCount === 0 ? 0 : (page - 1) * syncPageSize + 1;
+        const endIdx = Math.min(page * syncPageSize, syncTotalCount);
+        if (pageInfo) pageInfo.innerText = `显示第 ${startIdx} 至 ${endIdx} 条，共 ${syncTotalCount.toLocaleString()} 款`;
+
+        const pageNumEl = document.getElementById('syncCatalogPageNum');
+        if (pageNumEl) pageNumEl.innerText = `${page} / ${Math.max(1, Math.ceil(syncTotalCount / syncPageSize))}`;
+
+        document.getElementById('syncCatalogPrevBtn').disabled = page <= 1;
+        document.getElementById('syncCatalogNextBtn').disabled = page >= Math.ceil(syncTotalCount / syncPageSize);
+
+        if (tbody) {
+          tbody.style.opacity = '1';
+          tbody.style.pointerEvents = 'auto';
+          tbody.innerHTML = '';
+          if (list.length === 0) {
+            tbody.innerHTML = getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+          } else {
+            list.forEach(item => {
+              renderSyncCatalogRow(tbody, item);
+            });
+          }
+        }
+        updateSelectedSyncCount();
+      } else {
+        if (tbody) {
+          if (tbody.children.length === 0) {
+            tbody.innerHTML = getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">⏳ 正在载入大盘数据...</td></tr>';
+          }
         }
       }
 
@@ -3257,6 +3307,8 @@
         const res = await fetchAPI(url);
         const list = res?.data?.list || [];
         syncTotalCount = res?.data?.total || 0;
+        lastCatalogCacheKey = cacheKey;
+        lastCatalogCacheData = res?.data || { list: [], total: 0 };
 
         const totalCountEl = document.getElementById('syncCatalogTotalCount');
         if (totalCountEl) totalCountEl.innerText = `${syncTotalCount.toLocaleString()} 款`;
