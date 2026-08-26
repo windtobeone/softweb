@@ -2,15 +2,16 @@ package fetcher
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log"
 	"os"
-
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
@@ -77,7 +78,6 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 			}
 		}
 		if len(wingetTargets) == 0 {
-			// 本次同步无任何 Winget 目标，0ms 立即退出，彻底避免盲目触发 Git Pull 阻塞！
 			return nil
 		}
 	} else if f.syncSvc != nil {
@@ -126,7 +126,7 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 	return nil
 }
 
-// updateGitRepo 执行 Git 浅克隆或拉取，并在失败时触发降级
+// updateGitRepo 执行 Git 浅克隆或增量拉取，并在失败时触发降级
 func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 	cacheDir := f.cfg.Sources.Winget.CacheDir
 	repoURL := f.cfg.Sources.Winget.RepoURL
@@ -140,70 +140,54 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 		hasGit = true
 	}
 
-	manifestsDir := filepath.Join(cacheDir, "manifests")
-	hasManifests := false
-	if fi, err := os.Stat(manifestsDir); err == nil && fi.IsDir() {
-		hasManifests = true
-	}
-
-	// 如果没有 .git，但是已有本地 manifests/ 缓存，直接使用本地缓存，避免由于目录非空导致 git clone 报 128 错误
-	if !hasGit && hasManifests {
-		log.Printf("[WingetFetcher] Using existing local manifests cache in %s.", cacheDir)
-		return nil
-	}
-
-	timeoutCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	timeoutCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
 	defer cancel()
 
 	var cmd *exec.Cmd
 	if !hasGit {
-		log.Printf("[WingetFetcher] Cloning shallow winget-pkgs repo into %s...", cacheDir)
+		LogProgress("⏳ [WingetFetcher] 首次同步：正在浅克隆微软 winget-pkgs 官方仓库 (depth=1)...")
 		_ = os.MkdirAll(cacheDir, 0755)
 		cmd = exec.CommandContext(timeoutCtx, "git", "clone", "--depth=1", repoURL, cacheDir)
+		if f.cfg.Sync.Proxy != "" {
+			cmd.Env = append(os.Environ(),
+				fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
+				fmt.Sprintf("HTTPS_PROXY=%s", f.cfg.Sync.Proxy),
+				fmt.Sprintf("http_proxy=%s", f.cfg.Sync.Proxy),
+				fmt.Sprintf("https_proxy=%s", f.cfg.Sync.Proxy),
+			)
+		}
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("git clone failed: %v (output: %s)", err, string(output))
+		}
 	} else {
-		log.Printf("[WingetFetcher] Pulling latest winget-pkgs incremental changes...")
-		cmd = exec.CommandContext(timeoutCtx, "git", "-C", cacheDir, "pull", "--depth=1", "--allow-unrelated-histories")
-	}
-
-
-	if f.cfg.Sync.Proxy != "" {
-		cmd.Env = append(os.Environ(),
-			fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
-			fmt.Sprintf("HTTPS_PROXY=%s", f.cfg.Sync.Proxy),
-			fmt.Sprintf("http_proxy=%s", f.cfg.Sync.Proxy),
-			fmt.Sprintf("https_proxy=%s", f.cfg.Sync.Proxy),
-		)
-	}
-
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		// 检查本地是否存在已有 manifests 目录进行容错降级
-		manifestsDir := filepath.Join(cacheDir, "manifests")
-		usingCache := false
-		if fi, statErr := os.Stat(manifestsDir); statErr == nil && fi.IsDir() {
-			usingCache = true
+		LogProgress("⏳ [WingetFetcher] 正在执行 Git 增量拉取微软官方仓库最新提交 (depth=1)...")
+		fetchCmd := exec.CommandContext(timeoutCtx, "git", "-C", cacheDir, "fetch", "--depth=1", "origin", "master")
+		if f.cfg.Sync.Proxy != "" {
+			fetchCmd.Env = append(os.Environ(),
+				fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
+				fmt.Sprintf("HTTPS_PROXY=%s", f.cfg.Sync.Proxy),
+				fmt.Sprintf("http_proxy=%s", f.cfg.Sync.Proxy),
+				fmt.Sprintf("https_proxy=%s", f.cfg.Sync.Proxy),
+			)
+		}
+		if output, err := fetchCmd.CombinedOutput(); err != nil {
+			log.Printf("[WingetFetcher] Git fetch warning: %v (output: %s)", err, string(output))
+			manifestsDir := filepath.Join(cacheDir, "manifests")
+			if fi, statErr := os.Stat(manifestsDir); statErr == nil && fi.IsDir() {
+				LogProgress("⚠️ [WingetFetcher] Git 增量拉取网络受限，将继续基于本地已有清单库同步")
+				return nil
+			}
+			return fmt.Errorf("git fetch failed and no local cache available: %w", err)
 		}
 
-		errMsg := fmt.Sprintf("git execution failed: %v, output: %s", err, string(output))
-		log.Printf("[WingetFetcher] Warning: %s (using local cache: %v)", errMsg, usingCache)
-
-		// 发布元数据刷新失败事件
-		f.eb.Publish(ctx, bus.NewEvent(bus.EventMetaRefreshFailed, &bus.MetaRefreshFailedPayload{
-			Source:      "winget",
-			RepoURL:     repoURL,
-			ErrorMsg:    errMsg,
-			UsingCache:  usingCache,
-			CachePath:   cacheDir,
-			TriggeredAt: time.Now(),
-		}))
-
-		if !usingCache {
-			return fmt.Errorf("git pull failed and no local cache available: %w", err)
+		resetCmd := exec.CommandContext(timeoutCtx, "git", "-C", cacheDir, "reset", "--hard", "FETCH_HEAD")
+		if output, err := resetCmd.CombinedOutput(); err != nil {
+			log.Printf("[WingetFetcher] Git reset warning: %v (output: %s)", err, string(output))
 		}
-		return nil
 	}
 
-	log.Printf("[WingetFetcher] Git metadata cache updated successfully.")
+	LogProgress("✅ [WingetFetcher] 微软 winget-pkgs 官方清单库增量拉取成功！")
 	return nil
 }
 
@@ -215,7 +199,6 @@ func (f *WingetFetcher) LocatePackageDir(softwareID string) (string, error) {
 
 	parts := strings.Split(softwareID, ".")
 	if len(parts) < 2 {
-		// 尝试直接查找
 		directPath := filepath.Join(manifestsDir, strings.ToLower(softwareID[:1]), softwareID)
 		if fi, err := os.Stat(directPath); err == nil && fi.IsDir() {
 			return directPath, nil
@@ -316,232 +299,267 @@ func (f *WingetFetcher) ReadSoftwareRawMeta(batchID string, softwareID string) (
 	}, nil
 }
 
-// syncFromIndexDB 直接秒级解析微软 index.db 高度优化的多维关联索引库
-func (f *WingetFetcher) syncFromIndexDB(ctx context.Context, indexDBPath string) error {
-	LogProgress("📦 [WingetFetcher] 发现预编译 index.db 索引库 (%s)，正在执行秒级批量全量同步...", indexDBPath)
-	db, err := sql.Open("sqlite", indexDBPath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	// 1. 查询全部 packages
-	query := "SELECT p.rowid, p.id, p.name, coalesce(p.moniker, ''), p.latest_version FROM packages p"
-	rows, err := db.QueryContext(ctx, query)
-	if err != nil {
-		return fmt.Errorf("failed to query packages from index.db: %w", err)
-	}
-	defer rows.Close()
-
-	type pkgTemp struct {
-		rowid   int64
-		id      string
-		name    string
-		moniker string
-		version string
-	}
-
-	var pkgs []pkgTemp
-	for rows.Next() {
-		var p pkgTemp
-		if err := rows.Scan(&p.rowid, &p.id, &p.name, &p.moniker, &p.version); err == nil {
-			pkgs = append(pkgs, p)
-		}
-	}
-	rows.Close()
-
-	LogProgress("💾 [WingetFetcher] 成功读取 %d 款 Winget 软件包元数据，正在批量写入大盘数据库...", len(pkgs))
-
-	// 2. 构建 norm_names 映射 (含中文本地化名与 ProductCodes)
-	normNamesMap := make(map[int64][]string)
-	nnRows, err := db.QueryContext(ctx, "SELECT package, norm_name FROM norm_names2")
-	if err == nil {
-		for nnRows.Next() {
-			var pkgID int64
-			var nn string
-			if err := nnRows.Scan(&pkgID, &nn); err == nil {
-				normNamesMap[pkgID] = append(normNamesMap[pkgID], nn)
-			}
-		}
-		nnRows.Close()
-	}
-
-	pcRows, err := db.QueryContext(ctx, "SELECT package, productcode FROM productcodes2")
-	if err == nil {
-		for pcRows.Next() {
-			var pkgID int64
-			var pc string
-			if err := pcRows.Scan(&pkgID, &pc); err == nil {
-				normNamesMap[pkgID] = append(normNamesMap[pkgID], pc)
-			}
-		}
-		pcRows.Close()
-	}
-
-	// 3. 构建 tags 标签映射
-	tagsMap := make(map[int64][]string)
-	tRows, err := db.QueryContext(ctx, "SELECT tm.package, t.tag FROM tags2 t JOIN tags2_map tm ON t.rowid = tm.tag")
-	if err == nil {
-		for tRows.Next() {
-			var pkgID int64
-			var tag string
-			if err := tRows.Scan(&pkgID, &tag); err == nil {
-				tagsMap[pkgID] = append(tagsMap[pkgID], tag)
-			}
-		}
-		tRows.Close()
-	}
-
-	// 4. 构建 commands 命令映射
-	cmdMap := make(map[int64][]string)
-	cRows, err := db.QueryContext(ctx, "SELECT cm.package, c.command FROM commands2 c JOIN commands2_map cm ON c.rowid = cm.command")
-	if err == nil {
-		for cRows.Next() {
-			var pkgID int64
-			var cmd string
-			if err := cRows.Scan(&pkgID, &cmd); err == nil {
-				cmdMap[pkgID] = append(cmdMap[pkgID], cmd)
-			}
-		}
-		cRows.Close()
-	}
-
-	log.Printf("[WingetFetcher] Loaded %d packages, %d normalized aliases, %d tags from index.db", len(pkgs), len(normNamesMap), len(tagsMap))
-
-	var catalogBatch []*model.SyncCatalog
-	for _, p := range pkgs {
-		publisher := ""
-		if parts := strings.Split(p.id, "."); len(parts) > 1 {
-			publisher = parts[0]
-		}
-
-		// 去重合并别名
-		var uniqueNN []string
-		nnSeen := make(map[string]bool)
-		for _, n := range normNamesMap[p.rowid] {
-			n = strings.TrimSpace(n)
-			if n != "" && !nnSeen[strings.ToLower(n)] && !strings.EqualFold(n, p.name) {
-				nnSeen[strings.ToLower(n)] = true
-				uniqueNN = append(uniqueNN, n)
-			}
-		}
-
-		// 去重合并标签
-		var uniqueTags []string
-		tagSeen := make(map[string]bool)
-		for _, t := range tagsMap[p.rowid] {
-			t = strings.TrimSpace(t)
-			if t != "" && !tagSeen[strings.ToLower(t)] {
-				tagSeen[strings.ToLower(t)] = true
-				uniqueTags = append(uniqueTags, t)
-			}
-		}
-
-		commands := strings.Join(cmdMap[p.rowid], ", ")
-
-		catalogBatch = append(catalogBatch, &model.SyncCatalog{
-			ID:            p.id,
-			Name:          p.name,
-			Publisher:     publisher,
-			LatestVersion: p.version,
-			OS:            "Windows",
-			Source:        "winget",
-			Moniker:       p.moniker,
-			Tags:          strings.Join(uniqueTags, ", "),
-			NormNames:     strings.Join(uniqueNN, ", "),
-			Commands:      commands,
-			Description:   fmt.Sprintf("%s by %s (Winget Package)", p.name, publisher),
-		})
-
-		if len(catalogBatch) >= 1000 {
-			if f.syncSvc != nil {
-				_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
-			}
-			catalogBatch = catalogBatch[:0]
-		}
-	}
-
-	if len(catalogBatch) > 0 && f.syncSvc != nil {
-		_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
-	}
-
-	LogProgress("✅ [WingetFetcher] 成功将 %d 款 Winget 官方软件包同步写入大盘！", len(pkgs))
-	return nil
+type wingetPackageMeta struct {
+	PackageIdentifier string   `yaml:"PackageIdentifier"`
+	PackageName       string   `yaml:"PackageName"`
+	Moniker           string   `yaml:"Moniker"`
+	ShortDescription  string   `yaml:"ShortDescription"`
+	Description       string   `yaml:"Description"`
+	Publisher         string   `yaml:"Publisher"`
+	Tags              []string `yaml:"Tags"`
 }
 
-// SyncCatalog 扫描本地 index.db 或 manifests 目录并更新全量大盘表 tool_sync_catalog
+type wingetPkgTarget struct {
+	pkgID   string
+	appName string
+	pub     string
+	verPath string
+	version string
+}
+
+// SyncCatalog 扫描本地 manifests 目录树并更新全量大盘表 tool_sync_catalog (方案 A：Git 增量驱动 + 本地清单解析)
 func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 	cacheDir := f.cfg.Sources.Winget.CacheDir
 
-	// 1. 优先探测是否已有 pre-compiled index.db 索引数据库
-	candidates := []string{
-		"D:/dev/index.db",
-		filepath.Join(cacheDir, "index.db"),
-		filepath.Join("./storage/cache", "index.db"),
-		"index.db",
+	// 1. 优先增量拉取官方最新 Git Commit
+	if err := f.updateGitRepo(ctx); err != nil {
+		log.Printf("[WingetFetcher] Git update warning: %v", err)
 	}
 
-	for _, cand := range candidates {
-		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
-			if err := f.syncFromIndexDB(ctx, cand); err == nil {
-				return nil
-			}
-		}
-	}
-
-	// 2. 回落到扫描本地 manifests 目录树
 	manifestsDir := filepath.Join(cacheDir, "manifests")
 	if _, err := os.Stat(manifestsDir); err != nil {
-		return fmt.Errorf("neither index.db nor manifests directory found in %s", cacheDir)
+		return fmt.Errorf("winget manifests directory not found in %s: %w", cacheDir, err)
 	}
 
-	log.Println("[WingetFetcher] Scanning winget manifests to populate tool_sync_catalog...")
+	LogProgress("📂 [WingetFetcher] 正在层级扫描本地 manifests 软件清单目录...")
 
-	var catalogBatch []*model.SyncCatalog
-	err := filepath.Walk(manifestsDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || !info.IsDir() {
-			return nil
+	charEntries, err := os.ReadDir(manifestsDir)
+	if err != nil {
+		return fmt.Errorf("failed to read manifests dir: %w", err)
+	}
+
+	var targets []wingetPkgTarget
+
+	for _, ce := range charEntries {
+		if !ce.IsDir() {
+			continue
 		}
-
-		rel, err := filepath.Rel(manifestsDir, path)
+		charPath := filepath.Join(manifestsDir, ce.Name())
+		pubEntries, err := os.ReadDir(charPath)
 		if err != nil {
-			return nil
+			continue
 		}
-		parts := strings.Split(rel, string(filepath.Separator))
-		if len(parts) >= 4 {
-			version := parts[len(parts)-1]
-			appName := parts[len(parts)-2]
-			publisher := parts[1]
-			pkgID := strings.Join(parts[1:len(parts)-1], ".")
 
-			if parser.IsStableVersion(version) {
-				catalogBatch = append(catalogBatch, &model.SyncCatalog{
-					ID:            pkgID,
-					Name:          appName,
-					Publisher:     publisher,
-					LatestVersion: version,
-					OS:            "Windows",
-					Source:        "winget",
-					Description:   fmt.Sprintf("%s by %s (Winget Package)", appName, publisher),
-					Homepage:      "",
-				})
+		for _, pe := range pubEntries {
+			if !pe.IsDir() {
+				continue
+			}
+			pub := pe.Name()
+			pubPath := filepath.Join(charPath, pub)
+			appEntries, err := os.ReadDir(pubPath)
+			if err != nil {
+				continue
+			}
+
+			for _, ae := range appEntries {
+				if !ae.IsDir() {
+					continue
+				}
+				appName := ae.Name()
+				appPath := filepath.Join(pubPath, appName)
+				subEntries, err := os.ReadDir(appPath)
+				if err != nil {
+					continue
+				}
+
+				var verDirs []string
+				for _, se := range subEntries {
+					if se.IsDir() {
+						verDirs = append(verDirs, se.Name())
+					}
+				}
+
+				if len(verDirs) > 0 {
+					firstVerFiles, _ := os.ReadDir(filepath.Join(appPath, verDirs[0]))
+					isPkg := false
+					for _, vf := range firstVerFiles {
+						if strings.HasSuffix(vf.Name(), ".yaml") || strings.HasSuffix(vf.Name(), ".yml") {
+							isPkg = true
+							break
+						}
+					}
+
+					if isPkg {
+						var bestVer string
+						for _, v := range verDirs {
+							if !parser.IsStableVersion(v) {
+								continue
+							}
+							if bestVer == "" || parser.CompareVersions(v, bestVer) > 0 {
+								bestVer = v
+							}
+						}
+						if bestVer == "" && len(verDirs) > 0 {
+							bestVer = verDirs[len(verDirs)-1]
+						}
+						targets = append(targets, wingetPkgTarget{
+							pkgID:   pub + "." + appName,
+							appName: appName,
+							pub:     pub,
+							verPath: filepath.Join(appPath, bestVer),
+							version: bestVer,
+						})
+					} else {
+						// 处理 4 级目录结构 (如 Microsoft/VisualStudio/Community)
+						for _, se := range subEntries {
+							if se.IsDir() {
+								subAppName := se.Name()
+								subAppPath := filepath.Join(appPath, subAppName)
+								subVerEntries, err := os.ReadDir(subAppPath)
+								if err != nil {
+									continue
+								}
+								var sVerDirs []string
+								for _, sve := range subVerEntries {
+									if sve.IsDir() {
+										sVerDirs = append(sVerDirs, sve.Name())
+									}
+								}
+								if len(sVerDirs) > 0 {
+									var bestVer string
+									for _, v := range sVerDirs {
+										if !parser.IsStableVersion(v) {
+											continue
+										}
+										if bestVer == "" || parser.CompareVersions(v, bestVer) > 0 {
+											bestVer = v
+										}
+									}
+									if bestVer == "" && len(sVerDirs) > 0 {
+										bestVer = sVerDirs[len(sVerDirs)-1]
+									}
+									targets = append(targets, wingetPkgTarget{
+										pkgID:   pub + "." + appName + "." + subAppName,
+										appName: subAppName,
+										pub:     pub,
+										verPath: filepath.Join(subAppPath, bestVer),
+										version: bestVer,
+									})
+								}
+							}
+						}
+					}
+				}
 			}
 		}
+	}
 
+	LogProgress("💾 [WingetFetcher] 成功定位 %d 款有效软件包，正在多协程并行提取最新元数据与别名...", len(targets))
+
+	// 2. 并发读取各软件包最新版本的 YAML/Locale 文件
+	targetChan := make(chan wingetPkgTarget, 1000)
+	catalogChan := make(chan *model.SyncCatalog, 1000)
+	var wg sync.WaitGroup
+	workers := 16
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for t := range targetChan {
+				name := t.appName
+				pub := t.pub
+				moniker := ""
+				desc := ""
+				var tags []string
+
+				files, err := os.ReadDir(t.verPath)
+				if err == nil {
+					var chosenFile string
+					for _, f := range files {
+						fn := f.Name()
+						if strings.HasSuffix(fn, ".locale.zh-CN.yaml") {
+							chosenFile = fn
+							break
+						} else if strings.HasSuffix(fn, ".locale.en-US.yaml") {
+							chosenFile = fn
+						} else if chosenFile == "" && (strings.HasSuffix(fn, ".yaml") || strings.HasSuffix(fn, ".yml")) && !strings.Contains(fn, "installer") {
+							chosenFile = fn
+						}
+					}
+
+					if chosenFile != "" {
+						data, err := os.ReadFile(filepath.Join(t.verPath, chosenFile))
+						if err == nil {
+							var m wingetPackageMeta
+							if err := yaml.Unmarshal(data, &m); err == nil {
+								if m.PackageName != "" {
+									name = m.PackageName
+								}
+								if m.Publisher != "" {
+									pub = m.Publisher
+								}
+								if m.Moniker != "" {
+									moniker = m.Moniker
+								}
+								if m.ShortDescription != "" {
+									desc = m.ShortDescription
+								} else if m.Description != "" {
+									desc = m.Description
+								}
+								tags = m.Tags
+							}
+						}
+					}
+				}
+
+				if desc == "" {
+					desc = fmt.Sprintf("%s by %s (Winget Package)", name, pub)
+				}
+
+				catalogChan <- &model.SyncCatalog{
+					ID:            t.pkgID,
+					Name:          name,
+					Publisher:     pub,
+					LatestVersion: t.version,
+					OS:            "Windows",
+					Source:        "winget",
+					Moniker:       moniker,
+					Tags:          strings.Join(tags, ", "),
+					Description:   desc,
+				}
+			}
+		}()
+	}
+
+	go func() {
+		for _, t := range targets {
+			targetChan <- t
+		}
+		close(targetChan)
+		wg.Wait()
+		close(catalogChan)
+	}()
+
+	var catalogBatch []*model.SyncCatalog
+	totalSaved := 0
+	for item := range catalogChan {
+		catalogBatch = append(catalogBatch, item)
 		if len(catalogBatch) >= 1000 {
 			if f.syncSvc != nil {
 				_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
 			}
+			totalSaved += len(catalogBatch)
+			LogProgress("💾 [WingetFetcher] 已批量写入大盘 %d / %d 款软件包...", totalSaved, len(targets))
 			catalogBatch = catalogBatch[:0]
 		}
-		return nil
-	})
+	}
 
 	if len(catalogBatch) > 0 && f.syncSvc != nil {
 		_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
+		totalSaved += len(catalogBatch)
 	}
 
-	log.Println("[WingetFetcher] Finished scanning winget manifests.")
-	return err
+	LogProgress("✅ [WingetFetcher] 成功将 %d 款 Winget 官方软件包增量同步写入大盘！", totalSaved)
+	return nil
 }
-
