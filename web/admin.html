@@ -345,27 +345,27 @@
       <!-- Tab 6: 自动化同步大盘 -->
       <div id="tab-sync" class="tab-content" style="display: none;">
         <div class="grid grid-cols-4 gap-4 mb-4">
-          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-            <div class="flex items-center justify-between text-xs text-muted mb-1.5">
-              <span>🔄 同步任务监控</span>
-              <span class="text-[10px] text-primary font-bold cursor-pointer hover:underline" id="syncActiveViewIndicator" style="display: none;" onclick="clearSyncTaskFilters()">返回大盘 ➔</span>
+          <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); min-height: 88px;">
+            <div class="flex items-center justify-between text-xs text-muted mb-2">
+              <span class="font-medium flex items-center gap-1.5"><span>🔄</span> <span>同步监控</span></span>
+              <span class="text-[11px] text-primary font-bold cursor-pointer hover:underline" id="syncActiveViewIndicator" style="display: none;" onclick="clearSyncTaskFilters()">返回大盘 ➔</span>
             </div>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-2 gap-2.5">
               <!-- 进行中槽位 -->
-              <div id="syncOngoingSlot" class="flex flex-col p-1.5 rounded cursor-pointer transition select-none" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);" onclick="toggleOnlyActiveTasksFilter()" title="点击筛选正在进行与排队中的下载任务">
-                <div class="text-[10px] text-muted flex items-center justify-between">
+              <div id="syncOngoingSlot" class="flex flex-col justify-center px-3 py-2 rounded-xl cursor-pointer transition-all select-none" style="background: rgba(59, 130, 246, 0.04); border: 1px solid rgba(59, 130, 246, 0.15);" onclick="toggleOnlyActiveTasksFilter()" title="点击筛选正在进行与排队中的下载任务">
+                <div class="text-[11px] text-muted flex items-center justify-between font-medium">
                   <span>进行中</span>
                   <span id="syncOngoingDot" class="inline-block w-2 h-2 rounded-full" style="background: #10b981;"></span>
                 </div>
-                <div class="text-sm font-bold mt-0.5" id="syncOngoingCount" style="color: var(--text-color);">0 款</div>
+                <div class="text-base font-bold mt-1 tracking-tight" id="syncOngoingCount" style="color: var(--text-color); line-height: 1.2;">0 <span class="text-xs font-normal text-muted">款</span></div>
               </div>
-              <!-- 失败槽位 -->
-              <div id="syncFailedSlot" class="flex flex-col p-1.5 rounded cursor-pointer transition select-none" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);" onclick="toggleOnlyFailedTasksFilter()" title="点击查看失败任务并支持一键重试">
-                <div class="text-[10px] text-muted flex items-center justify-between">
-                  <span>失败/异常</span>
-                  <span id="syncFailedDot" class="inline-block w-2 h-2 rounded-full" style="background: #6b7280;"></span>
+              <!-- 失败待办槽位 -->
+              <div id="syncFailedSlot" class="flex flex-col justify-center px-3 py-2 rounded-xl cursor-pointer transition-all select-none" style="background: rgba(239, 68, 68, 0.04); border: 1px solid rgba(239, 68, 68, 0.15);" onclick="toggleOnlyFailedTasksFilter()" title="点击查看失败任务并支持一键重试">
+                <div class="text-[11px] text-muted flex items-center justify-between font-medium">
+                  <span>失败待办</span>
+                  <span id="syncFailedDot" class="inline-block w-2 h-2 rounded-full" style="background: #9ca3af;"></span>
                 </div>
-                <div class="text-sm font-bold mt-0.5" id="syncFailedCount" style="color: var(--text-color);">0 款</div>
+                <div class="text-base font-bold mt-1 tracking-tight" id="syncFailedCount" style="color: var(--text-color); line-height: 1.2;">0 <span class="text-xs font-normal text-muted">款</span></div>
               </div>
             </div>
           </div>
@@ -2410,7 +2410,7 @@
         const viewIndicator = document.getElementById('syncActiveViewIndicator');
 
         if (ongoingCountEl) {
-          ongoingCountEl.innerHTML = `${activeRunningTasks.length} <span class="text-[11px] font-normal text-muted">款</span>`;
+          ongoingCountEl.innerHTML = `${activeRunningTasks.length} <span class="text-xs font-normal text-muted">款</span>`;
         }
         if (ongoingSlot && ongoingDot) {
           if (activeRunningTasks.length > 0) {
@@ -2422,15 +2422,17 @@
           }
           if (syncFilterMode === 'active') {
             ongoingSlot.style.borderColor = 'var(--primary-color, #3b82f6)';
-            ongoingSlot.style.background = 'rgba(59, 130, 246, 0.12)';
+            ongoingSlot.style.background = 'rgba(59, 130, 246, 0.14)';
+            ongoingSlot.style.boxShadow = '0 0 0 2px rgba(59, 130, 246, 0.25)';
           } else {
-            ongoingSlot.style.borderColor = 'var(--border-color)';
-            ongoingSlot.style.background = 'rgba(255, 255, 255, 0.02)';
+            ongoingSlot.style.borderColor = 'rgba(59, 130, 246, 0.15)';
+            ongoingSlot.style.background = 'rgba(59, 130, 246, 0.04)';
+            ongoingSlot.style.boxShadow = 'none';
           }
         }
 
         if (failedCountEl) {
-          failedCountEl.innerHTML = `${failedTasks.length} <span class="text-[11px] font-normal text-muted">款</span>`;
+          failedCountEl.innerHTML = `${failedTasks.length} <span class="text-xs font-normal text-muted">款</span>`;
           failedCountEl.style.color = failedTasks.length > 0 ? '#ef4444' : 'var(--text-color)';
         }
         if (failedSlot && failedDot) {
@@ -2438,15 +2440,17 @@
             failedDot.style.background = '#ef4444';
             failedDot.style.animation = 'pulse-soft 2s infinite';
           } else {
-            failedDot.style.background = '#6b7280';
+            failedDot.style.background = '#9ca3af';
             failedDot.style.animation = 'none';
           }
           if (syncFilterMode === 'failed') {
             failedSlot.style.borderColor = '#ef4444';
-            failedSlot.style.background = 'rgba(239, 68, 68, 0.12)';
+            failedSlot.style.background = 'rgba(239, 68, 68, 0.14)';
+            failedSlot.style.boxShadow = '0 0 0 2px rgba(239, 68, 68, 0.25)';
           } else {
-            failedSlot.style.borderColor = 'var(--border-color)';
-            failedSlot.style.background = 'rgba(255, 255, 255, 0.02)';
+            failedSlot.style.borderColor = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.3)' : 'rgba(239, 68, 68, 0.15)';
+            failedSlot.style.background = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.06)' : 'rgba(239, 68, 68, 0.04)';
+            failedSlot.style.boxShadow = 'none';
           }
         }
 
@@ -2476,12 +2480,17 @@
         const floatWidget = document.getElementById('globalSyncFloatingWidget');
         const pillTitle = document.getElementById('syncPillTitle');
         const pillSpeed = document.getElementById('syncPillSpeed');
+        const pillDot = document.getElementById('syncPillDot');
 
         if (floatWidget && pillTitle) {
           if (syncFilterMode !== 'all') {
             // 当前正处于「正在同步」或「失败待办」筛选模式，胶囊化身为「返回大盘」返回按钮
             floatWidget.classList.add('active');
             pillTitle.innerText = '✖ 返回大盘';
+            if (pillDot) {
+              pillDot.style.background = '#10b981';
+              pillDot.style.animation = 'none';
+            }
             if (pillSpeed) {
               if (ongoingTasks.length > 0) {
                 const speedItems = ongoingTasks.filter(t => t.speed_str).map(t => t.speed_str);
@@ -2494,6 +2503,10 @@
           } else if (ongoingTasks.length > 0) {
             floatWidget.classList.add('active');
             pillTitle.innerText = `🚀 正在同步 (${ongoingTasks.length})`;
+            if (pillDot) {
+              pillDot.style.background = '#10b981';
+              pillDot.style.animation = 'pulse-soft 1.5s infinite';
+            }
             const speedItems = ongoingTasks.filter(t => t.speed_str).map(t => t.speed_str);
             if (speedItems.length > 0 && pillSpeed) {
               pillSpeed.style.display = 'inline';
@@ -2504,14 +2517,26 @@
           } else if (pausedTasks.length > 0) {
             floatWidget.classList.remove('active');
             pillTitle.innerText = `⏸️ 已暂停 (${pausedTasks.length})`;
+            if (pillDot) {
+              pillDot.style.background = '#f59e0b';
+              pillDot.style.animation = 'none';
+            }
             if (pillSpeed) pillSpeed.style.display = 'none';
           } else if (failedTasks.length > 0) {
-            floatWidget.classList.remove('active');
+            floatWidget.classList.add('active');
             pillTitle.innerText = `⚠️ 失败待办 (${failedTasks.length})`;
+            if (pillDot) {
+              pillDot.style.background = '#ef4444';
+              pillDot.style.animation = 'pulse-soft 2s infinite';
+            }
             if (pillSpeed) pillSpeed.style.display = 'none';
           } else {
             floatWidget.classList.remove('active');
             pillTitle.innerText = `🚀 同步任务 (0)`;
+            if (pillDot) {
+              pillDot.style.background = '#10b981';
+              pillDot.style.animation = 'none';
+            }
             if (pillSpeed) pillSpeed.style.display = 'none';
           }
         }
@@ -2819,8 +2844,27 @@
       loadSyncCatalog(syncCurrentPage || 1);
     }
 
+    function handleFloatingSyncWidgetClick() {
+      switchTab('sync');
+      if (syncFilterMode !== 'all') {
+        clearSyncTaskFilters();
+        return;
+      }
+      const allTasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
+      const activeRunningTasks = allTasks.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying' || t.stage === 'paused');
+      const failedTasks = allTasks.filter(t => t.stage === 'failed');
+
+      if (activeRunningTasks.length > 0) {
+        toggleOnlyActiveTasksFilter();
+      } else if (failedTasks.length > 0) {
+        toggleOnlyFailedTasksFilter();
+      } else {
+        toggleOnlyActiveTasksFilter();
+      }
+    }
+
     // 兼容历史调用
-    function toggleActiveTasksView() { toggleOnlyActiveTasksFilter(); }
+    function toggleActiveTasksView() { handleFloatingSyncWidgetClick(); }
     function openActiveTasksView() { syncFilterMode = 'active'; clearAllSyncSelections(); loadSyncCatalog(1); }
     function clearOnlyActiveTasksFilter() { clearSyncTaskFilters(); }
 
@@ -4205,7 +4249,7 @@
   </script>
 
   <!-- 全站右下角常驻悬浮同步胶囊 (FAB) -->
-  <div id="globalSyncFloatingWidget" class="floating-sync-pill" onclick="toggleActiveTasksView()" title="点击在【正在同步任务】与【全量大盘】之间快速切换">
+  <div id="globalSyncFloatingWidget" class="floating-sync-pill" onclick="handleFloatingSyncWidgetClick()" title="点击在【任务列表】与【全量大盘】之间快速切换">
     <span class="sync-pill-dot" id="syncPillDot"></span>
     <span class="font-bold text-xs" id="syncPillTitle">🚀 同步任务 (0)</span>
     <span class="text-[11px] text-muted font-mono" id="syncPillSpeed" style="display: none;"></span>
