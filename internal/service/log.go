@@ -260,6 +260,17 @@ func (s *LogService) ClearDownloadLogs(keepDays int) error {
 	return err
 }
 
+// ClearSyncLogs 清理指定天数前的同步与调度日志
+func (s *LogService) ClearSyncLogs(keepDays int) error {
+	if keepDays <= 0 {
+		_, err := s.db.Exec("DELETE FROM tool_sync_state")
+		return err
+	}
+	cutoff := time.Now().AddDate(0, 0, -keepDays).Format("2006-01-02 15:04:05")
+	_, err := s.db.Exec("DELETE FROM tool_sync_state WHERE synced_at < ?", cutoff)
+	return err
+}
+
 // TestNotification 发送测试告警通知
 func (s *LogService) TestNotification(channel string) error {
 	if s.notifier == nil {

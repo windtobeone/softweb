@@ -582,6 +582,7 @@
               </select>
             </div>
             <div class="flex items-center gap-2">
+              <button class="btn btn-secondary btn-sm" onclick="clearSyncLogsModal()">🧹 清理历史日志</button>
               <button class="btn btn-secondary btn-sm" onclick="loadSyncLogs(1)">🔄 刷新同步日志</button>
             </div>
           </div>
@@ -3830,6 +3831,23 @@
       const newPage = syncLogPage + delta;
       if (newPage >= 1 && newPage <= maxPage) {
         loadSyncLogs(newPage);
+      }
+    }
+
+    async function clearSyncLogsModal() {
+      if (!confirm('确定要清理历史同步调度日志吗？此操作不可逆！\n\n点击【确定】将清除所有历史同步日志流水记录。')) {
+        return;
+      }
+      try {
+        await fetchAPI('/api/v1/admin/logs/sync/clear', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keep_days: 0 })
+        });
+        showToast('历史同步调度日志清理成功！', 'success');
+        loadSyncLogs(1);
+      } catch (err) {
+        showToast(err.message, 'error');
       }
     }
 

@@ -91,7 +91,28 @@ func (h *LogHandler) ClearDownloadLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	SuccessMsg(w, "日志清理成功", nil)
+	SuccessMsg(w, "下载日志清理成功", nil)
+}
+
+// ClearSyncLogs 清理指定天数前或所有同步调度执行日志
+// POST /api/v1/admin/logs/sync/clear
+func (h *LogHandler) ClearSyncLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req struct {
+		KeepDays int `json:"keep_days"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	if err := h.logSvc.ClearSyncLogs(req.KeepDays); err != nil {
+		ServerError(w, "清理同步调度日志失败: "+err.Error())
+		return
+	}
+
+	SuccessMsg(w, "同步调度日志清理成功", nil)
 }
 
 // TestNotification 发送测试告警通知

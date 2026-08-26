@@ -210,6 +210,7 @@ func (rt *Router) Setup() http.Handler {
 		mux.Handle("/api/v1/admin/logs/download", adminAuth(http.HandlerFunc(rt.logHandler.ListDownloadLogs)))
 		mux.Handle("/api/v1/admin/logs/download/clear", adminAuth(http.HandlerFunc(rt.logHandler.ClearDownloadLogs)))
 		mux.Handle("/api/v1/admin/logs/sync", adminAuth(http.HandlerFunc(rt.logHandler.ListSyncLogs)))
+		mux.Handle("/api/v1/admin/logs/sync/clear", adminAuth(http.HandlerFunc(rt.logHandler.ClearSyncLogs)))
 		mux.Handle("/api/v1/admin/notify/test", adminAuth(http.HandlerFunc(rt.logHandler.TestNotification)))
 	}
 
