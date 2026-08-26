@@ -344,42 +344,43 @@
 
       <!-- Tab 6: 自动化同步大盘 -->
       <div id="tab-sync" class="tab-content" style="display: none;">
-        <div class="grid grid-cols-4 gap-4 mb-4">
-          <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); min-height: 88px;">
-            <div class="flex items-center justify-between text-xs text-muted mb-2">
-              <span class="font-medium flex items-center gap-1.5"><span>🔄</span> <span>同步监控</span></span>
-              <span class="text-[11px] text-primary font-bold cursor-pointer hover:underline" id="syncActiveViewIndicator" style="display: none;" onclick="clearSyncTaskFilters()">返回大盘 ➔</span>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 mb-4">
+          <!-- 卡片 1: 进行中任务 -->
+          <div id="syncOngoingSlot" class="card p-3 cursor-pointer hover:border-primary transition-all select-none flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;" onclick="toggleOnlyActiveTasksFilter()" title="点击筛选正在进行与排队中的下载任务">
+            <div class="flex items-center justify-between text-xs text-muted">
+              <span class="font-medium">🔄 进行中任务</span>
+              <span class="text-[11px] text-primary font-bold hover:underline" id="syncActiveViewIndicatorOngoing" style="display: none;">返回大盘 ➔</span>
+              <span id="syncOngoingDot" class="inline-block w-2 h-2 rounded-full" style="background: #10b981;"></span>
             </div>
-            <div class="grid grid-cols-2 gap-2.5">
-              <!-- 进行中槽位 -->
-              <div id="syncOngoingSlot" class="flex flex-col justify-center px-3 py-2 rounded-xl cursor-pointer transition-all select-none" style="background: rgba(59, 130, 246, 0.04); border: 1px solid rgba(59, 130, 246, 0.15);" onclick="toggleOnlyActiveTasksFilter()" title="点击筛选正在进行与排队中的下载任务">
-                <div class="text-[11px] text-muted flex items-center justify-between font-medium">
-                  <span>进行中</span>
-                  <span id="syncOngoingDot" class="inline-block w-2 h-2 rounded-full" style="background: #10b981;"></span>
-                </div>
-                <div class="text-base font-bold mt-1 tracking-tight" id="syncOngoingCount" style="color: var(--text-color); line-height: 1.2;">0 <span class="text-xs font-normal text-muted">款</span></div>
-              </div>
-              <!-- 失败待办槽位 -->
-              <div id="syncFailedSlot" class="flex flex-col justify-center px-3 py-2 rounded-xl cursor-pointer transition-all select-none" style="background: rgba(239, 68, 68, 0.04); border: 1px solid rgba(239, 68, 68, 0.15);" onclick="toggleOnlyFailedTasksFilter()" title="点击查看失败任务并支持一键重试">
-                <div class="text-[11px] text-muted flex items-center justify-between font-medium">
-                  <span>失败待办</span>
-                  <span id="syncFailedDot" class="inline-block w-2 h-2 rounded-full" style="background: #9ca3af;"></span>
-                </div>
-                <div class="text-base font-bold mt-1 tracking-tight" id="syncFailedCount" style="color: var(--text-color); line-height: 1.2;">0 <span class="text-xs font-normal text-muted">款</span></div>
-              </div>
+            <div class="text-lg font-bold mt-1 tracking-tight" id="syncOngoingCount" style="color: var(--text-color);">0 <span class="text-xs font-normal text-muted">款</span></div>
+          </div>
+
+          <!-- 卡片 2: 失败待办 -->
+          <div id="syncFailedSlot" class="card p-3 cursor-pointer hover:border-danger transition-all select-none flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;" onclick="toggleOnlyFailedTasksFilter()" title="点击查看失败任务并一键重试">
+            <div class="flex items-center justify-between text-xs text-muted">
+              <span class="font-medium">⚠️ 失败待办</span>
+              <span class="text-[11px] text-primary font-bold hover:underline" id="syncActiveViewIndicatorFailed" style="display: none;">返回大盘 ➔</span>
+              <span id="syncFailedDot" class="inline-block w-2 h-2 rounded-full" style="background: #9ca3af;"></span>
             </div>
+            <div class="text-lg font-bold mt-1 tracking-tight" id="syncFailedCount" style="color: var(--text-color);">0 <span class="text-xs font-normal text-muted">款</span></div>
           </div>
-          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-            <div class="text-xs text-muted">🌐 全平台大盘总收录</div>
-            <div class="text-lg font-bold text-primary mt-1" id="syncCatalogTotalCount">- 款</div>
+
+          <!-- 卡片 3: 全平台大盘总收录 -->
+          <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;">
+            <div class="text-xs text-muted font-medium">🌐 全平台大盘总收录</div>
+            <div class="text-lg font-bold text-primary mt-1 tracking-tight" id="syncCatalogTotalCount">- 款</div>
           </div>
-          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-            <div class="text-xs text-muted">📌 已开启自动同步</div>
-            <div class="text-lg font-bold text-warning mt-1" id="syncSubscribedCount">- 款</div>
+
+          <!-- 卡片 4: 已开启自动同步 -->
+          <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;">
+            <div class="text-xs text-muted font-medium">📌 已开启自动同步</div>
+            <div class="text-lg font-bold text-warning mt-1 tracking-tight" id="syncSubscribedCount">- 款</div>
           </div>
-          <div class="card p-3" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color);">
-            <div class="text-xs text-muted">⚡ 批量操作</div>
-            <button class="btn btn-primary btn-sm mt-1 w-full" onclick="triggerManualSync()">🚀 立即触发全量同步</button>
+
+          <!-- 卡片 5: 批量操作 -->
+          <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;">
+            <div class="text-xs text-muted font-medium">⚡ 批量操作</div>
+            <button class="btn btn-primary btn-sm mt-1 w-full" onclick="triggerManualSync()" style="height: 28px; font-size: 0.75rem; padding: 0 0.5rem;">🚀 立即触发全量同步</button>
           </div>
         </div>
 
@@ -2407,7 +2408,11 @@
         const failedCountEl = document.getElementById('syncFailedCount');
         const failedDot = document.getElementById('syncFailedDot');
 
-        const viewIndicator = document.getElementById('syncActiveViewIndicator');
+        const viewIndicatorOngoing = document.getElementById('syncActiveViewIndicatorOngoing');
+        const viewIndicatorFailed = document.getElementById('syncActiveViewIndicatorFailed');
+
+        if (viewIndicatorOngoing) viewIndicatorOngoing.style.display = (syncFilterMode === 'active') ? 'inline' : 'none';
+        if (viewIndicatorFailed) viewIndicatorFailed.style.display = (syncFilterMode === 'failed') ? 'inline' : 'none';
 
         if (ongoingCountEl) {
           ongoingCountEl.innerHTML = `${activeRunningTasks.length} <span class="text-xs font-normal text-muted">款</span>`;
@@ -2420,13 +2425,15 @@
             ongoingDot.style.background = '#10b981';
             ongoingDot.style.animation = 'none';
           }
+          ongoingDot.style.display = (syncFilterMode === 'active') ? 'none' : 'inline-block';
+
           if (syncFilterMode === 'active') {
             ongoingSlot.style.borderColor = 'var(--primary-color, #3b82f6)';
-            ongoingSlot.style.background = 'rgba(59, 130, 246, 0.14)';
-            ongoingSlot.style.boxShadow = '0 0 0 2px rgba(59, 130, 246, 0.25)';
+            ongoingSlot.style.background = 'rgba(59, 130, 246, 0.1)';
+            ongoingSlot.style.boxShadow = '0 0 0 2px rgba(59, 130, 246, 0.2)';
           } else {
-            ongoingSlot.style.borderColor = 'rgba(59, 130, 246, 0.15)';
-            ongoingSlot.style.background = 'rgba(59, 130, 246, 0.04)';
+            ongoingSlot.style.borderColor = 'var(--border-color)';
+            ongoingSlot.style.background = 'rgba(255, 255, 255, 0.03)';
             ongoingSlot.style.boxShadow = 'none';
           }
         }
@@ -2443,19 +2450,17 @@
             failedDot.style.background = '#9ca3af';
             failedDot.style.animation = 'none';
           }
+          failedDot.style.display = (syncFilterMode === 'failed') ? 'none' : 'inline-block';
+
           if (syncFilterMode === 'failed') {
             failedSlot.style.borderColor = '#ef4444';
-            failedSlot.style.background = 'rgba(239, 68, 68, 0.14)';
-            failedSlot.style.boxShadow = '0 0 0 2px rgba(239, 68, 68, 0.25)';
+            failedSlot.style.background = 'rgba(239, 68, 68, 0.1)';
+            failedSlot.style.boxShadow = '0 0 0 2px rgba(239, 68, 68, 0.2)';
           } else {
-            failedSlot.style.borderColor = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.3)' : 'rgba(239, 68, 68, 0.15)';
-            failedSlot.style.background = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.06)' : 'rgba(239, 68, 68, 0.04)';
+            failedSlot.style.borderColor = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-color)';
+            failedSlot.style.background = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.03)' : 'rgba(255, 255, 255, 0.03)';
             failedSlot.style.boxShadow = 'none';
           }
-        }
-
-        if (viewIndicator) {
-          viewIndicator.style.display = syncFilterMode !== 'all' ? 'inline' : 'none';
         }
 
         // 🚀 控制顶部默认操作组中的子按钮切换
