@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"softweb/internal/bus"
@@ -108,14 +109,22 @@ func (p *QQSoftParser) ParseQQSoftMeta(raw *bus.RawMetaPayload) (*bus.DownloadTa
 		version = "latest"
 	}
 
+	swName := strings.TrimSpace(meta.Name)
+	if swName == "" {
+		swName = strings.TrimSpace(raw.SoftwareName)
+	}
+	if swName == "" {
+		swName = "QQ软件 " + strings.TrimPrefix(meta.ID, "qqsoft.")
+	}
+
 	// 查找分类
-	catID, catName := p.findBestCategory(meta.Name)
+	catID, catName := p.findBestCategory(swName)
 
 	task := &bus.DownloadTaskPayload{
 		BatchID:      raw.BatchID,
 		TaskID:       fmt.Sprintf("%s-%s-%d", meta.ID, version, time.Now().UnixNano()),
 		SoftwareID:   meta.ID,
-		SoftwareName: meta.Name,
+		SoftwareName: swName,
 		CategoryID:   catID,
 		CategoryName: catName,
 		Version:      version,
@@ -129,7 +138,6 @@ func (p *QQSoftParser) ParseQQSoftMeta(raw *bus.RawMetaPayload) (*bus.DownloadTa
 		KeepVersions: 2,
 	}
 
-
 	return task, nil
 }
 
@@ -139,12 +147,14 @@ func (p *QQSoftParser) isAlreadyDownloaded(softwareName, version, arch string) b
 	}
 	var localFilePath string
 	var fileStatus int
+	cleanName := strings.TrimSpace(softwareName)
 	err := p.db.QueryRow(`
 		SELECT tp.local_file_path, tp.file_status FROM tool_package tp
 		JOIN tool_software ts ON tp.software_id = ts.id
-		WHERE ts.name = ? AND tp.version = ? AND tp.arch = ? AND tp.file_status = 1
+		WHERE (ts.name = ? OR ts.name = ? OR LOWER(ts.name) = LOWER(?)) 
+		  AND tp.version = ? AND tp.arch = ? AND tp.file_status = 1
 		LIMIT 1
-	`, softwareName, version, arch).Scan(&localFilePath, &fileStatus)
+	`, softwareName, cleanName, cleanName, version, arch).Scan(&localFilePath, &fileStatus)
 	if err != nil || fileStatus != 1 || localFilePath == "" {
 		return false
 	}

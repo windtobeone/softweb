@@ -58,6 +58,8 @@ var (
 	soft360VersionRegex  = regexp.MustCompile(`(?s)<span class="type-name">\s*版本\s*</span>\s*<span class="type-info">\s*([^<]+)\s*</span>`)
 	soft360PlatformRegex = regexp.MustCompile(`(?s)<span class="type-name">\s*平台\s*</span>\s*<span class="type-info">\s*([^<]+)\s*</span>`)
 	soft360BuDataRegex   = regexp.MustCompile(`(?s)<a[^>]*class="[^"]*normal-down-btn[^"]*"[^>]*bu-data="([^"]+)"|<a[^>]*bu-data="([^"]+)"[^>]*class="[^"]*normal-down-btn[^"]*"`)
+	soft360H1NameRegex   = regexp.MustCompile(`(?s)<h1[^>]*class="[^"]*soft-name[^"]*"[^>]*>([^<]+)</h1>|<h1[^>]*>([^<]+)</h1>`)
+	soft360TitleTagRegex = regexp.MustCompile(`(?s)<title>([^<_\-]+?)(?:\s*(?:正式版|免费下载|最新版|360软件宝库|下载).*?)?</title>`)
 )
 
 type Soft360Fetcher struct {
@@ -190,8 +192,8 @@ func (f *Soft360Fetcher) Fetch(ctx context.Context, batchID string, targetIDs []
 			latestVer = "1.0.0"
 		}
 
-		// 2. 访问详情页提取 bu-data 并解密真实直链
-		dlURL, verName, liveDesc, livePlatform := f.getLiveSoftwareDetail(canonicalID, pureID, detailURL, 3)
+		// 2. 访问详情页提取 bu-data 并解密真实直链与真实名称
+		dlURL, verName, liveDesc, livePlatform, liveName := f.getLiveSoftwareDetail(canonicalID, pureID, detailURL, 3)
 
 		// 🛡️ 核心修复：解析后检查是否已被用户取消
 		if downloader.IsTaskCanceled(canonicalID) || downloader.IsTaskCanceled(pureID) || downloader.IsTaskCanceled(rawID) {
@@ -211,6 +213,27 @@ func (f *Soft360Fetcher) Fetch(ctx context.Context, batchID string, targetIDs []
 				FailedAt:     time.Now(),
 			}))
 			continue
+		}
+
+		// 名称智能修正：如果大盘名为空、是默认占位符或为纯数字，优先采用详情页提取的真实名称
+		cleanSwName := strings.TrimSpace(swName)
+		if liveName != "" {
+			if cleanSwName == "" || strings.HasPrefix(cleanSwName, "360Soft App ") || cleanSwName == pureID || cleanSwName == "1" {
+				swName = liveName
+				_, _ = f.db.Exec(`UPDATE tool_sync_catalog SET name = ? WHERE id = ?`, liveName, canonicalID)
+			}
+		} else if cleanSwName == "" || cleanSwName == pureID || cleanSwName == "1" {
+			if canonicalID == "360soft.1" {
+				swName = "360安全卫士"
+			} else {
+				swName = "360软件 " + pureID
+			}
+			_, _ = f.db.Exec(`UPDATE tool_sync_catalog SET name = ? WHERE id = ?`, swName, canonicalID)
+		}
+
+		swName = strings.TrimSpace(swName)
+		if swName == "" {
+			swName = "360软件 " + pureID
 		}
 
 		effectiveVersion := latestVer
@@ -255,8 +278,8 @@ func (f *Soft360Fetcher) Fetch(ctx context.Context, batchID string, targetIDs []
 	return nil
 }
 
-// getLiveSoftwareDetail 请求详情页并解析 bu-data
-func (f *Soft360Fetcher) getLiveSoftwareDetail(canonicalID, pureID, detailURL string, retry int) (dlURL, verName, desc, platform string) {
+// getLiveSoftwareDetail 请求详情页并解析 bu-data 与真实元数据
+func (f *Soft360Fetcher) getLiveSoftwareDetail(canonicalID, pureID, detailURL string, retry int) (dlURL, verName, desc, platform, liveName string) {
 	urlsToTry := []string{}
 	if detailURL != "" {
 		urlsToTry = append(urlsToTry, detailURL)
@@ -313,14 +336,27 @@ func (f *Soft360Fetcher) getLiveSoftwareDetail(canonicalID, pureID, detailURL st
 				if m := soft360PTitleRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
 					desc = strings.TrimSpace(m[1])
 				}
-				return dlURL, verName, desc, platform
+				// 提取软件真实名称 (优先 h1.soft-name，备选 title 标签)
+				if m := soft360H1NameRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+					if m[1] != "" {
+						liveName = strings.TrimSpace(m[1])
+					} else if len(m) >= 3 && m[2] != "" {
+						liveName = strings.TrimSpace(m[2])
+					}
+				}
+				if liveName == "" {
+					if m := soft360TitleTagRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+						liveName = strings.TrimSpace(m[1])
+					}
+				}
+				return dlURL, verName, desc, platform, liveName
 			}
 
 			break
 		}
 	}
 
-	return "", "", "", ""
+	return "", "", "", "", ""
 }
 
 // SyncCatalog 并发采集 360 宝库 18 个全量大分类元数据并入库 tool_sync_catalog
@@ -386,7 +422,13 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 				}
 
 				htmlContent := string(bodyBytes)
-				itemMatches := soft360ItemRegex.FindAllStringSubmatch(htmlContent, -1)
+				// 仅在 mainList 容器内提取真实软件卡片，坚决排除顶部 headerLinkGroup 快捷导航
+				listContent := htmlContent
+				if ulMatch := soft360UlRegex.FindStringSubmatch(htmlContent); len(ulMatch) >= 5 {
+					listContent = ulMatch[4]
+				}
+
+				itemMatches := soft360ItemRegex.FindAllStringSubmatch(listContent, -1)
 				if len(itemMatches) == 0 {
 					break
 				}
@@ -444,6 +486,19 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 
 					mu.Lock()
 					if existing, exists := catalogMap[canonicalID]; exists {
+						// 字段空值补全：若先前的项名称或描述为空，用当前完整项填补
+						if existing.Name == "" && name != "" {
+							existing.Name = name
+						}
+						if existing.Desc == "" && desc != "" {
+							existing.Desc = desc
+						}
+						if existing.Size == "" && size != "" {
+							existing.Size = size
+						}
+						if existing.IconURL == "" && logoURL != "" {
+							existing.IconURL = logoURL
+						}
 						hasCat := false
 						for _, c := range existing.Categories {
 							if c == cname {
@@ -492,7 +547,7 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 			homepage, icon_url, moniker, tags, norm_names, commands, raw_meta, update_time
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
-			name = excluded.name,
+			name = CASE WHEN excluded.name != '' THEN excluded.name ELSE tool_sync_catalog.name END,
 			latest_version = excluded.latest_version,
 			icon_url = CASE WHEN excluded.icon_url != '' THEN excluded.icon_url ELSE tool_sync_catalog.icon_url END,
 			description = CASE WHEN excluded.description != '' THEN excluded.description ELSE tool_sync_catalog.description END,
@@ -508,12 +563,22 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 	defer stmt.Close()
 
 	for _, entry := range catalogMap {
-		normNames := pinyin.GenerateIndex(entry.Name)
+		entryName := strings.TrimSpace(entry.Name)
+		if entryName == "" || entryName == "1" {
+			if entry.ID == "360soft.1" {
+				entryName = "360安全卫士"
+			} else {
+				pureID := strings.TrimPrefix(entry.ID, "360soft.")
+				entryName = "360软件 " + pureID
+			}
+		}
+
+		normNames := pinyin.GenerateIndex(entryName)
 		tagsStr := strings.Join(entry.Categories, ",")
 
 		rawMetaObj := map[string]interface{}{
 			"id":         entry.ID,
-			"name":       entry.Name,
+			"name":       entryName,
 			"categories": entry.Categories,
 			"size":       entry.Size,
 			"detail_url": entry.DetailURL,
@@ -522,7 +587,7 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 
 		_, err := stmt.Exec(
 			entry.ID,
-			entry.Name,
+			entryName,
 			"360软件宝库",
 			entry.Version,
 			"windows",

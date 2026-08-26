@@ -120,13 +120,26 @@ func (p *Soft360Parser) ParseSoft360Meta(raw *bus.RawMetaPayload) (*bus.Download
 		arch = "arm64"
 	}
 
+	swName := strings.TrimSpace(meta.Name)
+	if swName == "" {
+		swName = strings.TrimSpace(raw.SoftwareName)
+	}
+	if swName == "" || swName == "1" {
+		if meta.ID == "360soft.1" || strings.HasSuffix(meta.ID, ".1") {
+			swName = "360安全卫士"
+		} else {
+			pureID := strings.TrimPrefix(meta.ID, "360soft.")
+			swName = "360软件 " + pureID
+		}
+	}
+
 	taskID := fmt.Sprintf("task-360-%s-%d", strings.ReplaceAll(meta.ID, ".", "_"), time.Now().UnixNano())
 
 	return &bus.DownloadTaskPayload{
 		BatchID:      raw.BatchID,
 		TaskID:       taskID,
 		SoftwareID:   meta.ID,
-		SoftwareName: meta.Name,
+		SoftwareName: swName,
 		CategoryName: "未分类",
 		Version:      version,
 		OS:           "windows",
@@ -146,13 +159,15 @@ func (p *Soft360Parser) isAlreadyDownloaded(softwareName, version, arch string) 
 	}
 	var localFilePath string
 	var fileStatus int
+	cleanName := strings.TrimSpace(softwareName)
 	err := p.db.QueryRow(`
 		SELECT p.local_file_path, p.file_status 
 		FROM tool_package p
 		JOIN tool_software s ON p.software_id = s.id
-		WHERE s.name = ? AND p.version = ? AND p.arch = ? AND p.file_status = 1
+		WHERE (s.name = ? OR s.name = ? OR LOWER(s.name) = LOWER(?))
+		  AND p.version = ? AND p.arch = ? AND p.file_status = 1
 		LIMIT 1
-	`, softwareName, version, arch).Scan(&localFilePath, &fileStatus)
+	`, softwareName, cleanName, cleanName, version, arch).Scan(&localFilePath, &fileStatus)
 
 	if err != nil || fileStatus != 1 || localFilePath == "" {
 		return false

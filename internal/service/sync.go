@@ -56,8 +56,17 @@ type IngestPackageRequest struct {
 
 // IngestPackage 接收 soft-sync 的 Webhook 推送，原子性入库
 func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, error) {
-	if req.SoftwareName == "" || req.Version == "" || req.LocalFilePath == "" {
-		return nil, fmt.Errorf("software_name, version and local_file_path are required")
+	req.SoftwareName = strings.TrimSpace(req.SoftwareName)
+	if req.SoftwareName == "" {
+		if req.LocalFileName != "" {
+			req.SoftwareName = strings.TrimSuffix(req.LocalFileName, filepath.Ext(req.LocalFileName))
+		} else {
+			req.SoftwareName = "常用软件"
+		}
+	}
+
+	if req.Version == "" || req.LocalFilePath == "" {
+		return nil, fmt.Errorf("version and local_file_path are required")
 	}
 
 	if req.TagType <= 0 {

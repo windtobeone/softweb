@@ -2944,8 +2944,10 @@
 
     function formatCatalogSoftwareName(item) {
       let name = (item.name || '').trim();
-      // 如果名称过于简短或者是纯架构名如 CN, x64, x86，自动从软件 ID 智能提取完整可读名称
-      if (!name || name === 'CN' || name === 'x64' || name === 'x86' || name.length <= 2) {
+      if (!name || name === 'CN' || name === 'x64' || name === 'x86' || name === '1') {
+        if (item.id === '360soft.1') {
+          return '360安全卫士';
+        }
         const parts = (item.id || '').split('.');
         if (parts.length >= 2) {
           name = parts.slice(1).join(' ');

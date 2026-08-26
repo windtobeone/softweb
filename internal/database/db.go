@@ -102,6 +102,20 @@ func (d *DB) migrate() error {
 		WHERE create_time IS NULL OR create_time LIKE '0001%' OR create_time = ''
 	`)
 
+	// 自动修复历史由于爬虫误匹配导致的空名称或非规范前后空格
+	_, _ = d.Exec(`UPDATE tool_sync_catalog SET name = '360安全卫士' WHERE id = '360soft.1' AND (name = '' OR name IS NULL OR name = '1')`)
+	_, _ = d.Exec(`UPDATE tool_sync_catalog SET name = TRIM(name) WHERE name LIKE ' %' OR name LIKE '% '`)
+	_, _ = d.Exec(`UPDATE tool_software SET name = TRIM(name) WHERE name LIKE ' %' OR name LIKE '% '`)
+	_, _ = d.Exec(`
+		UPDATE tool_sync_catalog 
+		SET name = CASE 
+			WHEN id LIKE '360soft.%' THEN '360软件 ' || SUBSTR(id, 9)
+			WHEN id LIKE 'qqsoft.%' THEN 'QQ软件 ' || SUBSTR(id, 8)
+			ELSE id
+		END
+		WHERE name = '' OR name IS NULL
+	`)
+
 	// 自动为大盘中缺少拼音索引的软件全量生成拼音首字母与全拼索引
 	d.populatePinyinIndex()
 
