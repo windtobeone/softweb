@@ -79,6 +79,14 @@
       50% { opacity: 1; }
     }
 
+    /* 通用溢出滚动类补齐 */
+    .overflow-y-auto {
+      overflow-y: auto !important;
+    }
+    .overflow-x-auto {
+      overflow-x: auto !important;
+    }
+
     /* 表格与角标防换行排版优化 */
     .table-container {
       overflow-x: auto;
@@ -1271,10 +1279,10 @@
       <div class="mb-4">
         <div class="flex items-center justify-between mb-2">
           <label class="form-label font-semibold text-xs text-muted mb-0">选择目标数据源 (支持单选或任意多选组合)</label>
-          <div class="flex items-center gap-1.5 text-xs">
-            <button type="button" class="btn btn-secondary btn-sm py-0.5 px-2" style="font-size: 0.75rem;" onclick="setCatalogModalSelectAll(true)">🌟 全选</button>
-            <button type="button" class="btn btn-secondary btn-sm py-0.5 px-2" style="font-size: 0.75rem;" onclick="toggleCatalogModalInvertSelection()">🔄 反选</button>
-            <button type="button" class="btn btn-secondary btn-sm py-0.5 px-2" style="font-size: 0.75rem;" onclick="setCatalogModalSelectAll(false)">清空</button>
+          <div class="flex items-center gap-2 text-xs" style="gap: 8px;">
+            <button type="button" class="btn btn-secondary btn-sm py-1 px-2.5" style="font-size: 0.75rem;" onclick="setCatalogModalSelectAll(true)">🌟 全选</button>
+            <button type="button" class="btn btn-secondary btn-sm py-1 px-2.5" style="font-size: 0.75rem;" onclick="toggleCatalogModalInvertSelection()">🔄 反选</button>
+            <button type="button" class="btn btn-secondary btn-sm py-1 px-2.5" style="font-size: 0.75rem;" onclick="setCatalogModalSelectAll(false)">清空</button>
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="catalogModalSourceGrid">
@@ -1332,15 +1340,15 @@
         </button>
       </div>
 
-      <!-- 实时流式控制台 -->
-      <div class="rounded p-3 font-mono text-xs overflow-y-auto flex-1 mb-4" id="catalogModalLogConsole" style="min-height: 180px; max-height: 240px; background: #0f172a; border: 1px solid #1e293b; color: #e2e8f0; line-height: 1.6; word-break: break-all;">
+      <!-- 实时流式控制台 (强制 overflow-y 滚动并固定高度，杜绝任何外溢与重叠) -->
+      <div class="rounded p-3 font-mono text-xs mb-3" id="catalogModalLogConsole" style="height: 220px; min-height: 220px; max-height: 220px; overflow-y: auto !important; overflow-x: hidden; background: #0f172a; border: 1px solid #1e293b; color: #e2e8f0; line-height: 1.6; word-break: break-all; scrollbar-width: thin; scrollbar-color: #334155 #0f172a;">
         <div class="text-muted">// 选择上方数据源并点击「开始抓取并入库」，即可实时流式监控采集流水...</div>
       </div>
 
       <!-- 底部操作区 -->
-      <div class="flex items-center justify-between pt-3" style="border-top: 1px solid var(--border-color);">
+      <div class="flex items-center justify-between pt-3" style="border-top: 1px solid var(--border-color); flex-shrink: 0; background: var(--bg-card);">
         <span class="text-xs text-muted">💡 提示：采集完成后将自动完成 FTS5 全文索引重构与大盘刷新</span>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="closeCatalogRefreshModal()">关闭</button>
+        <button type="button" class="btn btn-secondary btn-sm px-3" onclick="closeCatalogRefreshModal()">关闭</button>
       </div>
     </div>
   </div>
@@ -4325,6 +4333,26 @@
       }
     }
 
+    function formatLogTerminalLine(line) {
+      let textColor = '#e2e8f0'; // 默认统一采用柔和清晰浅白
+      if (line.includes('❌') || line.includes('Error') || line.includes('failed') || line.includes('异常')) {
+        textColor = '#f87171'; // 错误警示红
+      } else if (line.includes('✅') || line.includes('completed') || line.includes('成功') || line.includes('🎉')) {
+        textColor = '#34d399'; // 成功翡翠绿
+      } else if (line.includes('🚀') || line.includes('Starting')) {
+        textColor = '#60a5fa'; // 任务启动清爽蓝
+      } else if (line.includes('⏭️')) {
+        textColor = '#94a3b8'; // 跳过低调灰
+      }
+
+      // 提取前置时间戳统一弱化为暗色显示 [2026-08-26 23:13:35]
+      const match = line.match(/^(\[\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}\])\s*(.*)$/);
+      if (match) {
+        return `<div style="color: ${textColor}; line-height: 1.6; margin-bottom: 2px;"><span style="color: #64748b; font-size: 0.72rem; margin-right: 6px;">${match[1]}</span>${escapeHtml(match[2])}</div>`;
+      }
+      return `<div style="color: ${textColor}; line-height: 1.6; margin-bottom: 2px;">${escapeHtml(line)}</div>`;
+    }
+
     async function pollCatalogModalLogs() {
       try {
         const res = await fetchAPI('/api/v1/admin/sync/catalog/logs');
@@ -4363,15 +4391,7 @@
         }
 
         if (consoleEl && logs.length > 0) {
-          consoleEl.innerHTML = logs.map(line => {
-            let color = '#e2e8f0';
-            if (line.includes('❌') || line.includes('Error') || line.includes('failed')) color = '#f87171';
-            else if (line.includes('✅') || line.includes('completed') || line.includes('成功') || line.includes('🎉')) color = '#4ade80';
-            else if (line.includes('🚀') || line.includes('Starting')) color = '#60a5fa';
-            else if (line.includes('⏳') || line.includes('Collecting') || line.includes('💾')) color = '#fde047';
-            else if (line.includes('⏭️')) color = '#94a3b8';
-            return `<div style="color: ${color};">${escapeHtml(line)}</div>`;
-          }).join('');
+          consoleEl.innerHTML = logs.map(formatLogTerminalLine).join('');
           consoleEl.scrollTop = consoleEl.scrollHeight;
         }
 
@@ -4457,15 +4477,7 @@
         }
 
         if (consoleEl && logs.length > 0) {
-          consoleEl.innerHTML = logs.map(line => {
-            let color = '#e2e8f0';
-            if (line.includes('❌') || line.includes('Error') || line.includes('failed')) color = '#f87171';
-            else if (line.includes('✅') || line.includes('completed') || line.includes('成功') || line.includes('🎉')) color = '#4ade80';
-            else if (line.includes('🚀') || line.includes('Starting')) color = '#60a5fa';
-            else if (line.includes('⏳') || line.includes('Collecting')) color = '#fde047';
-            else if (line.includes('⏭️')) color = '#94a3b8';
-            return `<div style="color: ${color}; white-space: pre-wrap;">${line}</div>`;
-          }).join('');
+          consoleEl.innerHTML = logs.map(formatLogTerminalLine).join('');
           consoleEl.scrollTop = consoleEl.scrollHeight;
         }
       } catch (err) {
