@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -56,22 +58,28 @@ func (p *CustomParser) handleRawMetaReady(ctx context.Context, event bus.Event) 
 		return err
 	}
 
-	// 幂等性判断：如果数据库已存在该版本且正常可用
+	// 幂等性判断：如果数据库已存在该版本且物理文件真实存在
 	if p.isAlreadyDownloaded(task.SoftwareName, task.Version, task.Arch) {
-		log.Printf("[CustomParser] Idempotency: [%s %s %s] already exists, skipping download.",
+		log.Printf("[CustomParser] Idempotency: [%s %s %s] already exists on disk and in database, skipping download.",
 			task.SoftwareName, task.Version, task.Arch)
+		downloader.GlobalProgress.Update(task.SoftwareID, &downloader.TaskProgress{
+			SoftwareID:   task.SoftwareID,
+			SoftwareName: task.SoftwareName,
+			Stage:        "success",
+			Percent:      100,
+		})
 		return nil
 	}
 
-		// 🛡️ 核心修复：如果在解析后准备派发前已被用户取消，直接丢弃
-		if downloader.IsTaskCanceled(task.SoftwareID) {
-			log.Printf("[CustomParser] 🛑 软件 [%s] 已被用户取消，跳过派发下载任务", task.SoftwareID)
-			downloader.GlobalProgress.Clear(task.SoftwareID)
-			return nil
-		}
-
-		p.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadTaskReady, task))
+	// 🛡️ 核心修复：如果在解析后准备派发前已被用户取消，直接丢弃
+	if downloader.IsTaskCanceled(task.SoftwareID) {
+		log.Printf("[CustomParser] 🛑 软件 [%s] 已被用户取消，跳过派发下载任务", task.SoftwareID)
+		downloader.GlobalProgress.Clear(task.SoftwareID)
 		return nil
+	}
+
+	p.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadTaskReady, task))
+	return nil
 }
 
 func (p *CustomParser) ParseCustomMeta(raw *bus.RawMetaPayload) (*bus.DownloadTaskPayload, error) {
@@ -79,7 +87,6 @@ func (p *CustomParser) ParseCustomMeta(raw *bus.RawMetaPayload) (*bus.DownloadTa
 	if err := json.Unmarshal(raw.RawBytes, &meta); err != nil {
 		return nil, fmt.Errorf("invalid custom meta json: %w", err)
 	}
-
 
 	if meta.DownloadURL == "" {
 		return nil, fmt.Errorf("custom app [%s] has empty download url", meta.AppName)
@@ -115,12 +122,23 @@ func (p *CustomParser) isAlreadyDownloaded(softwareName, version, arch string) b
 		return false
 	}
 
-	var count int
+	var localFilePath string
+	var fileStatus int
 	err := p.db.QueryRow(`
-		SELECT COUNT(*) FROM tool_package p
+		SELECT p.local_file_path, p.file_status FROM tool_package p
 		JOIN tool_software s ON p.software_id = s.id
 		WHERE s.name = ? AND p.version = ? AND p.file_status = 1
-	`, softwareName, version).Scan(&count)
+		LIMIT 1
+	`, softwareName, version).Scan(&localFilePath, &fileStatus)
 
-	return err == nil && count > 0
+	if err != nil || fileStatus != 1 || localFilePath == "" {
+		return false
+	}
+
+	absPath := localFilePath
+	if !filepath.IsAbs(absPath) {
+		absPath = filepath.Join("./storage/local-software-files", localFilePath)
+	}
+	fi, err := os.Stat(absPath)
+	return err == nil && !fi.IsDir() && fi.Size() > 0
 }

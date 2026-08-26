@@ -118,8 +118,8 @@ func (sa *StorageArchiver) handleDownloadFailed(ctx context.Context, event bus.E
 
 func (sa *StorageArchiver) handleDownloadSucceed(ctx context.Context, event bus.Event) error {
 	payload, ok := event.Payload.(*bus.DownloadSuccessPayload)
-	if !ok || payload == nil {
-		return fmt.Errorf("invalid DownloadSuccessPayload")
+	if !ok || payload == nil || payload.LocalFilePath == "" {
+		return nil
 	}
 
 	// 1. 规范化路径计算

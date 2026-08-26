@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"time"
 
 	"softweb/internal/bus"
@@ -64,18 +66,16 @@ func (p *QQSoftParser) handleRawMetaReady(ctx context.Context, event bus.Event) 
 		return err
 	}
 
-	// 幂等性判断：如果数据库已存在该版本且文件正常可用，立即向大盘更新为 success 并派发成功事件
+	// 幂等性判断：如果数据库已存在该版本且物理文件真实存在，更新内存进度并跳过下载
 	if p.isAlreadyDownloaded(task.SoftwareName, task.Version, task.Arch) {
-		log.Printf("[QQSoftParser] Idempotency: [%s %s %s] already exists and active, setting status to success.",
+		log.Printf("[QQSoftParser] Idempotency: [%s %s %s] already exists on disk and in database, skipping download.",
 			task.SoftwareName, task.Version, task.Arch)
-		p.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadSucceed, &bus.DownloadSuccessPayload{
-			BatchID:      payload.BatchID,
-			TaskID:       task.TaskID,
+		downloader.GlobalProgress.Update(task.SoftwareID, &downloader.TaskProgress{
 			SoftwareID:   task.SoftwareID,
 			SoftwareName: task.SoftwareName,
-			Version:      task.Version,
-			Arch:         task.Arch,
-		}))
+			Stage:        "success",
+			Percent:      100,
+		})
 		return nil
 	}
 
@@ -137,13 +137,24 @@ func (p *QQSoftParser) isAlreadyDownloaded(softwareName, version, arch string) b
 	if p.db == nil {
 		return false
 	}
-	var count int
+	var localFilePath string
+	var fileStatus int
 	err := p.db.QueryRow(`
-		SELECT COUNT(1) FROM tool_package tp
+		SELECT tp.local_file_path, tp.file_status FROM tool_package tp
 		JOIN tool_software ts ON tp.software_id = ts.id
 		WHERE ts.name = ? AND tp.version = ? AND tp.arch = ? AND tp.file_status = 1
-	`, softwareName, version, arch).Scan(&count)
-	return err == nil && count > 0
+		LIMIT 1
+	`, softwareName, version, arch).Scan(&localFilePath, &fileStatus)
+	if err != nil || fileStatus != 1 || localFilePath == "" {
+		return false
+	}
+
+	absPath := localFilePath
+	if !filepath.IsAbs(absPath) {
+		absPath = filepath.Join("./storage/local-software-files", localFilePath)
+	}
+	fi, err := os.Stat(absPath)
+	return err == nil && !fi.IsDir() && fi.Size() > 0
 }
 
 func (p *QQSoftParser) findBestCategory(softwareName string) (int64, string) {

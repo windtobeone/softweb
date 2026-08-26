@@ -1,10 +1,14 @@
 package parser
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"softweb/internal/bus"
+	"softweb/internal/config"
+	"softweb/internal/database"
 )
 
 func TestWingetParser_ParseRawBytes(t *testing.T) {
@@ -61,5 +65,51 @@ Installers:
 	}
 	if task.DownloadURL != "https://www.7-zip.org/a/7z2407-x64.exe" {
 		t.Errorf("unexpected download url: %s", task.DownloadURL)
+	}
+}
+
+func TestWingetParser_Idempotency(t *testing.T) {
+	cfg := config.DefaultConfig()
+	tmpDBPath := filepath.Join(t.TempDir(), "test_idempotency.db")
+	cfg.Storage.DBPath = tmpDBPath
+	db, err := database.InitDB(cfg)
+	if err != nil {
+		t.Fatalf("failed to init db: %v", err)
+	}
+	defer db.Close()
+
+	p := NewWingetParser(nil, db)
+
+	// 1. 当 tool_sync_state 存在历史 SUCCESS，但磁盘无文件时，必须返回 false
+	_, _ = db.Exec(`
+		INSERT INTO tool_sync_state (software_id, version, os, arch, sha256, status, synced_at)
+		VALUES ('test.app', '1.0.0', 'windows', 'x64', 'dummy_hash', 'SUCCESS', CURRENT_TIMESTAMP)
+	`)
+	if p.isAlreadyDownloaded("test.app", "1.0.0", "x64", "dummy_hash") {
+		t.Errorf("expected isAlreadyDownloaded to return false when physical file does not exist, got true")
+	}
+
+	// 2. 当 tool_package 插入记录且物理文件真实存在时，必须返回 true
+	tempDir := t.TempDir()
+	realFile := filepath.Join(tempDir, "app.exe")
+	if err := os.WriteFile(realFile, []byte("fake binary"), 0644); err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+
+	res, err := db.Exec(`INSERT INTO tool_software (category_id, name, desc, latest_ver, status) VALUES (1, 'test.app', 'desc', '1.0.0', 1)`)
+	if err != nil {
+		t.Fatalf("failed to insert software: %v", err)
+	}
+	swID, _ := res.LastInsertId()
+	_, err = db.Exec(`
+		INSERT INTO tool_package (software_id, version, os, arch, size, size_bytes, sha256, local_file_path, local_file_name, publish_time, file_status)
+		VALUES (?, '1.0.0', 'windows', 'x64', '100 B', 100, 'dummy_hash', ?, 'app.exe', '2026-08-26', 1)
+	`, swID, realFile)
+	if err != nil {
+		t.Fatalf("failed to insert package: %v", err)
+	}
+
+	if !p.isAlreadyDownloaded("test.app", "1.0.0", "x64", "dummy_hash") {
+		t.Errorf("expected isAlreadyDownloaded to return true when tool_package and real file exist, got false")
 	}
 }

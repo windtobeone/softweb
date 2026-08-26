@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -38,8 +37,8 @@ func NewIngesterClient(eb bus.EventBus, cfg *config.Config) *IngesterClient {
 
 func (c *IngesterClient) handleDownloadSucceed(ctx context.Context, event bus.Event) error {
 	payload, ok := event.Payload.(*bus.DownloadSuccessPayload)
-	if !ok || payload == nil {
-		return fmt.Errorf("invalid DownloadSuccessPayload")
+	if !ok || payload == nil || payload.LocalFilePath == "" {
+		return nil
 	}
 
 	ingestURL := c.cfg.Webhook.SoftWebIngestURL

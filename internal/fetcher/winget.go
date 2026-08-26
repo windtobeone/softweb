@@ -162,7 +162,7 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 		cmd = exec.CommandContext(timeoutCtx, "git", "clone", "--depth=1", repoURL, cacheDir)
 	} else {
 		log.Printf("[WingetFetcher] Pulling latest winget-pkgs incremental changes...")
-		cmd = exec.CommandContext(timeoutCtx, "git", "-C", cacheDir, "pull", "--depth=1")
+		cmd = exec.CommandContext(timeoutCtx, "git", "-C", cacheDir, "pull", "--depth=1", "--allow-unrelated-histories")
 	}
 
 
