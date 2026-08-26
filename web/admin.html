@@ -13,11 +13,19 @@
       overflow-y: scroll;
     }
     .sync-action-cell-box {
-      min-width: 220px;
+      width: 100%;
       min-height: 52px;
       display: flex;
       align-items: center;
       justify-content: flex-end;
+      box-sizing: border-box;
+    }
+    .sync-table-fixed {
+      table-layout: fixed;
+      width: 100%;
+    }
+    .sync-table-fixed th,
+    .sync-table-fixed td {
       box-sizing: border-box;
     }
     .sync-progress-container {
@@ -454,15 +462,23 @@
         </div>
 
         <div class="table-container">
-          <table>
+          <table class="sync-table-fixed" style="table-layout: fixed; width: 100%; min-width: 960px;">
+            <colgroup>
+              <col style="width: 46px;">
+              <col style="width: auto;">
+              <col style="width: 155px;">
+              <col style="width: 135px;">
+              <col style="width: 110px;">
+              <col style="width: 320px;">
+            </colgroup>
             <thead>
               <tr>
-                <th style="width: 42px; text-align: center;"><input type="checkbox" id="syncMasterCheckbox" onchange="toggleAllSyncCheckboxes(this)" title="全选当前页"></th>
-                <th style="min-width: 220px;">软件名称 / 唯一标识</th>
-                <th style="min-width: 140px; text-align: center;">支持平台 / 架构</th>
-                <th style="min-width: 120px; text-align: center;">最新版本 / 体积</th>
-                <th style="min-width: 100px; text-align: center;">数据源</th>
-                <th style="min-width: 160px; text-align: right;">快速操作</th>
+                <th style="width: 46px; text-align: center;"><input type="checkbox" id="syncMasterCheckbox" onchange="toggleAllSyncCheckboxes(this)" title="全选当前页"></th>
+                <th style="text-align: left;">软件名称 / 唯一标识</th>
+                <th style="width: 155px; text-align: center;">支持平台 / 架构</th>
+                <th style="width: 135px; text-align: center;">最新版本 / 体积</th>
+                <th style="width: 110px; text-align: center;">数据源</th>
+                <th style="width: 320px; text-align: right;">快速操作</th>
               </tr>
             </thead>
             <tbody id="adminSyncCatalogTableBody"></tbody>
@@ -2974,18 +2990,18 @@
         <td style="text-align: center;">
           <input type="checkbox" class="sync-row-checkbox" value="${item.id}" ${isChecked ? 'checked' : ''} onchange="handleSyncRowCheckboxChange(this)">
         </td>
-        <td>
-          <div class="font-bold text-sm leading-tight">${displayName}</div>
-          <div class="text-xs text-muted font-mono" style="margin-top: 2px;">${item.id}</div>
+        <td style="overflow: hidden; text-overflow: ellipsis;">
+          <div class="font-bold text-sm leading-tight truncate" title="${displayName}">${displayName}</div>
+          <div class="text-xs text-muted font-mono truncate" style="margin-top: 2px;" title="${item.id}">${item.id}</div>
           ${matchTagHtml}
         </td>
-        <td style="text-align: center;">${archBadge}</td>
+        <td style="text-align: center; overflow: hidden; text-overflow: ellipsis;">${archBadge}</td>
 
-        <td style="text-align: center;">
+        <td style="text-align: center; overflow: hidden; text-overflow: ellipsis;">
           <div><span class="badge badge-secondary font-mono">${item.latest_version || '-'}</span></div>
           <div style="margin-top: 3px;">${sizeBadge}</div>
         </td>
-        <td style="text-align: center;">${sourceBadge}</td>
+        <td style="text-align: center; overflow: hidden; text-overflow: ellipsis;">${sourceBadge}</td>
         <td style="text-align: right; vertical-align: middle;" id="${domId}" data-dom-type="idle" data-subscribed="${String(isSubscribed)}">
           <div class="sync-action-cell-box">
             <div class="flex items-center justify-end gap-2">
