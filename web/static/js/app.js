@@ -241,6 +241,129 @@ function showAlert(message, title = '系统提示', type = 'info') {
   });
 }
 
+function showPrompt(options) {
+  let opts = {};
+  if (typeof options === 'string') {
+    opts = { title: options };
+  } else {
+    opts = Object.assign({}, options);
+  }
+
+  const {
+    title = '请输入内容',
+    message = '',
+    placeholder = '请输入...',
+    defaultValue = '',
+    tip = '',
+    confirmText = '确定',
+    cancelText = '取消',
+    icon = '✏️',
+    inputType = 'text'
+  } = opts;
+
+  return new Promise((resolve) => {
+    const existing = document.getElementById('sw-prompt-overlay');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'sw-prompt-overlay';
+    overlay.className = 'modal-backdrop';
+    overlay.style.cssText = `
+      position: fixed !important;
+      inset: 0 !important;
+      background: rgba(0, 0, 0, 0.6) !important;
+      backdrop-filter: blur(4px) !important;
+      z-index: 120000 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 1rem !important;
+      opacity: 0;
+      transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    `;
+
+    const modal = document.createElement('div');
+    modal.className = 'card';
+    modal.style.cssText = `
+      width: 100% !important;
+      max-width: 460px !important;
+      padding: 1.85rem !important;
+      border-radius: 1.15rem !important;
+      box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12) !important;
+      border: 1px solid var(--border-color, #e5e7eb) !important;
+      background: var(--bg-card, #ffffff) !important;
+      transform: scale(0.92) translateY(12px);
+      transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    `;
+
+    modal.innerHTML = `
+      <div class="flex items-start gap-4" style="margin-bottom: 1.25rem;">
+        <div style="width: 2.9rem; height: 2.9rem; border-radius: 0.85rem; background: rgba(59, 130, 246, 0.12); color: var(--color-primary, #3b82f6); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; flex-shrink: 0;">
+          ${icon}
+        </div>
+        <div class="flex-1 min-w-0" style="padding-top: 0.1rem;">
+          <h3 class="font-bold text-main mb-1.5" style="line-height: 1.35; font-size: 1.05rem;">${escapeHtml(title)}</h3>
+          ${message ? `<div class="text-sm text-muted leading-relaxed" style="word-break: break-word; line-height: 1.6; margin-top: 0.35rem;">${escapeHtml(message)}</div>` : ''}
+        </div>
+      </div>
+      <div style="margin-bottom: 1.25rem;">
+        <input type="${inputType}" id="sw-prompt-input" class="form-input w-full" style="width: 100%; border-radius: 0.65rem; padding: 0.65rem 0.85rem; font-size: 0.9rem;" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(defaultValue)}">
+      </div>
+      ${tip ? `
+        <div style="padding: 0.85rem 1.15rem; margin-bottom: 1.35rem; border-radius: 0.75rem !important; background: var(--bg-subtle, rgba(0, 0, 0, 0.03)); border: 1px solid var(--border-color, #e2e8f0); color: var(--text-muted, #64748b); font-size: 0.8rem; line-height: 1.6; word-break: break-word;">
+          ${escapeHtml(tip)}
+        </div>
+      ` : ''}
+      <div class="flex items-center justify-end" style="gap: 1rem !important; margin-top: 1.45rem !important;">
+        ${cancelText ? `<button type="button" class="btn btn-secondary" id="sw-prompt-cancel-btn" style="min-width: 5.2rem; padding: 0.52rem 1.2rem; border-radius: 0.6rem !important; font-size: 0.875rem;">${escapeHtml(cancelText)}</button>` : ''}
+        <button type="button" class="btn btn-primary" id="sw-prompt-ok-btn" style="min-width: 5.6rem; padding: 0.52rem 1.3rem; border-radius: 0.6rem !important; font-weight: 600; font-size: 0.875rem;">${escapeHtml(confirmText)}</button>
+      </div>
+    `;
+
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+
+    const input = modal.querySelector('#sw-prompt-input');
+
+    requestAnimationFrame(() => {
+      overlay.style.opacity = '1';
+      modal.style.transform = 'scale(1) translateY(0)';
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    });
+
+    function cleanup(result) {
+      overlay.style.opacity = '0';
+      modal.style.transform = 'scale(0.95) translateY(12px)';
+      setTimeout(() => {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        document.removeEventListener('keydown', handleKey);
+        resolve(result);
+      }, 180);
+    }
+
+    function handleKey(e) {
+      if (e.key === 'Escape') {
+        cleanup(null);
+      } else if (e.key === 'Enter') {
+        cleanup(input ? input.value.trim() : '');
+      }
+    }
+
+    document.addEventListener('keydown', handleKey);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) cleanup(null);
+    });
+    const cancelBtn = modal.querySelector('#sw-prompt-cancel-btn');
+    if (cancelBtn) cancelBtn.addEventListener('click', () => cleanup(null));
+    modal.querySelector('#sw-prompt-ok-btn').addEventListener('click', () => {
+      cleanup(input ? input.value.trim() : '');
+    });
+  });
+}
+
 function showDetailModal(title, content) {
   const existing = document.getElementById('sw-detail-overlay');
   if (existing) existing.remove();

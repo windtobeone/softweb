@@ -20,30 +20,42 @@ storage:
     max_upload_size_mb: 4096
     icons_dir: ./storage/icons
 sync:
-    cron: "0 2 * * *"
+    cron: 0 2 * * *
     concurrency: 3
-    keep_versions_default: 2
+    keep_versions_default: 3
     proxy: ""
 sources:
     winget:
         enabled: true
-        repo_url: "https://github.com/microsoft/winget-pkgs.git"
-        cache_dir: "./storage/cache/winget-pkgs"
+        repo_url: https://github.com/microsoft/winget-pkgs.git
+        cache_dir: ./storage/cache/winget-pkgs
     brew_cask:
         enabled: true
-        api_url: "https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api/cask.json"
+        api_url: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api/cask.json
     custom:
-        enabled: false
+        enabled: true
         apps: []
     qq_soft:
         enabled: true
     soft360:
         enabled: true
-
-
 webhook:
-    softweb_ingest_url: "http://127.0.0.1:8080/api/v1/internal/package/ingest"
-    internal_secret: "softweb-secure-internal-secret-token"
+    softweb_ingest_url: http://127.0.0.1:8080/api/v1/internal/package/ingest
+    internal_secret: softweb-secure-internal-secret-token
 notify:
     wecom_webhook: ""
     dingtalk_webhook: ""
+    wecom:
+        enabled: false
+        webhook_url: ""
+    dingtalk:
+        enabled: false
+        webhook_url: ""
+    email:
+        enabled: false
+        smtp_host: ""
+        smtp_port: 0
+        username: ""
+        password: ""
+        from: ""
+        to: []

@@ -925,7 +925,7 @@
   </main>
 
   <!-- Software Edit/Create Modal -->
-  <div id="softwareModal" class="modal-backdrop" style="display: none;">
+  <div id="softwareModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100010;">
     <div class="modal-content p-6">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-bold" id="softwareModalTitle">新建软件</h3>
@@ -942,7 +942,12 @@
 
         <div>
           <label class="form-label">所属分类 *</label>
-          <select id="swFormCategory" class="form-select" required></select>
+          <div class="flex items-center gap-2">
+            <select id="swFormCategory" class="form-select flex-1" required></select>
+            <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="white-space: nowrap; border-radius: 0.6rem; padding: 0.52rem 0.95rem; font-size: 0.85rem;" onclick="quickCreateCategoryInline()">
+              <span>➕</span> 新建分类
+            </button>
+          </div>
         </div>
 
         <div>
@@ -988,7 +993,7 @@
   </div>
 
   <!-- Upload Package Modal -->
-  <div id="uploadPackageModal" class="modal-backdrop" style="display: none;">
+  <div id="uploadPackageModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100000;">
     <div class="modal-content p-6">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-bold">本地上传软件包</h3>
@@ -998,7 +1003,12 @@
       <form id="pkgUploadForm" onsubmit="handlePackageUpload(event)" class="flex flex-col gap-4">
         <div>
           <label class="form-label">关联软件 *</label>
-          <select id="pkgFormSoftware" class="form-select" required></select>
+          <div class="flex items-center gap-2">
+            <select id="pkgFormSoftware" class="form-select flex-1" required></select>
+            <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="white-space: nowrap; border-radius: 0.6rem; padding: 0.52rem 0.95rem; font-size: 0.85rem;" onclick="quickOpenSoftwareModalFromUpload()">
+              <span>➕</span> 新建软件
+            </button>
+          </div>
         </div>
 
         <div>
@@ -1616,17 +1626,39 @@
       });
     }
 
-    function populateSoftwareSelects() {
+    function populateSoftwareSelects(selectedId = null) {
       const filterSelect = document.getElementById('packageSoftwareFilter');
       const formSelect = document.getElementById('pkgFormSoftware');
 
-      filterSelect.innerHTML = '<option value="0">全部软件的版本包</option>';
-      formSelect.innerHTML = '<option value="">请选择软件</option>';
+      const currentFilterVal = filterSelect ? filterSelect.value : '0';
+      let currentFormVal = formSelect ? formSelect.value : '';
+      if (selectedId) currentFormVal = String(selectedId);
+
+      if (filterSelect) {
+        filterSelect.innerHTML = '<option value="0">全部软件的版本包</option>';
+      }
+      if (formSelect) {
+        formSelect.innerHTML = '<option value="">请选择软件</option>';
+      }
 
       adminSoftwares.forEach(sw => {
-        filterSelect.innerHTML += `<option value="${sw.id}">${sw.name}</option>`;
-        formSelect.innerHTML += `<option value="${sw.id}">${sw.name}</option>`;
+        if (filterSelect) filterSelect.innerHTML += `<option value="${sw.id}">${escapeHtml(sw.name)}</option>`;
+        if (formSelect) formSelect.innerHTML += `<option value="${sw.id}">${escapeHtml(sw.name)}</option>`;
       });
+
+      if (filterSelect) filterSelect.value = currentFilterVal;
+      if (formSelect && currentFormVal) formSelect.value = currentFormVal;
+    }
+
+    function populateCategorySelects(selectedId = null) {
+      const catSelect = document.getElementById('swFormCategory');
+      if (!catSelect) return;
+      const currentVal = selectedId ? String(selectedId) : catSelect.value;
+      catSelect.innerHTML = '';
+      adminCategories.forEach(c => {
+        catSelect.innerHTML += `<option value="${c.id}" ${String(c.id) === currentVal ? 'selected' : ''}>${escapeHtml(c.name)}</option>`;
+      });
+      if (currentVal) catSelect.value = currentVal;
     }
 
     function openSoftwareModal(sw = null) {
@@ -1640,13 +1672,39 @@
       document.getElementById('swFormStatus').value = sw ? sw.status : 1;
 
       // Populate Category select
-      const catSelect = document.getElementById('swFormCategory');
-      catSelect.innerHTML = '';
-      adminCategories.forEach(c => {
-        catSelect.innerHTML += `<option value="${c.id}" ${sw && sw.category_id === c.id ? 'selected' : ''}>${c.name}</option>`;
-      });
+      populateCategorySelects(sw ? sw.category_id : null);
 
       document.getElementById('softwareModal').style.display = 'flex';
+    }
+
+    async function quickCreateCategoryInline() {
+      const catName = await showPrompt({
+        title: '新建软件分类',
+        placeholder: '如：办公软件、数据库工具、设计作图...',
+        tip: '💡 新建的分类将立即在当前所属分类中生效并自动高亮选中。',
+        confirmText: '创建并选中',
+        icon: '📁'
+      });
+      if (!catName || !catName.trim()) return;
+
+      try {
+        const res = await fetchAPI('/api/v1/admin/category', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: catName.trim(), sort: 0, status: 1 })
+        });
+        showToast(`分类「${catName.trim()}」创建成功！`, 'success');
+        await loadAdminCategories();
+        
+        const newCatId = res && res.data && res.data.id ? res.data.id : null;
+        populateCategorySelects(newCatId);
+      } catch (err) {
+        showToast('创建分类失败: ' + err.message, 'error');
+      }
+    }
+
+    function quickOpenSoftwareModalFromUpload() {
+      openSoftwareModal();
     }
 
     function editSoftware(id) {
@@ -1685,6 +1743,7 @@
       };
 
       try {
+        let createdSoftwareId = null;
         if (id) {
           data.id = parseInt(id);
           await fetchAPI('/api/v1/software', {
@@ -1694,16 +1753,28 @@
           });
           showToast('软件更新成功', 'success');
         } else {
-          await fetchAPI('/api/v1/software', {
+          const res = await fetchAPI('/api/v1/software', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data)
           });
           showToast('软件创建成功', 'success');
+          if (res && res.data && res.data.id) {
+            createdSoftwareId = res.data.id;
+          }
         }
         closeModal('softwareModal');
         await loadAdminSoftwares();
         await loadStats();
+
+        // If a new software was created, auto-select it in pkgFormSoftware
+        if (createdSoftwareId) {
+          populateSoftwareSelects(createdSoftwareId);
+          const pkgModal = document.getElementById('uploadPackageModal');
+          if (pkgModal && pkgModal.style.display !== 'none') {
+            showToast(`已自动为您选中新软件「${data.name}」`, 'info');
+          }
+        }
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -2286,6 +2357,7 @@
         const res = await fetchAPI('/api/v1/admin/category/list');
         adminCategories = res.data || [];
         renderAdminCategoryTable();
+        populateCategorySelects();
       } catch (err) {
         showToast('加载分类失败: ' + err.message, 'error');
       }
