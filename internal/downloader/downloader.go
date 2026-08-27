@@ -479,23 +479,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		return
 	}
 
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
-	if parsedURL, err := url.Parse(task.DownloadURL); err == nil && parsedURL.Host != "" {
-		if strings.Contains(parsedURL.Host, "qq.com") || strings.Contains(parsedURL.Host, "gtimg.com") || strings.HasPrefix(task.SoftwareID, "qqsoft.") {
-			req.Header.Set("Referer", "https://pc.qq.com/")
-			req.Header.Set("Origin", "https://pc.qq.com")
-			req.Header.Set("sec-ch-ua", `"Not=A?Brand";v="99", "Google Chrome";v="151", "Chromium";v="151"`)
-			req.Header.Set("sec-ch-ua-mobile", "?0")
-			req.Header.Set("sec-ch-ua-platform", `"Windows"`)
-			req.Header.Set("sec-fetch-dest", "empty")
-			req.Header.Set("sec-fetch-mode", "cors")
-			req.Header.Set("sec-fetch-site", "same-site")
-		} else {
-			req.Header.Set("Referer", fmt.Sprintf("%s://%s/", parsedURL.Scheme, parsedURL.Host))
-		}
-	}
+	d.setDownloadHeaders(req, task.DownloadURL, task.SoftwareID)
 
 	if existingBytes > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existingBytes))
@@ -563,8 +547,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		_ = os.Remove(tmpFilePath)
 		existingBytes = 0
 		req2, _ := http.NewRequestWithContext(downloadCtx, http.MethodGet, task.DownloadURL, nil)
-		req2.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-		req2.Header.Set("Accept", "*/*")
+		d.setDownloadHeaders(req2, task.DownloadURL, task.SoftwareID)
 		resp2, err2 := d.client.Do(req2)
 		if err2 != nil || resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
 			if act.isPaused || act.isCanceled {
@@ -787,6 +770,39 @@ func extractFileNameFromURL(rawURL, softwareName, version, arch, osName string) 
 	}
 	cleanName := strings.ReplaceAll(softwareName, " ", "_")
 	return fmt.Sprintf("%s-%s-%s%s", cleanName, version, arch, ext)
+}
+
+func (d *Downloader) setDownloadHeaders(req *http.Request, downloadURL, softwareID string) {
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+
+	if parsedURL, err := url.Parse(downloadURL); err == nil && parsedURL.Host != "" {
+		host := strings.ToLower(parsedURL.Host)
+		if strings.Contains(host, "qq.com") || strings.Contains(host, "gtimg.com") || strings.HasPrefix(softwareID, "qqsoft.") {
+			req.Header.Set("Referer", "https://pc.qq.com/")
+			req.Header.Set("Origin", "https://pc.qq.com")
+			req.Header.Set("sec-ch-ua", `"Not=A?Brand";v="99", "Google Chrome";v="151", "Chromium";v="151"`)
+			req.Header.Set("sec-ch-ua-mobile", "?0")
+			req.Header.Set("sec-ch-ua-platform", `"Windows"`)
+			req.Header.Set("sec-fetch-dest", "empty")
+			req.Header.Set("sec-fetch-mode", "cors")
+			req.Header.Set("sec-fetch-site", "same-site")
+		} else if strings.Contains(host, "360tpcdn.com") || strings.Contains(host, "360.cn") || strings.HasPrefix(softwareID, "360soft.") {
+			req.Header.Set("Referer", "https://baoku.360.cn/")
+			req.Header.Set("Origin", "https://baoku.360.cn")
+			req.Header.Set("sec-ch-ua", `"Not=A?Brand";v="99", "Google Chrome";v="151", "Chromium";v="151"`)
+			req.Header.Set("sec-ch-ua-mobile", "?0")
+			req.Header.Set("sec-ch-ua-platform", `"Windows"`)
+			req.Header.Set("sec-fetch-dest", "empty")
+			req.Header.Set("sec-fetch-mode", "cors")
+			req.Header.Set("sec-fetch-site", "same-site")
+		} else if strings.Contains(host, "github.com") || strings.Contains(host, "githubusercontent.com") {
+			req.Header.Set("Referer", "https://github.com/")
+		} else {
+			req.Header.Set("Referer", fmt.Sprintf("%s://%s/", parsedURL.Scheme, parsedURL.Host))
+		}
+	}
 }
 
 // Close 等待在途下载完成
