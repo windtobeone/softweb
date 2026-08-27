@@ -1473,8 +1473,8 @@
             📋 复制全部日志
           </button>
         </div>
-        <button id="catalogModalStartBtn" type="button" class="btn btn-primary btn-sm px-4 flex items-center gap-1" style="border-radius: 0.6rem; padding: 0.45rem 1.1rem;" onclick="startCatalogRefreshFromModal()">
-          <span>🚀</span> 开始抓取并入库
+        <button id="catalogModalStartBtn" type="button" class="btn btn-primary btn-sm px-4 flex items-center gap-1" style="border-radius: 0.6rem; padding: 0.45rem 1.1rem; white-space: nowrap; flex-shrink: 0;" onclick="startCatalogRefreshFromModal()">
+          <span>🚀</span> 开始抓取
         </button>
       </div>
 
@@ -4748,16 +4748,10 @@
       if (startBtn && !lastCatalogModalRunningState) {
         if (selectedCount === 0) {
           startBtn.disabled = true;
-          startBtn.innerHTML = '<span>⚠️</span> 请先选择要抓取的数据源';
-        } else if (selectedCount === cards.length) {
-          startBtn.disabled = false;
-          startBtn.innerHTML = `<span>🚀</span> 开始全量抓取所有数据源 (共 ${selectedCount} 个)`;
-        } else if (selectedCount === 1) {
-          startBtn.disabled = false;
-          startBtn.innerHTML = `<span>🚀</span> 开始抓取 [${selectedNames[0]}]`;
+          startBtn.innerHTML = '<span>⚠️</span> 请先选择数据源';
         } else {
           startBtn.disabled = false;
-          startBtn.innerHTML = `<span>🚀</span> 开始抓取已选的 ${selectedCount} 个数据源 (${selectedNames.join(' + ')})`;
+          startBtn.innerHTML = '<span>🚀</span> 开始抓取';
         }
       }
     }
