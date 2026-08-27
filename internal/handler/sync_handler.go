@@ -617,6 +617,14 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 
 		totalDuration := time.Since(startTime)
+		if h.syncSvc != nil {
+			if ftsErr := h.syncSvc.RebuildCatalogFTSIndex(); ftsErr != nil {
+				log.Printf("[CatalogSync] Failed to rebuild FTS index: %v", ftsErr)
+			} else {
+				h.tracker.Log("🔍 已极速重建 FTS5 全文检索索引，搜索数据 100%% 保持同步无重复！")
+			}
+		}
+
 		h.tracker.Log("🎉 所选大盘元数据同步全部执行完毕，总耗时 %v！", totalDuration.Round(time.Millisecond))
 
 		// 持久化记录到 SQLite 历史审计表

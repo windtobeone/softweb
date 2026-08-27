@@ -411,26 +411,48 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 					continue
 				}
 
-				var rootFile, zhFile, enFile string
+				var (
+					name        string
+					pub         string
+					moniker     string
+					desc        string
+					tags        []string
+					defaultLang string
+				)
+
+				var rootFile, zhFile, enFile, defaultLocaleFile string
+				var otherLocaleFiles []string
+
 				for _, f := range files {
 					fn := f.Name()
-					if strings.HasSuffix(fn, ".locale.zh-CN.yaml") {
-						zhFile = fn
-					} else if strings.HasSuffix(fn, ".locale.en-US.yaml") {
-						enFile = fn
-					} else if strings.HasSuffix(fn, ".yaml") && !strings.Contains(fn, "installer") && !strings.Contains(fn, "locale") {
+					if !strings.HasSuffix(fn, ".yaml") && !strings.HasSuffix(fn, ".yml") {
+						continue
+					}
+					if strings.Contains(fn, ".installer.") {
+						continue
+					}
+					if strings.Contains(fn, ".locale.") {
+						if strings.HasSuffix(fn, ".locale.zh-CN.yaml") || strings.HasSuffix(fn, ".locale.zh-Hans.yaml") {
+							zhFile = fn
+						} else if strings.HasSuffix(fn, ".locale.en-US.yaml") {
+							enFile = fn
+						} else {
+							otherLocaleFiles = append(otherLocaleFiles, fn)
+						}
+					} else {
 						rootFile = fn
 					}
 				}
 
-				var name, pub, moniker, desc string
-				var tags []string
-
-				// 1. 读取根 Manifest
+				// 1. 读取根 Manifest (提取 DefaultLocale 及基础元数据)
 				if rootFile != "" {
 					if b, err := os.ReadFile(filepath.Join(fullVerDir, rootFile)); err == nil {
-						var m wingetPackageMeta
+						var m struct {
+							wingetPackageMeta `yaml:",inline"`
+							DefaultLocale     string `yaml:"DefaultLocale"`
+						}
 						if err := yaml.Unmarshal(b, &m); err == nil {
+							defaultLang = m.DefaultLocale
 							if m.PackageName != "" {
 								name = m.PackageName
 							}
@@ -452,9 +474,20 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 					}
 				}
 
-				// 2. 读取 en-US 语言包 (补全标准英文名称与描述)
-				if enFile != "" {
-					if b, err := os.ReadFile(filepath.Join(fullVerDir, enFile)); err == nil {
+				// 2. 匹配 DefaultLocale 对应的官方语言包文件
+				if defaultLang != "" {
+					targetSuffix := fmt.Sprintf(".locale.%s.yaml", defaultLang)
+					for _, lf := range append([]string{enFile, zhFile}, otherLocaleFiles...) {
+						if lf != "" && strings.HasSuffix(lf, targetSuffix) {
+							defaultLocaleFile = lf
+							break
+						}
+					}
+				}
+
+				// 3. 读取 defaultLocale 语言包 (提取官方原生命名，如德语/挪威语等)
+				if defaultLocaleFile != "" {
+					if b, err := os.ReadFile(filepath.Join(fullVerDir, defaultLocaleFile)); err == nil {
 						var m wingetPackageMeta
 						if err := yaml.Unmarshal(b, &m); err == nil {
 							if m.PackageName != "" {
@@ -466,12 +499,10 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 							if m.Moniker != "" {
 								moniker = m.Moniker
 							}
-							if desc == "" {
-								if m.ShortDescription != "" {
-									desc = m.ShortDescription
-								} else if m.Description != "" {
-									desc = m.Description
-								}
+							if m.ShortDescription != "" {
+								desc = m.ShortDescription
+							} else if m.Description != "" {
+								desc = m.Description
 							}
 							if len(tags) == 0 && len(m.Tags) > 0 {
 								tags = m.Tags
@@ -480,7 +511,68 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 					}
 				}
 
-				// 3. 读取 zh-CN 语言包 (如果包含中文名称与描述，优先覆盖)
+				// 4. 若名称或厂商仍为空，逐一遍历其他语言包进行补全
+				if name == "" || pub == "" {
+					for _, lf := range append([]string{enFile}, otherLocaleFiles...) {
+						if lf == "" || lf == defaultLocaleFile {
+							continue
+						}
+						if b, err := os.ReadFile(filepath.Join(fullVerDir, lf)); err == nil {
+							var m wingetPackageMeta
+							if err := yaml.Unmarshal(b, &m); err == nil {
+								if name == "" && m.PackageName != "" {
+									name = m.PackageName
+								}
+								if pub == "" && m.Publisher != "" {
+									pub = m.Publisher
+								}
+								if moniker == "" && m.Moniker != "" {
+									moniker = m.Moniker
+								}
+								if desc == "" {
+									if m.ShortDescription != "" {
+										desc = m.ShortDescription
+									} else if m.Description != "" {
+										desc = m.Description
+									}
+								}
+								if len(tags) == 0 && len(m.Tags) > 0 {
+									tags = m.Tags
+								}
+							}
+						}
+						if name != "" && pub != "" {
+							break
+						}
+					}
+				}
+
+				// 5. 若有 en-US 语言包，优先补全标准英文名称和简介
+				if enFile != "" && enFile != defaultLocaleFile {
+					if b, err := os.ReadFile(filepath.Join(fullVerDir, enFile)); err == nil {
+						var m wingetPackageMeta
+						if err := yaml.Unmarshal(b, &m); err == nil {
+							if name == "" && m.PackageName != "" {
+								name = m.PackageName
+							}
+							if pub == "" && m.Publisher != "" {
+								pub = m.Publisher
+							}
+							if moniker == "" && m.Moniker != "" {
+								moniker = m.Moniker
+							}
+							if desc == "" {
+								if m.ShortDescription != "" {
+									desc = m.ShortDescription
+								} else if m.Description != "" {
+									desc = m.Description
+								}
+							}
+						}
+					}
+				}
+
+				// 6. 中文语言包最高优先级覆盖（若有中文包名或中文简介）
 				if zhFile != "" {
 					if b, err := os.ReadFile(filepath.Join(fullVerDir, zhFile)); err == nil {
 						var m wingetPackageMeta

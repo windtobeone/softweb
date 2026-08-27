@@ -146,8 +146,8 @@ func (d *DB) initFTS5() {
 	var catalogCount int
 	_ = d.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&catalogCount)
 
-	if ftsCount < catalogCount {
-		log.Printf("[DB] 开始初始化 FTS5 全文检索引擎 (现有: %d / 需同步: %d)...", ftsCount, catalogCount)
+	if ftsCount != catalogCount || ftsCount == 0 {
+		log.Printf("[DB] 开始初始化并同步 FTS5 全文检索引擎 (现有: %d / 需同步: %d)...", ftsCount, catalogCount)
 		_, _ = d.Exec("DELETE FROM tool_sync_catalog_fts")
 		rows, err := d.Query("SELECT id, name, COALESCE(norm_names, '') FROM tool_sync_catalog")
 		if err == nil {

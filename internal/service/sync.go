@@ -338,7 +338,11 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 		}
 	}
 
-	// 同步更新 FTS5 索引表
+	// 同步更新 FTS5 索引表 (先删后插，避免累积重复记录)
+	delFtsStmt, _ := tx.Prepare(`DELETE FROM tool_sync_catalog_fts WHERE id = ?`)
+	if delFtsStmt != nil {
+		defer delFtsStmt.Close()
+	}
 	ftsStmt, err := tx.Prepare(`
 		INSERT INTO tool_sync_catalog_fts (id, name, pinyin_initials, pinyin_full)
 		VALUES (?, ?, ?, ?)
@@ -346,6 +350,9 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 	if err == nil {
 		defer ftsStmt.Close()
 		for _, item := range items {
+			if delFtsStmt != nil {
+				_, _ = delFtsStmt.Exec(item.ID)
+			}
 			norm := item.NormNames
 			if norm == "" {
 				norm = item.Name
@@ -354,6 +361,25 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 		}
 	}
 
+	return tx.Commit()
+}
+
+// RebuildCatalogFTSIndex 全量重建 FTS5 全文索引，清理历史孤儿与重复数据
+func (s *SyncService) RebuildCatalogFTSIndex() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	_, _ = tx.Exec("DELETE FROM tool_sync_catalog_fts")
+	_, err = tx.Exec(`
+		INSERT INTO tool_sync_catalog_fts (id, name, pinyin_initials, pinyin_full)
+		SELECT id, name, COALESCE(norm_names, name), LOWER(name) FROM tool_sync_catalog
+	`)
+	if err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
