@@ -833,12 +833,13 @@
             </div>
             <div class="flex items-center gap-2">
               <button type="button" class="btn btn-primary btn-sm" id="catalogResumeLiveBtn" style="display: none;" onclick="resumeCatalogLivePolling()">🔴 恢复实时流式监控</button>
+              <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" onclick="copyCatalogSyncInlineLogs()" title="一键复制所有日志内容">📋 复制全部日志</button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="clearCatalogSyncLocalLogs()">清屏</button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="pollCatalogLogs(true)">🔄 刷新日志</button>
             </div>
           </div>
 
-          <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 1.25rem; height: 360px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; color: #e2e8f0; line-height: 1.7;" id="catalogSyncInlineLogConsole">
+          <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 1.25rem; height: 360px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8125rem; color: #e2e8f0; line-height: 1.7; user-select: text !important; -webkit-user-select: text !important; cursor: text;" id="catalogSyncInlineLogConsole">
             <div class="text-muted">暂无正在运行的大盘采集流水。在「自动化同步大盘」中点击抓取按钮即可在后台异步启动。</div>
           </div>
 
@@ -1469,6 +1470,9 @@
         <div class="flex items-center gap-2">
           <span id="catalogModalStatusBadge" class="badge badge-success">🟢 运行就绪 (Idle)</span>
           <span id="catalogModalLineCount" class="text-xs text-muted font-mono">0 行日志</span>
+          <button type="button" class="btn btn-secondary btn-sm py-1 px-2.5 flex items-center gap-1" style="border-radius: 0.5rem; font-size: 0.72rem; padding: 0.25rem 0.6rem;" onclick="copyCatalogModalLogs()" title="一键复制控制台所有日志到剪贴板，方便发送给大模型">
+            📋 复制全部日志
+          </button>
         </div>
         <button id="catalogModalStartBtn" type="button" class="btn btn-primary btn-sm px-4 flex items-center gap-1" style="border-radius: 0.6rem; padding: 0.45rem 1.1rem;" onclick="startCatalogRefreshFromModal()">
           <span>🚀</span> 开始抓取并入库
@@ -1476,7 +1480,7 @@
       </div>
 
       <!-- 实时流式控制台 (强制 overflow-y 滚动并固定高度，杜绝任何外溢与重叠) -->
-      <div class="p-3 font-mono text-xs mb-3" id="catalogModalLogConsole" style="border-radius: 0.75rem !important; height: 220px; min-height: 220px; max-height: 220px; overflow-y: auto !important; overflow-x: hidden; background: #0f172a; border: 1px solid #1e293b; color: #e2e8f0; line-height: 1.6; word-break: break-all; scrollbar-width: thin; scrollbar-color: #334155 #0f172a;">
+      <div class="p-3 font-mono text-xs mb-3" id="catalogModalLogConsole" style="border-radius: 0.75rem !important; height: 220px; min-height: 220px; max-height: 220px; overflow-y: auto !important; overflow-x: hidden; background: #0f172a; border: 1px solid #1e293b; color: #e2e8f0; line-height: 1.6; word-break: break-all; scrollbar-width: thin; scrollbar-color: #334155 #0f172a; user-select: text !important; -webkit-user-select: text !important; cursor: text;">
         <div class="text-muted">// 选择上方数据源并点击「开始抓取并入库」，即可实时流式监控采集流水...</div>
       </div>
 
@@ -4835,6 +4839,53 @@
       }
     }
 
+    let lastModalLogSummary = '';
+    let lastInlineLogSummary = '';
+
+    async function copyCatalogModalLogs() {
+      const consoleEl = document.getElementById('catalogModalLogConsole');
+      if (!consoleEl) return;
+      const text = consoleEl.innerText.trim();
+      if (!text || text.startsWith('// 选择上方数据源')) {
+        showToast('暂无日志可复制', 'info');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('✅ 已复制全部日志到剪贴板，可直接发送给大模型！', 'success');
+      } catch (err) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('✅ 已复制全部日志到剪贴板！', 'success');
+      }
+    }
+
+    async function copyCatalogSyncInlineLogs() {
+      const consoleEl = document.getElementById('catalogSyncInlineLogConsole');
+      if (!consoleEl) return;
+      const text = consoleEl.innerText.trim();
+      if (!text || text.startsWith('暂无正在运行')) {
+        showToast('暂无日志可复制', 'info');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('✅ 已复制全部日志到剪贴板，可直接发送给大模型！', 'success');
+      } catch (err) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('✅ 已复制全部日志到剪贴板！', 'success');
+      }
+    }
+
     function startCatalogModalPolling() {
       if (catalogModalLogTimer) clearInterval(catalogModalLogTimer);
       pollCatalogModalLogs();
@@ -4863,9 +4914,9 @@
       // 提取前置时间戳统一弱化为暗色显示 [2026-08-26 23:13:35]
       const match = line.match(/^(\[\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}\])\s*(.*)$/);
       if (match) {
-        return `<div style="color: ${textColor}; line-height: 1.6; margin-bottom: 2px;"><span style="color: #64748b; font-size: 0.72rem; margin-right: 6px;">${match[1]}</span>${escapeHtml(match[2])}</div>`;
+        return `<div style="color: ${textColor}; line-height: 1.6; margin-bottom: 2px; user-select: text !important;"><span style="color: #64748b; font-size: 0.72rem; margin-right: 6px; user-select: text !important;">${match[1]}</span>${escapeHtml(match[2])}</div>`;
       }
-      return `<div style="color: ${textColor}; line-height: 1.6; margin-bottom: 2px;">${escapeHtml(line)}</div>`;
+      return `<div style="color: ${textColor}; line-height: 1.6; margin-bottom: 2px; user-select: text !important;">${escapeHtml(line)}</div>`;
     }
 
     async function pollCatalogModalLogs() {
@@ -4905,9 +4956,18 @@
           }
         }
 
-        if (consoleEl && logs.length > 0) {
+        // 🌟 智能吸底与选区保护：仅在日志内容发生实质变更时更新 DOM
+        const newLogSummary = `${logs.length}_${logs.length > 0 ? logs[logs.length - 1] : ''}`;
+        if (consoleEl && logs.length > 0 && lastModalLogSummary !== newLogSummary) {
+          // 检查用户当前视口是否靠近底部 (阈值 45px)
+          const isNearBottom = (consoleEl.scrollHeight - consoleEl.scrollTop - consoleEl.clientHeight) <= 45;
+          lastModalLogSummary = newLogSummary;
           consoleEl.innerHTML = logs.map(formatLogTerminalLine).join('');
-          consoleEl.scrollTop = consoleEl.scrollHeight;
+
+          // 用户在底部时自动平滑吸底跟随新日志；若用户向上滑动查阅，则严格锁定视口，绝不回滚！
+          if (isNearBottom) {
+            consoleEl.scrollTop = consoleEl.scrollHeight;
+          }
         }
 
         // 状态翻转检测：从运行中变为完成
@@ -4915,6 +4975,13 @@
           showToast('🎉 官方大盘元数据采集已顺利完成！', 'success');
           loadSyncCatalog(1, true);
           refreshSyncDashboardHeaderAndBadges();
+          isCatalogModalSyncTriggered = false;
+          stopCatalogModalPolling(); // 任务完成立即挂起轮询
+        }
+
+        // 若任务原本处于空闲状态且未触发新任务，拉取一次后自动停止高频轮询
+        if (!isRunning && !isCatalogModalSyncTriggered) {
+          stopCatalogModalPolling();
         }
 
         lastCatalogModalRunningState = isRunning;
@@ -4934,7 +5001,7 @@
       const resumeBtn = document.getElementById('catalogResumeLiveBtn');
       if (resumeBtn) resumeBtn.style.display = 'none';
 
-      pollCatalogLogs();
+      pollCatalogLogs(true);
       loadCatalogHistory(1);
       catalogSyncLogTimer = setInterval(pollCatalogLogs, 1000);
     }
@@ -4991,9 +5058,16 @@
           countEl.innerText = `${logs.length} 行`;
         }
 
-        if (consoleEl && logs.length > 0) {
+        // 🌟 智能吸底与选区保护
+        const newLogSummary = `${logs.length}_${logs.length > 0 ? logs[logs.length - 1] : ''}`;
+        if (consoleEl && logs.length > 0 && (lastInlineLogSummary !== newLogSummary || force)) {
+          const isNearBottom = (consoleEl.scrollHeight - consoleEl.scrollTop - consoleEl.clientHeight) <= 45;
+          lastInlineLogSummary = newLogSummary;
           consoleEl.innerHTML = logs.map(formatLogTerminalLine).join('');
-          consoleEl.scrollTop = consoleEl.scrollHeight;
+
+          if (isNearBottom || force) {
+            consoleEl.scrollTop = consoleEl.scrollHeight;
+          }
         }
       } catch (err) {
         console.warn('Failed to poll catalog logs:', err);
