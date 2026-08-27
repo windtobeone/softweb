@@ -506,7 +506,7 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 		           SELECT p.size 
 		           FROM tool_package p 
 		           JOIN tool_software ts ON p.software_id = ts.id 
-		           WHERE LOWER(ts.name) = LOWER(c.name) OR p.local_file_path LIKE '%%/' || c.name || '/%%' OR p.local_file_path LIKE '%%\\' || c.name || '\\%%'
+		           WHERE p.file_status = 1 AND (LOWER(ts.name) = LOWER(c.name) OR p.local_file_path LIKE '%%/' || c.name || '/%%' OR p.local_file_path LIKE '%%\\' || c.name || '\\%%')
 		           ORDER BY p.id DESC LIMIT 1
 		       ), '') AS downloaded_size
 		FROM tool_sync_catalog c
