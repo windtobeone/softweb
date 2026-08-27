@@ -90,6 +90,92 @@
       50% { opacity: 1; }
     }
 
+    /* 官方大盘数据源卡片与发光呼吸灯 */
+    .catalog-src-card {
+      border-radius: 0.85rem !important;
+      border: 1.5px solid var(--border-color);
+      background: var(--bg-card);
+      padding: 0.85rem 1.1rem;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+    }
+    .catalog-src-card:hover {
+      border-color: rgba(99, 102, 241, 0.45);
+      transform: translateY(-1.5px);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+    }
+    .catalog-src-card.selected {
+      border-color: var(--color-primary) !important;
+      background: rgba(59, 130, 246, 0.08) !important;
+      box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25), 0 4px 14px rgba(59, 130, 246, 0.12) !important;
+    }
+
+    /* 呼吸灯指示器圆环 */
+    .src-breathing-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.25s ease;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .src-breathing-dot.idle {
+      background: rgba(148, 163, 184, 0.2);
+      border: 2px solid #94a3b8;
+      box-shadow: none;
+    }
+    .src-breathing-dot.idle::after {
+      content: '';
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+
+    /* 各源专属发光呼吸灯动画 */
+    @keyframes pulse-green {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7), 0 0 8px #10b981; }
+      50% { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(16, 185, 129, 0), 0 0 14px #10b981; }
+    }
+    @keyframes pulse-blue {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7), 0 0 8px #3b82f6; }
+      50% { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(59, 130, 246, 0), 0 0 14px #3b82f6; }
+    }
+    @keyframes pulse-purple {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(139, 92, 246, 0.7), 0 0 8px #8b5cf6; }
+      50% { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(139, 92, 246, 0), 0 0 14px #8b5cf6; }
+    }
+    @keyframes pulse-amber {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7), 0 0 8px #f59e0b; }
+      50% { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(245, 158, 11, 0), 0 0 14px #f59e0b; }
+    }
+
+    .src-breathing-dot.active-360 {
+      background: #10b981;
+      border: 2px solid #ffffff;
+      animation: pulse-green 1.8s infinite ease-in-out;
+    }
+    .src-breathing-dot.active-qq {
+      background: #3b82f6;
+      border: 2px solid #ffffff;
+      animation: pulse-blue 1.8s infinite ease-in-out;
+    }
+    .src-breathing-dot.active-winget {
+      background: #8b5cf6;
+      border: 2px solid #ffffff;
+      animation: pulse-purple 1.8s infinite ease-in-out;
+    }
+    .src-breathing-dot.active-brew_cask {
+      background: #f59e0b;
+      border: 2px solid #ffffff;
+      animation: pulse-amber 1.8s infinite ease-in-out;
+    }
+
     /* 通用溢出滚动类补齐 */
     .overflow-y-auto {
       overflow-y: auto !important;
@@ -1327,47 +1413,54 @@
             <button type="button" class="btn btn-secondary btn-sm py-1 px-2.5" style="font-size: 0.75rem;" onclick="setCatalogModalSelectAll(false)">清空</button>
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="catalogModalSourceGrid">
-          <label class="catalog-src-label cursor-pointer p-3 border flex items-center justify-between transition-all" style="border-radius: 0.75rem !important; border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
-            <div class="flex items-center gap-2.5">
-              <input type="checkbox" name="modalCatalogSources" value="360" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5" id="catalogModalSourceGrid">
+          <div class="catalog-src-card flex items-center justify-between" data-source="360" onclick="toggleCatalogSourceCard('360')">
+            <input type="checkbox" name="modalCatalogSources" value="360" style="display: none;">
+            <div class="flex items-center gap-3">
+              <div class="src-breathing-dot idle" id="dot-360"></div>
               <div>
-                <div class="font-bold text-xs">🟢 360 软件宝库</div>
+                <div class="font-bold text-xs">360 软件宝库</div>
                 <div class="text-xs text-muted" style="font-size: 0.7rem;">~3,900 款精选软件 (国内高速直链)</div>
               </div>
             </div>
             <span class="badge badge-success text-xs" style="font-size: 0.65rem;">Windows</span>
-          </label>
-          <label class="catalog-src-label cursor-pointer p-3 border flex items-center justify-between transition-all" style="border-radius: 0.75rem !important; border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
-            <div class="flex items-center gap-2.5">
-              <input type="checkbox" name="modalCatalogSources" value="qq" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
+          </div>
+
+          <div class="catalog-src-card flex items-center justify-between" data-source="qq" onclick="toggleCatalogSourceCard('qq')">
+            <input type="checkbox" name="modalCatalogSources" value="qq" style="display: none;">
+            <div class="flex items-center gap-3">
+              <div class="src-breathing-dot idle" id="dot-qq"></div>
               <div>
-                <div class="font-bold text-xs">🔵 腾讯软件中心</div>
+                <div class="font-bold text-xs">腾讯软件中心</div>
                 <div class="text-xs text-muted" style="font-size: 0.7rem;">~1,500 款官方软件 (带 Token 官方直源)</div>
               </div>
             </div>
             <span class="badge badge-success text-xs" style="font-size: 0.65rem;">Windows</span>
-          </label>
-          <label class="catalog-src-label cursor-pointer p-3 border flex items-center justify-between transition-all" style="border-radius: 0.75rem !important; border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
-            <div class="flex items-center gap-2.5">
-              <input type="checkbox" name="modalCatalogSources" value="winget" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
+          </div>
+
+          <div class="catalog-src-card flex items-center justify-between" data-source="winget" onclick="toggleCatalogSourceCard('winget')">
+            <input type="checkbox" name="modalCatalogSources" value="winget" style="display: none;">
+            <div class="flex items-center gap-3">
+              <div class="src-breathing-dot idle" id="dot-winget"></div>
               <div>
-                <div class="font-bold text-xs">🟣 Winget 微软源</div>
+                <div class="font-bold text-xs">Winget 微软源</div>
                 <div class="text-xs text-muted" style="font-size: 0.7rem;">Windows 官方包管理器源 (~4,000+款)</div>
               </div>
             </div>
             <span class="badge badge-primary text-xs" style="font-size: 0.65rem;">Win / 微软</span>
-          </label>
-          <label class="catalog-src-label cursor-pointer p-3 border flex items-center justify-between transition-all" style="border-radius: 0.75rem !important; border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
-            <div class="flex items-center gap-2.5">
-              <input type="checkbox" name="modalCatalogSources" value="brew_cask" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
+          </div>
+
+          <div class="catalog-src-card flex items-center justify-between" data-source="brew_cask" onclick="toggleCatalogSourceCard('brew_cask')">
+            <input type="checkbox" name="modalCatalogSources" value="brew_cask" style="display: none;">
+            <div class="flex items-center gap-3">
+              <div class="src-breathing-dot idle" id="dot-brew_cask"></div>
               <div>
-                <div class="font-bold text-xs">🟡 Homebrew Cask</div>
+                <div class="font-bold text-xs">Homebrew Cask</div>
                 <div class="text-xs text-muted" style="font-size: 0.7rem;">macOS 官方包管理软件源 (~5,000+款)</div>
               </div>
             </div>
             <span class="badge badge-warning text-xs" style="font-size: 0.65rem;">macOS</span>
-          </label>
+          </div>
         </div>
       </div>
 
@@ -2777,58 +2870,62 @@
           let html = '';
           if (c.sources.soft360?.enabled) {
             html += `
-              <label class="catalog-src-label cursor-pointer p-3 rounded border flex items-center justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" name="modalCatalogSources" value="360" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
+              <div class="catalog-src-card flex items-center justify-between" data-source="360" onclick="toggleCatalogSourceCard('360')">
+                <input type="checkbox" name="modalCatalogSources" value="360" style="display: none;">
+                <div class="flex items-center gap-3">
+                  <div class="src-breathing-dot idle" id="dot-360"></div>
                   <div>
-                    <div class="font-bold text-xs">🟢 360 软件宝库</div>
+                    <div class="font-bold text-xs">360 软件宝库</div>
                     <div class="text-xs text-muted" style="font-size: 0.7rem;">~3,900 款精选软件 (国内高速直链)</div>
                   </div>
                 </div>
                 <span class="badge badge-success text-xs" style="font-size: 0.65rem;">Windows</span>
-              </label>
+              </div>
             `;
           }
           if (c.sources.qq_soft?.enabled) {
             html += `
-              <label class="catalog-src-label cursor-pointer p-3 rounded border flex items-center justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" name="modalCatalogSources" value="qq" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
+              <div class="catalog-src-card flex items-center justify-between" data-source="qq" onclick="toggleCatalogSourceCard('qq')">
+                <input type="checkbox" name="modalCatalogSources" value="qq" style="display: none;">
+                <div class="flex items-center gap-3">
+                  <div class="src-breathing-dot idle" id="dot-qq"></div>
                   <div>
-                    <div class="font-bold text-xs">🔵 腾讯软件中心</div>
+                    <div class="font-bold text-xs">腾讯软件中心</div>
                     <div class="text-xs text-muted" style="font-size: 0.7rem;">~1,500 款官方软件 (带 Token 官方直源)</div>
                   </div>
                 </div>
                 <span class="badge badge-success text-xs" style="font-size: 0.65rem;">Windows</span>
-              </label>
+              </div>
             `;
           }
           if (c.sources.winget?.enabled) {
             html += `
-              <label class="catalog-src-label cursor-pointer p-3 rounded border flex items-center justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" name="modalCatalogSources" value="winget" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
+              <div class="catalog-src-card flex items-center justify-between" data-source="winget" onclick="toggleCatalogSourceCard('winget')">
+                <input type="checkbox" name="modalCatalogSources" value="winget" style="display: none;">
+                <div class="flex items-center gap-3">
+                  <div class="src-breathing-dot idle" id="dot-winget"></div>
                   <div>
-                    <div class="font-bold text-xs">🟣 Winget 微软源</div>
+                    <div class="font-bold text-xs">Winget 微软源</div>
                     <div class="text-xs text-muted" style="font-size: 0.7rem;">Windows 官方包管理器源 (~4,000+款)</div>
                   </div>
                 </div>
                 <span class="badge badge-primary text-xs" style="font-size: 0.65rem;">Win / 微软</span>
-              </label>
+              </div>
             `;
           }
           if (c.sources.brew_cask?.enabled) {
             html += `
-              <label class="catalog-src-label cursor-pointer p-3 rounded border flex items-center justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" name="modalCatalogSources" value="brew_cask" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
+              <div class="catalog-src-card flex items-center justify-between" data-source="brew_cask" onclick="toggleCatalogSourceCard('brew_cask')">
+                <input type="checkbox" name="modalCatalogSources" value="brew_cask" style="display: none;">
+                <div class="flex items-center gap-3">
+                  <div class="src-breathing-dot idle" id="dot-brew_cask"></div>
                   <div>
-                    <div class="font-bold text-xs">🟡 Homebrew Cask</div>
+                    <div class="font-bold text-xs">Homebrew Cask</div>
                     <div class="text-xs text-muted" style="font-size: 0.7rem;">macOS 官方包管理软件源 (~5,000+款)</div>
                   </div>
                 </div>
                 <span class="badge badge-warning text-xs" style="font-size: 0.65rem;">macOS</span>
-              </label>
+              </div>
             `;
           }
           sourceGrid.innerHTML = html;
@@ -4584,13 +4681,20 @@
     let isCatalogModalSyncTriggered = false;
     let lastCatalogModalRunningState = false;
 
+    function toggleCatalogSourceCard(srcVal) {
+      const card = document.querySelector(`.catalog-src-card[data-source="${srcVal}"]`);
+      if (!card) return;
+      const input = card.querySelector('input[name="modalCatalogSources"]');
+      if (!input) return;
+      input.checked = !input.checked;
+      updateCatalogModalSourceCardStyle();
+    }
+
+    // 兼容历史调用
     function toggleCatalogSourceCheckbox(labelEl, e) {
-      if (e && e.target && e.target.tagName === 'INPUT') return;
-      const checkbox = labelEl ? labelEl.querySelector('input[name="modalCatalogSources"]') : null;
-      if (checkbox) {
-        checkbox.checked = !checkbox.checked;
-        updateCatalogModalSourceCardStyle();
-      }
+      if (!labelEl) return;
+      const srcVal = labelEl.dataset.source;
+      if (srcVal) toggleCatalogSourceCard(srcVal);
     }
 
     function setCatalogModalSelectAll(selectAll) {
@@ -4610,22 +4714,30 @@
     }
 
     function updateCatalogModalSourceCardStyle() {
-      const labels = document.querySelectorAll('.catalog-src-label');
+      const cards = document.querySelectorAll('.catalog-src-card');
       let selectedCount = 0;
       const selectedNames = [];
-      labels.forEach(l => {
-        const input = l.querySelector('input[name="modalCatalogSources"]');
+
+      cards.forEach(c => {
+        const input = c.querySelector('input[name="modalCatalogSources"]');
+        const srcVal = c.dataset.source || (input ? input.value : '');
+        const dot = c.querySelector('.src-breathing-dot');
+
         if (input && input.checked) {
           selectedCount++;
-          l.style.borderColor = 'var(--color-primary)';
-          l.style.background = 'rgba(59, 130, 246, 0.08)';
-          if (input.value === '360') selectedNames.push('360宝库');
-          else if (input.value === 'qq') selectedNames.push('腾讯中心');
-          else if (input.value === 'winget') selectedNames.push('Winget');
-          else if (input.value === 'brew_cask') selectedNames.push('Homebrew');
+          c.classList.add('selected');
+          if (dot) {
+            dot.className = `src-breathing-dot active-${srcVal}`;
+          }
+          if (srcVal === '360') selectedNames.push('360宝库');
+          else if (srcVal === 'qq') selectedNames.push('腾讯中心');
+          else if (srcVal === 'winget') selectedNames.push('Winget');
+          else if (srcVal === 'brew_cask') selectedNames.push('Homebrew');
         } else {
-          l.style.borderColor = 'var(--border-color)';
-          l.style.background = 'rgba(255, 255, 255, 0.02)';
+          c.classList.remove('selected');
+          if (dot) {
+            dot.className = 'src-breathing-dot idle';
+          }
         }
       });
 
@@ -4633,8 +4745,8 @@
       if (startBtn && !lastCatalogModalRunningState) {
         if (selectedCount === 0) {
           startBtn.disabled = true;
-          startBtn.innerHTML = '<span>⚠️</span> 请至少勾选 1 个数据源';
-        } else if (selectedCount === labels.length) {
+          startBtn.innerHTML = '<span>⚠️</span> 请先选择要抓取的数据源';
+        } else if (selectedCount === cards.length) {
           startBtn.disabled = false;
           startBtn.innerHTML = `<span>🚀</span> 开始全量抓取所有数据源 (共 ${selectedCount} 个)`;
         } else if (selectedCount === 1) {
@@ -4654,17 +4766,13 @@
         else if (currentFilter === 'qq_soft') defaultSource = 'qq';
         else if (currentFilter === 'winget') defaultSource = 'winget';
         else if (currentFilter === 'brew_cask') defaultSource = 'brew_cask';
-        else defaultSource = 'all';
+        else defaultSource = ''; // 默认全不选！
       }
 
       const checkboxes = document.querySelectorAll('input[name="modalCatalogSources"]');
-      if (defaultSource === 'all') {
-        checkboxes.forEach(cb => { cb.checked = true; });
-      } else {
-        checkboxes.forEach(cb => {
-          cb.checked = (cb.value === defaultSource);
-        });
-      }
+      checkboxes.forEach(cb => {
+        cb.checked = (defaultSource && cb.value === defaultSource);
+      });
       updateCatalogModalSourceCardStyle();
 
       const modal = document.getElementById('catalogRefreshModal');
