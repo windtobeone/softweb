@@ -926,26 +926,26 @@
 
   <!-- Software Edit/Create Modal -->
   <div id="softwareModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100010;">
-    <div class="modal-content p-6" style="max-width: 40rem; width: 94%;">
-      <div class="flex items-center justify-between pb-3 mb-4 border-b" style="border-color: var(--border-color);">
+    <div class="modal-content" style="max-width: 48rem; width: 94%; border-radius: 1.15rem; padding: 2rem; box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12);">
+      <div class="flex items-center justify-between pb-3.5 mb-5 border-b" style="border-color: var(--border-color);">
         <h3 class="text-lg font-bold" id="softwareModalTitle">新建软件</h3>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('softwareModal')">✕</button>
+        <button class="btn btn-secondary btn-sm" style="border-radius: 0.5rem; padding: 0.25rem 0.6rem;" onclick="closeModal('softwareModal')">✕</button>
       </div>
 
-      <form onsubmit="saveSoftware(event)" class="flex flex-col gap-3.5">
+      <form onsubmit="saveSoftware(event)" class="flex flex-col gap-4" style="gap: 1.15rem;">
         <input type="hidden" id="swFormId">
         
         <!-- Row 1: 软件名称 * | 所属分类 * -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="form-label">软件名称 *</label>
-            <input type="text" id="swFormName" class="form-input" required placeholder="如：VSCode 编辑器">
+            <label class="form-label font-semibold text-xs mb-1.5 block">软件名称 *</label>
+            <input type="text" id="swFormName" class="form-input w-full" required placeholder="如：VSCode 编辑器" style="padding: 0.55rem 0.75rem;">
           </div>
           <div>
-            <label class="form-label">所属分类 *</label>
+            <label class="form-label font-semibold text-xs mb-1.5 block">所属分类 *</label>
             <div class="flex items-center gap-2">
-              <select id="swFormCategory" class="form-select flex-1" required></select>
-              <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="white-space: nowrap; border-radius: 0.6rem; padding: 0.52rem 0.85rem; font-size: 0.85rem;" onclick="quickCreateCategoryInline()">
+              <select id="swFormCategory" class="form-select flex-1" required style="padding: 0.55rem 0.75rem;"></select>
+              <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="white-space: nowrap; border-radius: 0.6rem; padding: 0.55rem 0.95rem; font-size: 0.85rem;" onclick="quickCreateCategoryInline()">
                 <span>➕</span> 新建分类
               </button>
             </div>
@@ -953,52 +953,52 @@
         </div>
 
         <!-- Row 2: 软件图标 | 最新版本号 -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="form-label">软件图标 (支持URL或本地上传)</label>
+            <label class="form-label font-semibold text-xs mb-1.5 block">软件图标 (支持URL或本地上传)</label>
             <div class="flex items-center gap-2">
-              <input type="text" id="swFormIcon" class="form-input flex-1" placeholder="/api/v1/icons/... 或留空">
-              <label class="btn btn-secondary btn-sm flex items-center gap-1" style="cursor: pointer; white-space: nowrap; border-radius: 0.6rem; padding: 0.52rem 0.85rem; font-size: 0.85rem;">
+              <input type="text" id="swFormIcon" class="form-input flex-1" placeholder="/api/v1/icons/... 或留空" style="padding: 0.55rem 0.75rem;">
+              <label class="btn btn-secondary btn-sm flex items-center gap-1" style="cursor: pointer; white-space: nowrap; border-radius: 0.6rem; padding: 0.55rem 0.95rem; font-size: 0.85rem;">
                 <span>📁</span> 上传
                 <input type="file" id="swFormIconFile" accept="image/*" style="display: none;" onchange="uploadSoftwareIcon(this)">
               </label>
             </div>
           </div>
           <div>
-            <label class="form-label">最新版本号</label>
-            <input type="text" id="swFormLatestVer" class="form-input" placeholder="如：v1.85.0">
+            <label class="form-label font-semibold text-xs mb-1.5 block">最新版本号</label>
+            <input type="text" id="swFormLatestVer" class="form-input w-full" placeholder="如：v1.85.0" style="padding: 0.55rem 0.75rem;">
           </div>
         </div>
 
         <!-- Row 3: 前台展示状态 | 状态说明 -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-center">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
           <div>
-            <label class="form-label">前台展示状态</label>
-            <select id="swFormStatus" class="form-select">
+            <label class="form-label font-semibold text-xs mb-1.5 block">前台展示状态</label>
+            <select id="swFormStatus" class="form-select w-full" style="padding: 0.55rem 0.75rem;">
               <option value="1">1 - 正常展示 (内网可见)</option>
               <option value="0">0 - 前台隐藏 (仅管理可见)</option>
             </select>
           </div>
-          <div class="text-xs text-muted leading-relaxed" style="padding-top: 1.25rem;">
+          <div class="text-xs text-muted leading-relaxed" style="padding-top: 1.15rem;">
             💡 状态设为隐藏时，该软件不会出现在前台下载大厅。
           </div>
         </div>
 
-        <!-- Row 4: 功能简介 -->
-        <div>
-          <label class="form-label">功能简介</label>
-          <textarea id="swFormDesc" class="form-textarea" rows="2" placeholder="软件主要功能说明..."></textarea>
+        <!-- Row 4: 功能简介 (左) | 内网备注 (右) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="form-label font-semibold text-xs mb-1.5 block">功能简介</label>
+            <textarea id="swFormDesc" class="form-textarea w-full" rows="3" placeholder="软件主要功能说明..." style="padding: 0.55rem 0.75rem; line-height: 1.5;"></textarea>
+          </div>
+          <div>
+            <label class="form-label font-semibold text-xs mb-1.5 block">内网备注 / 使用注意事项</label>
+            <textarea id="swFormRemark" class="form-textarea w-full" rows="3" placeholder="内网激活说明、依赖环境配置等..." style="padding: 0.55rem 0.75rem; line-height: 1.5;"></textarea>
+          </div>
         </div>
 
-        <!-- Row 5: 内网备注 / 使用注意事项 -->
-        <div>
-          <label class="form-label">内网备注 / 使用注意事项</label>
-          <textarea id="swFormRemark" class="form-textarea" rows="2" placeholder="内网激活说明、依赖环境配置等..."></textarea>
-        </div>
-
-        <div class="flex justify-end pt-2" style="gap: 1rem; border-top: 1px solid var(--border-color); margin-top: 0.5rem;">
-          <button type="button" class="btn btn-secondary" style="min-width: 5rem; border-radius: 0.6rem; padding: 0.52rem 1.2rem;" onclick="closeModal('softwareModal')">取消</button>
-          <button type="submit" class="btn btn-primary" style="min-width: 5.6rem; border-radius: 0.6rem; padding: 0.52rem 1.3rem; font-weight: 600;">保存软件</button>
+        <div class="flex justify-end pt-3" style="gap: 1rem; border-top: 1px solid var(--border-color); margin-top: 0.75rem;">
+          <button type="button" class="btn btn-secondary" style="min-width: 5.2rem; border-radius: 0.6rem; padding: 0.55rem 1.25rem;" onclick="closeModal('softwareModal')">取消</button>
+          <button type="submit" class="btn btn-primary" style="min-width: 5.8rem; border-radius: 0.6rem; padding: 0.55rem 1.35rem; font-weight: 600;">保存软件</button>
         </div>
       </form>
     </div>
@@ -1006,39 +1006,39 @@
 
   <!-- Upload Package Modal -->
   <div id="uploadPackageModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100000;">
-    <div class="modal-content p-6" style="max-width: 40rem; width: 94%;">
-      <div class="flex items-center justify-between pb-3 mb-4 border-b" style="border-color: var(--border-color);">
+    <div class="modal-content" style="max-width: 48rem; width: 94%; border-radius: 1.15rem; padding: 2rem; box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12);">
+      <div class="flex items-center justify-between pb-3.5 mb-5 border-b" style="border-color: var(--border-color);">
         <h3 class="text-lg font-bold">本地上传软件包</h3>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('uploadPackageModal')">✕</button>
+        <button class="btn btn-secondary btn-sm" style="border-radius: 0.5rem; padding: 0.25rem 0.6rem;" onclick="closeModal('uploadPackageModal')">✕</button>
       </div>
 
-      <form id="pkgUploadForm" onsubmit="handlePackageUpload(event)" class="flex flex-col gap-3.5">
+      <form id="pkgUploadForm" onsubmit="handlePackageUpload(event)" class="flex flex-col gap-4" style="gap: 1.15rem;">
         <!-- Row 1: 关联软件 * | 选择物理文件 * -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="form-label">关联软件 *</label>
+            <label class="form-label font-semibold text-xs mb-1.5 block">关联软件 *</label>
             <div class="flex items-center gap-2">
-              <select id="pkgFormSoftware" class="form-select flex-1" required></select>
-              <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="white-space: nowrap; border-radius: 0.6rem; padding: 0.52rem 0.85rem; font-size: 0.85rem;" onclick="quickOpenSoftwareModalFromUpload()">
+              <select id="pkgFormSoftware" class="form-select flex-1" required style="padding: 0.55rem 0.75rem;"></select>
+              <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="white-space: nowrap; border-radius: 0.6rem; padding: 0.55rem 0.95rem; font-size: 0.85rem;" onclick="quickOpenSoftwareModalFromUpload()">
                 <span>➕</span> 新建软件
               </button>
             </div>
           </div>
           <div>
-            <label class="form-label">选择软件包物理文件 * (单文件4GB)</label>
-            <input type="file" id="pkgFormFile" class="form-input" required style="padding: 0.35rem 0.5rem;">
+            <label class="form-label font-semibold text-xs mb-1.5 block">选择软件包物理文件 * (单文件4GB)</label>
+            <input type="file" id="pkgFormFile" class="form-input w-full" required style="padding: 0.42rem 0.6rem;">
           </div>
         </div>
 
         <!-- Row 2: 版本号 * | 适配系统 * -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="form-label">版本号 *</label>
-            <input type="text" id="pkgFormVersion" class="form-input" placeholder="如：1.0.0" required>
+            <label class="form-label font-semibold text-xs mb-1.5 block">版本号 *</label>
+            <input type="text" id="pkgFormVersion" class="form-input w-full" placeholder="如：1.0.0" required style="padding: 0.55rem 0.75rem;">
           </div>
           <div>
-            <label class="form-label">适配系统 *</label>
-            <select id="pkgFormOS" class="form-select" required>
+            <label class="form-label font-semibold text-xs mb-1.5 block">适配系统 *</label>
+            <select id="pkgFormOS" class="form-select w-full" required style="padding: 0.55rem 0.75rem;">
               <option value="Windows">Windows</option>
               <option value="macOS">macOS</option>
               <option value="Linux">Linux</option>
@@ -1048,10 +1048,10 @@
         </div>
 
         <!-- Row 3: 硬件架构 * | 版本类型 * -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="form-label">硬件架构 *</label>
-            <select id="pkgFormArch" class="form-select" required>
+            <label class="form-label font-semibold text-xs mb-1.5 block">硬件架构 *</label>
+            <select id="pkgFormArch" class="form-select w-full" required style="padding: 0.55rem 0.75rem;">
               <option value="x64">x64 (64位)</option>
               <option value="arm64">arm64</option>
               <option value="x86">x86 (32位)</option>
@@ -1059,8 +1059,8 @@
             </select>
           </div>
           <div>
-            <label class="form-label">版本类型 *</label>
-            <select id="pkgFormTagType" class="form-select">
+            <label class="form-label font-semibold text-xs mb-1.5 block">版本类型 *</label>
+            <select id="pkgFormTagType" class="form-select w-full" style="padding: 0.55rem 0.75rem;">
               <option value="1">1 - 稳定版 (推荐)</option>
               <option value="2">2 - 测试版 (Beta)</option>
               <option value="3">3 - 废弃版 (前台隐藏)</option>
@@ -1068,21 +1068,19 @@
           </div>
         </div>
 
-        <!-- Row 4: 官方发布日期 | 日期说明 -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-center">
+        <!-- Row 4: 官方发布日期 (左) | 版本更新日志 (右) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="form-label">官方发布日期</label>
-            <input type="date" id="pkgFormPublishTime" class="form-input">
+            <label class="form-label font-semibold text-xs mb-1.5 block">官方发布日期</label>
+            <input type="date" id="pkgFormPublishTime" class="form-input w-full" style="padding: 0.55rem 0.75rem;">
+            <div class="text-xs text-muted leading-relaxed mt-2.5 p-2 rounded" style="background: var(--bg-subtle, rgba(0,0,0,0.03)); border: 1px solid var(--border-color);">
+              💡 默认自动获取今日日期，也可手动指定官方版本发布日。
+            </div>
           </div>
-          <div class="text-xs text-muted leading-relaxed" style="padding-top: 1.25rem;">
-            💡 默认自动获取今日日期，也可手动指定官方版本发布日。
+          <div>
+            <label class="form-label font-semibold text-xs mb-1.5 block">版本更新说明 (Changelog)</label>
+            <textarea id="pkgFormChangelog" class="form-textarea w-full" rows="3" placeholder="记录本次迭代修改内容..." style="padding: 0.55rem 0.75rem; line-height: 1.5;"></textarea>
           </div>
-        </div>
-
-        <!-- Row 5: 版本更新日志 (Changelog) -->
-        <div>
-          <label class="form-label">版本更新日志 (Changelog)</label>
-          <textarea id="pkgFormChangelog" class="form-textarea" rows="2" placeholder="记录本次迭代修改内容..."></textarea>
         </div>
 
         <!-- Upload Progress Indicator -->
@@ -1096,9 +1094,9 @@
           </div>
         </div>
 
-        <div class="flex justify-end pt-2" style="gap: 1rem; border-top: 1px solid var(--border-color); margin-top: 0.5rem;">
-          <button type="button" class="btn btn-secondary" style="min-width: 5rem; border-radius: 0.6rem; padding: 0.52rem 1.2rem;" onclick="closeModal('uploadPackageModal')">取消</button>
-          <button type="submit" id="submitPkgBtn" class="btn btn-primary" style="min-width: 5.6rem; border-radius: 0.6rem; padding: 0.52rem 1.3rem; font-weight: 600;">立即开始上传</button>
+        <div class="flex justify-end pt-3" style="gap: 1rem; border-top: 1px solid var(--border-color); margin-top: 0.75rem;">
+          <button type="button" class="btn btn-secondary" style="min-width: 5.2rem; border-radius: 0.6rem; padding: 0.55rem 1.25rem;" onclick="closeModal('uploadPackageModal')">取消</button>
+          <button type="submit" id="submitPkgBtn" class="btn btn-primary" style="min-width: 5.8rem; border-radius: 0.6rem; padding: 0.55rem 1.35rem; font-weight: 600;">立即开始上传</button>
         </div>
       </form>
     </div>
@@ -1574,8 +1572,19 @@
     }
 
 
+    let isSoftwareModalFromUpload = false;
+
     function closeModal(id) {
-      document.getElementById(id).style.display = 'none';
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+
+      if (id === 'softwareModal' && isSoftwareModalFromUpload) {
+        isSoftwareModalFromUpload = false;
+        const pkgModal = document.getElementById('uploadPackageModal');
+        if (pkgModal) {
+          pkgModal.style.display = 'flex';
+        }
+      }
     }
 
     // --- Stats ---
@@ -1685,6 +1694,9 @@
     }
 
     function openSoftwareModal(sw = null) {
+      if (sw) {
+        isSoftwareModalFromUpload = false;
+      }
       document.getElementById('softwareModalTitle').innerText = sw ? '编辑软件' : '新建软件';
       document.getElementById('swFormId').value = sw ? sw.id : '';
       document.getElementById('swFormName').value = sw ? sw.name : '';
@@ -1727,6 +1739,11 @@
     }
 
     function quickOpenSoftwareModalFromUpload() {
+      isSoftwareModalFromUpload = true;
+      const pkgModal = document.getElementById('uploadPackageModal');
+      if (pkgModal) {
+        pkgModal.style.display = 'none';
+      }
       openSoftwareModal();
     }
 
