@@ -1026,7 +1026,7 @@
           </div>
           <div>
             <label class="form-label font-semibold text-xs mb-1.5 block">选择软件包物理文件 * (单文件4GB)</label>
-            <input type="file" id="pkgFormFile" class="form-input w-full" required style="padding: 0.42rem 0.6rem;">
+            <input type="file" id="pkgFormFile" class="form-input w-full" required style="padding: 0.42rem 0.6rem;" onchange="handleFileSelectionForPackage(this)">
           </div>
         </div>
 
@@ -1038,7 +1038,7 @@
           </div>
           <div>
             <label class="form-label font-semibold text-xs mb-1.5 block">适配系统 *</label>
-            <select id="pkgFormOS" class="form-select w-full" required style="padding: 0.55rem 0.75rem;">
+            <select id="pkgFormOS" class="form-select w-full" required style="padding: 0.55rem 0.75rem;" onchange="updateArchOptionsForOS(this.value)">
               <option value="Windows">Windows</option>
               <option value="macOS">macOS</option>
               <option value="Linux">Linux</option>
@@ -1052,10 +1052,10 @@
           <div>
             <label class="form-label font-semibold text-xs mb-1.5 block">硬件架构 *</label>
             <select id="pkgFormArch" class="form-select w-full" required style="padding: 0.55rem 0.75rem;">
-              <option value="x64">x64 (64位)</option>
-              <option value="arm64">arm64</option>
-              <option value="x86">x86 (32位)</option>
-              <option value="all">all 通用</option>
+              <option value="x64">x64 (64位 / 推荐)</option>
+              <option value="x86">x86 (32位 传统兼容)</option>
+              <option value="arm64">arm64 (Windows on ARM / 骁龙)</option>
+              <option value="all">all (通用 / 绿色免安装)</option>
             </select>
           </div>
           <div>
@@ -2002,12 +2002,155 @@
     }
 
 
+    // --- OS & CPU Architecture Cascading Linkage ---
+    const OS_ARCH_MAP = {
+      'Windows': [
+        { value: 'x64', label: 'x64 (64位 / 推荐)' },
+        { value: 'x86', label: 'x86 (32位 传统兼容)' },
+        { value: 'arm64', label: 'arm64 (Windows on ARM / 骁龙)' },
+        { value: 'all', label: 'all (通用 / 绿色免安装)' }
+      ],
+      'macOS': [
+        { value: 'Universal', label: 'Universal (通用架构 / Intel & M系列双架构)' },
+        { value: 'arm64', label: 'arm64 (Apple Silicon M1~M4系列专用)' },
+        { value: 'x64', label: 'x64 (Intel 64位 CPU专用)' }
+      ],
+      'Linux': [
+        { value: 'x64', label: 'x64 (amd64 / 64位主流)' },
+        { value: 'arm64', label: 'arm64 (aarch64 / 国产信创飞腾/鲲鹏)' },
+        { value: 'loongarch64', label: 'loongarch64 (龙芯信创)' },
+        { value: 'x86', label: 'x86 (32位 i386)' },
+        { value: 'all', label: 'all (通用脚本 / noarch)' }
+      ],
+      'All': [
+        { value: 'all', label: 'all (跨平台通用免编译)' },
+        { value: 'x64', label: 'x64 (64位)' },
+        { value: 'arm64', label: 'arm64 (64位)' }
+      ]
+    };
+
+    function updateArchOptionsForOS(os, selectedArch = null) {
+      const archSelect = document.getElementById('pkgFormArch');
+      if (!archSelect) return;
+
+      const list = OS_ARCH_MAP[os] || OS_ARCH_MAP['Windows'];
+      const currentVal = selectedArch || archSelect.value;
+      
+      archSelect.innerHTML = '';
+      let matchFound = false;
+
+      list.forEach(item => {
+        const opt = document.createElement('option');
+        opt.value = item.value;
+        opt.textContent = item.label;
+        if (currentVal && (item.value.toLowerCase() === currentVal.toLowerCase())) {
+          opt.selected = true;
+          matchFound = true;
+        }
+        archSelect.appendChild(opt);
+      });
+
+      if (!matchFound && list.length > 0) {
+        archSelect.value = list[0].value;
+      }
+    }
+
+    function getArchOptionsHTMLForOS(os, selectedArch = '') {
+      const list = OS_ARCH_MAP[os] || OS_ARCH_MAP['Windows'];
+      return list.map(item => {
+        const isSelected = selectedArch && (item.value.toLowerCase() === selectedArch.toLowerCase());
+        return `<option value="${item.value}" ${isSelected ? 'selected' : ''}>${item.value}</option>`;
+      }).join('');
+    }
+
+    function updateScanItemArch(osSelect) {
+      const tr = osSelect.closest('tr');
+      if (!tr) return;
+      const archSelect = tr.querySelector('.scan-item-arch');
+      if (!archSelect) return;
+      archSelect.innerHTML = getArchOptionsHTMLForOS(osSelect.value);
+    }
+
+    function extractVersionFromFilename(filename) {
+      const base = filename.substring(0, filename.lastIndexOf('.')) || filename;
+      const m = base.match(/(?:[_\-vV]|\b)(\d+\.\d+(?:\.\d+)*(?:[-_](?:beta|rc|alpha|preview)\d*)?)/i);
+      if (m && m[1]) return m[1];
+      const m2 = base.match(/(\d+\.\d+)/);
+      if (m2 && m2[1]) return m2[1];
+      return '';
+    }
+
+    function handleFileSelectionForPackage(input) {
+      if (!input.files || !input.files[0]) return;
+      const file = input.files[0];
+      const filename = file.name;
+      const lower = filename.toLowerCase();
+
+      // 1. Detect OS
+      let detectedOS = null;
+      if (lower.endsWith('.dmg') || lower.endsWith('.pkg')) {
+        detectedOS = 'macOS';
+      } else if (lower.endsWith('.exe') || lower.endsWith('.msi')) {
+        detectedOS = 'Windows';
+      } else if (lower.endsWith('.deb') || lower.endsWith('.rpm') || lower.endsWith('.appimage') || lower.endsWith('.apk')) {
+        detectedOS = 'Linux';
+      } else if (lower.includes('mac') || lower.includes('darwin') || lower.includes('osx')) {
+        detectedOS = 'macOS';
+      } else if (lower.includes('win') || lower.includes('setup') || lower.includes('install')) {
+        detectedOS = 'Windows';
+      } else if (lower.includes('linux') || lower.includes('ubuntu') || lower.includes('debian') || lower.includes('centos') || lower.includes('fedora')) {
+        detectedOS = 'Linux';
+      }
+
+      // 2. Detect Architecture
+      let detectedArch = null;
+      if (lower.includes('universal')) {
+        detectedArch = 'Universal';
+      } else if (lower.includes('loongarch64') || lower.includes('loongarch') || lower.includes('la64')) {
+        detectedArch = 'loongarch64';
+      } else if (lower.includes('arm64') || lower.includes('aarch64') || lower.includes('_arm.') || lower.includes('-arm.')) {
+        detectedArch = 'arm64';
+      } else if (detectedOS === 'macOS' && (lower.includes('m1') || lower.includes('m2') || lower.includes('m3') || lower.includes('m4') || lower.includes('apple'))) {
+        detectedArch = 'arm64';
+      } else if (lower.includes('x86_64') || lower.includes('amd64') || lower.includes('x64') || lower.includes('64bit') || lower.includes('win64')) {
+        detectedArch = 'x64';
+      } else if (lower.includes('i386') || lower.includes('i686') || lower.includes('x86') || lower.includes('32bit') || lower.includes('win32')) {
+        detectedArch = 'x86';
+      }
+
+      // 3. Extract Version
+      const versionInput = document.getElementById('pkgFormVersion');
+      const detectedVer = extractVersionFromFilename(filename);
+      if (versionInput && (!versionInput.value || versionInput.value.trim() === '') && detectedVer) {
+        versionInput.value = detectedVer;
+      }
+
+      // Apply OS and cascade Arch
+      if (detectedOS) {
+        const osSelect = document.getElementById('pkgFormOS');
+        if (osSelect) {
+          osSelect.value = detectedOS;
+          updateArchOptionsForOS(detectedOS, detectedArch);
+        }
+        showToast(`已智能识别：系统「${detectedOS}」${detectedArch ? `，架构「${detectedArch}」` : ''}${detectedVer ? `，版本「${detectedVer}」` : ''}`, 'info');
+      } else if (detectedArch) {
+        const osSelect = document.getElementById('pkgFormOS');
+        const currentOS = osSelect ? osSelect.value : 'Windows';
+        updateArchOptionsForOS(currentOS, detectedArch);
+      }
+    }
+
     function openUploadPackageModal() {
       document.getElementById('pkgFormPublishTime').value = new Date().toISOString().substring(0, 10);
       document.getElementById('uploadProgressContainer').style.display = 'none';
       document.getElementById('uploadProgressBar').style.width = '0%';
       document.getElementById('uploadPercent').innerText = '0%';
       document.getElementById('submitPkgBtn').disabled = false;
+
+      const osSelect = document.getElementById('pkgFormOS');
+      const initialOS = osSelect ? osSelect.value || 'Windows' : 'Windows';
+      updateArchOptionsForOS(initialOS);
+
       document.getElementById('uploadPackageModal').style.display = 'flex';
     }
 
@@ -2244,7 +2387,7 @@
             <input type="text" class="form-input form-input-sm scan-item-ver" value="${file.suggested_ver || '1.0.0'}" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
           </td>
           <td>
-            <select class="form-select form-select-sm scan-item-os" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
+            <select class="form-select form-select-sm scan-item-os" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;" onchange="updateScanItemArch(this)">
               <option value="Windows" ${file.suggested_os === 'Windows' ? 'selected' : ''}>Windows</option>
               <option value="macOS" ${file.suggested_os === 'macOS' ? 'selected' : ''}>macOS</option>
               <option value="Linux" ${file.suggested_os === 'Linux' ? 'selected' : ''}>Linux</option>
@@ -2253,10 +2396,7 @@
           </td>
           <td>
             <select class="form-select form-select-sm scan-item-arch" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
-              <option value="x64" ${file.suggested_arch === 'x64' ? 'selected' : ''}>x64</option>
-              <option value="arm64" ${file.suggested_arch === 'arm64' ? 'selected' : ''}>arm64</option>
-              <option value="x86" ${file.suggested_arch === 'x86' ? 'selected' : ''}>x86</option>
-              <option value="all" ${file.suggested_arch === 'all' ? 'selected' : ''}>all</option>
+              ${getArchOptionsHTMLForOS(file.suggested_os || 'Windows', file.suggested_arch)}
             </select>
           </td>
           <td>
