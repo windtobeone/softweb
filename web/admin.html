@@ -1370,6 +1370,9 @@
         .replace(/'/g, '&#039;');
     }
 
+    const VALID_ADMIN_TABS = ['software', 'packages', 'health', 'categories', 'notices', 'sync', 'logs', 'config'];
+    let currentActiveTab = 'software';
+
     document.addEventListener('DOMContentLoaded', async () => {
       // Check auth status
       try {
@@ -1380,17 +1383,42 @@
         return;
       }
 
+      // 获取初始应当激活的 Tab (URL Hash 优先 > localStorage 缓存 > 默认 'software')
+      const hashTab = window.location.hash.replace('#', '');
+      let savedTab = '';
+      try {
+        savedTab = localStorage.getItem('softweb_admin_active_tab') || '';
+      } catch (e) {}
+
+      let initialTab = 'software';
+      if (VALID_ADMIN_TABS.includes(hashTab)) {
+        initialTab = hashTab;
+      } else if (VALID_ADMIN_TABS.includes(savedTab)) {
+        initialTab = savedTab;
+      }
+
+      // 立即激活恢复初始选项卡 (不额外新增历史栈记录)
+      switchTab(initialTab, null, true, false);
+
       // Load all admin modules
       await Promise.all([
         loadStats(),
         loadAdminCategories(),
-        loadAdminSoftwares(),
-        loadAdminPackages(),
-        loadAdminNotices()
+        initialTab !== 'software' ? loadAdminSoftwares() : Promise.resolve(),
+        initialTab !== 'packages' ? loadAdminPackages() : Promise.resolve(),
+        initialTab !== 'notices' ? loadAdminNotices() : Promise.resolve()
       ]);
 
       // Auto poll stats every 10 seconds for real-time downloads/storage updates
       setInterval(loadStats, 10000);
+    });
+
+    // 响应浏览器前进/后退 (hashchange 事件)
+    window.addEventListener('hashchange', () => {
+      const tab = window.location.hash.replace('#', '');
+      if (VALID_ADMIN_TABS.includes(tab) && tab !== currentActiveTab) {
+        switchTab(tab, null, false, false);
+      }
     });
 
     async function handleLogout() {
@@ -1449,13 +1477,35 @@
       }
     }
 
-    let currentActiveTab = 'software';
+    function switchTab(tabName, btn = null, force = false, updateHistory = true) {
+      if (!VALID_ADMIN_TABS.includes(tabName)) {
+        tabName = 'software';
+      }
 
-    function switchTab(tabName, btn = null, force = false) {
       if (currentActiveTab === tabName && !force) {
         return; // 防重入：重复点击当前已激活页面时不进行无意义的 DOM 销毁和重新拉取
       }
       currentActiveTab = tabName;
+
+      // 持久化存储至 localStorage
+      try {
+        localStorage.setItem('softweb_admin_active_tab', tabName);
+      } catch (e) {}
+
+      // 同步更新 URL Hash 路由，便于书签直达与刷新保持
+      if (updateHistory) {
+        if (window.location.hash.replace('#', '') !== tabName) {
+          if (history.pushState) {
+            history.pushState(null, '', '#' + tabName);
+          } else {
+            window.location.hash = tabName;
+          }
+        }
+      } else {
+        if (history.replaceState) {
+          history.replaceState(null, '', '#' + tabName);
+        }
+      }
 
       document.querySelectorAll('#adminTabs .tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
