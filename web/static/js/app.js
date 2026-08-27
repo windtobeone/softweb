@@ -79,6 +79,246 @@ function showToast(message, type = 'info') {
   }, 2600);
 }
 
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// --- Unified Promise-based Modal Confirm & Alert Dialogs ---
+function showConfirm(options) {
+  let opts = {};
+  if (typeof options === 'string') {
+    opts = { message: options };
+  } else {
+    opts = Object.assign({}, options);
+  }
+
+  const {
+    title = '操作确认',
+    message = '确定要执行此操作吗？',
+    tip = '',
+    confirmText = '确定',
+    cancelText = '取消',
+    type = 'danger', // 'danger' | 'warning' | 'info' | 'primary'
+    icon = ''
+  } = opts;
+
+  return new Promise((resolve) => {
+    const existing = document.getElementById('sw-confirm-overlay');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'sw-confirm-overlay';
+    overlay.className = 'modal-backdrop';
+    overlay.style.cssText = `
+      position: fixed !important;
+      inset: 0 !important;
+      background: rgba(0, 0, 0, 0.55) !important;
+      backdrop-filter: blur(4px) !important;
+      z-index: 100000 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 1rem !important;
+      opacity: 0;
+      transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    `;
+
+    let iconSymbol = icon;
+    let confirmBtnClass = 'btn-primary';
+    let iconBg = 'var(--bg-subtle, #f3f4f6)';
+    let iconColor = 'var(--text-main, #111827)';
+
+    if (type === 'danger') {
+      if (!iconSymbol) iconSymbol = '🗑️';
+      confirmBtnClass = 'btn-danger';
+      iconBg = 'rgba(239, 68, 68, 0.12)';
+      iconColor = 'var(--color-danger, #ef4444)';
+    } else if (type === 'warning') {
+      if (!iconSymbol) iconSymbol = '⚠️';
+      confirmBtnClass = 'btn-warning';
+      iconBg = 'rgba(245, 158, 11, 0.12)';
+      iconColor = 'var(--color-warning, #f59e0b)';
+    } else {
+      if (!iconSymbol) iconSymbol = 'ℹ️';
+      confirmBtnClass = 'btn-primary';
+      iconBg = 'rgba(59, 130, 246, 0.12)';
+      iconColor = 'var(--color-primary, #3b82f6)';
+    }
+
+    const modal = document.createElement('div');
+    modal.className = 'card';
+    modal.style.cssText = `
+      width: 100% !important;
+      max-width: 440px !important;
+      padding: 1.5rem !important;
+      border-radius: 1rem !important;
+      box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.28), 0 10px 10px -5px rgba(0, 0, 0, 0.1) !important;
+      border: 1px solid var(--border-color, #e5e7eb) !important;
+      background: var(--bg-card, #ffffff) !important;
+      transform: scale(0.92) translateY(10px);
+      transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    `;
+
+    const formattedMsg = String(message)
+      .replace(/\n\n/g, '<div class="my-2"></div>')
+      .replace(/\n/g, '<br/>');
+
+    modal.innerHTML = `
+      <div class="flex items-start gap-3.5 mb-3.5">
+        <div style="width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; background: ${iconBg}; color: ${iconColor}; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; flex-shrink: 0;">
+          ${iconSymbol}
+        </div>
+        <div class="flex-1 min-w-0">
+          <h3 class="font-bold text-base text-main mb-1.5" style="line-height: 1.3;">${escapeHtml(title)}</h3>
+          <div class="text-sm text-muted leading-relaxed" style="word-break: break-word;">${formattedMsg}</div>
+        </div>
+      </div>
+      ${tip ? `
+        <div class="p-3 mb-3.5 rounded-lg text-xs leading-relaxed" style="background: var(--bg-subtle, #f8fafc); border: 1px solid var(--border-color, #e2e8f0); color: var(--text-muted, #64748b);">
+          ${escapeHtml(tip)}
+        </div>
+      ` : ''}
+      <div class="flex items-center justify-end gap-2.5 mt-5">
+        ${cancelText ? `<button type="button" class="btn btn-secondary" id="sw-confirm-cancel-btn" style="min-width: 4.8rem; padding: 0.45rem 0.95rem;">${escapeHtml(cancelText)}</button>` : ''}
+        <button type="button" class="btn ${confirmBtnClass}" id="sw-confirm-ok-btn" style="min-width: 5.2rem; padding: 0.45rem 1.1rem; font-weight: 600;">${escapeHtml(confirmText)}</button>
+      </div>
+    `;
+
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+
+    requestAnimationFrame(() => {
+      overlay.style.opacity = '1';
+      modal.style.transform = 'scale(1) translateY(0)';
+    });
+
+    function cleanup(result) {
+      overlay.style.opacity = '0';
+      modal.style.transform = 'scale(0.95) translateY(10px)';
+      setTimeout(() => {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        document.removeEventListener('keydown', handleKey);
+        resolve(result);
+      }, 180);
+    }
+
+    function handleKey(e) {
+      if (e.key === 'Escape') {
+        cleanup(false);
+      } else if (e.key === 'Enter') {
+        cleanup(true);
+      }
+    }
+
+    document.addEventListener('keydown', handleKey);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) cleanup(false);
+    });
+    const cancelBtn = modal.querySelector('#sw-confirm-cancel-btn');
+    if (cancelBtn) cancelBtn.addEventListener('click', () => cleanup(false));
+    modal.querySelector('#sw-confirm-ok-btn').addEventListener('click', () => cleanup(true));
+
+    setTimeout(() => {
+      const okBtn = modal.querySelector('#sw-confirm-ok-btn');
+      if (okBtn) okBtn.focus();
+    }, 50);
+  });
+}
+
+function showAlert(message, title = '系统提示', type = 'info') {
+  return showConfirm({
+    title: title,
+    message: message,
+    cancelText: '',
+    confirmText: '我知道了',
+    type: type
+  });
+}
+
+function showDetailModal(title, content) {
+  const existing = document.getElementById('sw-detail-overlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'sw-detail-overlay';
+  overlay.className = 'modal-backdrop';
+  overlay.style.cssText = `
+    position: fixed !important;
+    inset: 0 !important;
+    background: rgba(0, 0, 0, 0.6) !important;
+    backdrop-filter: blur(4px) !important;
+    z-index: 100000 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 1rem !important;
+    opacity: 0;
+    transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  `;
+
+  const modal = document.createElement('div');
+  modal.className = 'card';
+  modal.style.cssText = `
+    width: 100% !important;
+    max-width: 580px !important;
+    padding: 1.5rem !important;
+    border-radius: 1rem !important;
+    box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.28) !important;
+    border: 1px solid var(--border-color, #e5e7eb) !important;
+    background: var(--bg-card, #ffffff) !important;
+    transform: scale(0.92) translateY(10px);
+    transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  `;
+
+  modal.innerHTML = `
+    <div class="flex items-center justify-between pb-3 mb-3 border-b" style="border-color: var(--border-color, #e2e8f0);">
+      <div class="flex items-center gap-2 font-bold text-base text-main">
+        <span>📜</span>
+        <span>${escapeHtml(title)}</span>
+      </div>
+      <button class="btn btn-secondary btn-sm" id="sw-detail-close-x" style="padding: 0.25rem 0.6rem; border-radius: 0.5rem;">✕</button>
+    </div>
+    <div class="mb-4">
+      <pre class="p-3.5 rounded-lg font-mono text-xs overflow-x-auto select-all" style="background: var(--bg-subtle, #0f172a); color: var(--color-danger, #ef4444); max-height: 280px; white-space: pre-wrap; word-break: break-all; line-height: 1.6; border: 1px solid var(--border-color, #334155);">${escapeHtml(content)}</pre>
+    </div>
+    <div class="flex items-center justify-end gap-2">
+      <button type="button" class="btn btn-secondary btn-sm" id="sw-detail-copy-btn">📋 复制内容</button>
+      <button type="button" class="btn btn-primary btn-sm" id="sw-detail-close-btn" style="min-width: 4.5rem;">关闭</button>
+    </div>
+  `;
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  requestAnimationFrame(() => {
+    overlay.style.opacity = '1';
+    modal.style.transform = 'scale(1) translateY(0)';
+  });
+
+  function close() {
+    overlay.style.opacity = '0';
+    modal.style.transform = 'scale(0.95) translateY(10px)';
+    setTimeout(() => {
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    }, 180);
+  }
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
+  modal.querySelector('#sw-detail-close-x').addEventListener('click', close);
+  modal.querySelector('#sw-detail-close-btn').addEventListener('click', close);
+  modal.querySelector('#sw-detail-copy-btn').addEventListener('click', (e) => {
+    copySHA256(content, e.currentTarget);
+  });
+}
+
 // Copy SHA256 with robust dual-mode fallback (Secure Contexts + execCommand) and 1.2s feedback transition
 function copySHA256(text, btnElement) {
   if (!text) return;

@@ -1699,8 +1699,15 @@
     }
 
     async function deleteSoftware(id) {
-      const deleteFiles = confirm('确定要删除该软件吗？\n\n点击【确定】同时删除磁盘物理软件包；点击【取消】中止操作。');
-      if (!deleteFiles) return;
+      const ok = await showConfirm({
+        title: '删除软件确认',
+        message: '确定要删除该软件吗？',
+        tip: '⚠️ 点击【确认删除】将同步清除服务器磁盘上的对应安装包物理文件，此操作不可逆。',
+        confirmText: '确认删除',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      if (!ok) return;
 
       try {
         await fetchAPI(`/api/v1/software?id=${id}&delete_files=true`, { method: 'DELETE' });
@@ -1714,7 +1721,15 @@
     }
 
     async function cleanupEmptySoftwares() {
-      if (!confirm('确定要清理所有失效/缺失安装包及空壳软件吗？\n\n此操作将自动移除状态为【文件缺失】的无源版本包，并同步下架清理无可用安装包的空壳软件条目。')) return;
+      const ok = await showConfirm({
+        title: '清理空壳软件',
+        message: '确定要清理所有失效/缺失安装包及空壳软件吗？',
+        tip: '💡 此操作将自动移除状态为【文件缺失】的无源版本包，并同步下架清理无可用安装包的空壳软件条目。',
+        confirmText: '开始清理',
+        cancelText: '取消',
+        type: 'warning'
+      });
+      if (!ok) return;
       try {
         const res = await fetchAPI('/api/v1/admin/software/cleanup-empty', { method: 'POST' });
         showToast(res.msg || '清理成功', 'success');
@@ -1771,9 +1786,15 @@
         return;
       }
 
-      if (!confirm(`确定要批量删除选中的 ${ids.length} 个版本包吗？\n\n点击【确定】将同步清除服务器磁盘上的对应安装包物理文件；点击【取消】中止操作。`)) {
-        return;
-      }
+      const ok = await showConfirm({
+        title: '批量删除版本包',
+        message: `确定要批量删除选中的 ${ids.length} 个版本包吗？`,
+        tip: '⚠️ 点击【确认删除】将同步清除服务器磁盘上的对应安装包物理文件，此操作不可逆。',
+        confirmText: '确认删除',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      if (!ok) return;
 
       const batchBtn = document.getElementById('batchDeletePackagesBtn');
       if (batchBtn) {
@@ -1945,8 +1966,15 @@
     }
 
     async function deletePackage(id) {
-      const deleteFile = confirm('确定要删除该版本包吗？\n\n点击【确定】同时删除磁盘物理文件；点击【取消】中止操作。');
-      if (!deleteFile) return;
+      const ok = await showConfirm({
+        title: '删除版本包',
+        message: '确定要删除该版本包吗？',
+        tip: '⚠️ 点击【确认删除】将同步清除服务器磁盘上的对应安装包物理文件，此操作不可逆。',
+        confirmText: '确认删除',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      if (!ok) return;
 
       try {
         await fetchAPI(`/api/v1/package?id=${id}&delete_file=true`, { method: 'DELETE' });
@@ -2322,7 +2350,15 @@
     }
 
     async function deleteCategory(id) {
-      if (!confirm('确定要删除此分类吗？')) return;
+      const ok = await showConfirm({
+        title: '删除分类',
+        message: '确定要删除此分类吗？',
+        tip: '💡 删除分类不会影响属于该分类的软件，但分类关联将被解绑。',
+        confirmText: '确认删除',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      if (!ok) return;
       try {
         await fetchAPI(`/api/v1/category?id=${id}`, { method: 'DELETE' });
         showToast('分类删除成功', 'success');
@@ -2411,7 +2447,14 @@
     }
 
     async function deleteNotice(id) {
-      if (!confirm('确定要删除此公告吗？')) return;
+      const ok = await showConfirm({
+        title: '删除公告',
+        message: '确定要删除此公告吗？',
+        confirmText: '确认删除',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      if (!ok) return;
       try {
         await fetchAPI(`/api/v1/notice?id=${id}`, { method: 'DELETE' });
         showToast('公告删除成功', 'success');
@@ -3997,9 +4040,15 @@
     }
 
     async function clearDownloadLogsModal() {
-      if (!confirm('确定要清理历史下载审计日志吗？此操作不可逆！\n\n点击【确定】将清除所有历史下载记录。')) {
-        return;
-      }
+      const ok = await showConfirm({
+        title: '清理下载审计日志',
+        message: '确定要清理历史下载审计日志吗？',
+        tip: '⚠️ 此操作不可逆！点击【确认清理】将永久清除所有历史下载审计流水记录。',
+        confirmText: '确认清理',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      if (!ok) return;
       try {
         await fetchAPI('/api/v1/admin/logs/download/clear', {
           method: 'POST',
@@ -4073,10 +4122,11 @@
           let resultHTML = '<span class="text-xs text-success">文件落盘与 SHA256 校验完毕</span>';
           if (!isSuccess && item.error_message) {
             const shortErr = item.error_message.length > 60 ? item.error_message.substring(0, 60) + '...' : item.error_message;
+            const safeErrAttr = (item.error_message || '').replace(/"/g, '&quot;');
             resultHTML = `
               <div class="flex items-center gap-2">
                 <span class="text-xs text-danger font-mono">${shortErr}</span>
-                <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.35rem; font-size: 0.7rem;" onclick="alert('【异常完整详情】\\n\\n' + '${item.error_message.replace(/'/g, "\\'")}')">查看明细</button>
+                <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.35rem; font-size: 0.7rem;" onclick="showDetailModal('同步任务异常完整明细', this.getAttribute('data-err'))" data-err="${safeErrAttr}">查看明细</button>
               </div>
             `;
           }
@@ -4130,9 +4180,15 @@
     }
 
     async function clearSyncLogsModal() {
-      if (!confirm('确定要清理历史同步调度日志吗？此操作不可逆！\n\n点击【确定】将清除所有历史同步日志流水记录。')) {
-        return;
-      }
+      const ok = await showConfirm({
+        title: '清理同步调度日志',
+        message: '确定要清理历史同步调度日志吗？',
+        tip: '⚠️ 此操作不可逆！点击【确认清理】将永久清除所有历史同步日志流水记录。',
+        confirmText: '确认清理',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      if (!ok) return;
       try {
         await fetchAPI('/api/v1/admin/logs/sync/clear', {
           method: 'POST',
