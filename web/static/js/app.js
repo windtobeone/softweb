@@ -155,13 +155,13 @@ function showConfirm(options) {
     modal.className = 'card';
     modal.style.cssText = `
       width: 100% !important;
-      max-width: 440px !important;
-      padding: 1.5rem !important;
-      border-radius: 1rem !important;
-      box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.28), 0 10px 10px -5px rgba(0, 0, 0, 0.1) !important;
+      max-width: 460px !important;
+      padding: 1.85rem !important;
+      border-radius: 1.15rem !important;
+      box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12) !important;
       border: 1px solid var(--border-color, #e5e7eb) !important;
       background: var(--bg-card, #ffffff) !important;
-      transform: scale(0.92) translateY(10px);
+      transform: scale(0.92) translateY(12px);
       transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
     `;
 
@@ -170,23 +170,23 @@ function showConfirm(options) {
       .replace(/\n/g, '<br/>');
 
     modal.innerHTML = `
-      <div class="flex items-start gap-3.5 mb-3.5">
-        <div style="width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; background: ${iconBg}; color: ${iconColor}; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; flex-shrink: 0;">
+      <div class="flex items-start gap-4" style="margin-bottom: 1.25rem;">
+        <div style="width: 2.9rem; height: 2.9rem; border-radius: 0.85rem; background: ${iconBg}; color: ${iconColor}; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; flex-shrink: 0;">
           ${iconSymbol}
         </div>
-        <div class="flex-1 min-w-0">
-          <h3 class="font-bold text-base text-main mb-1.5" style="line-height: 1.3;">${escapeHtml(title)}</h3>
-          <div class="text-sm text-muted leading-relaxed" style="word-break: break-word;">${formattedMsg}</div>
+        <div class="flex-1 min-w-0" style="padding-top: 0.1rem;">
+          <h3 class="font-bold text-main mb-1.5" style="line-height: 1.35; font-size: 1.05rem;">${escapeHtml(title)}</h3>
+          <div class="text-sm text-muted leading-relaxed" style="word-break: break-word; line-height: 1.6; margin-top: 0.35rem;">${formattedMsg}</div>
         </div>
       </div>
       ${tip ? `
-        <div class="p-3 mb-3.5 rounded-lg text-xs leading-relaxed" style="background: var(--bg-subtle, #f8fafc); border: 1px solid var(--border-color, #e2e8f0); color: var(--text-muted, #64748b);">
+        <div style="padding: 0.85rem 1.15rem; margin-bottom: 1.35rem; border-radius: 0.75rem !important; background: var(--bg-subtle, rgba(0, 0, 0, 0.03)); border: 1px solid var(--border-color, #e2e8f0); color: var(--text-muted, #64748b); font-size: 0.8rem; line-height: 1.6; word-break: break-word;">
           ${escapeHtml(tip)}
         </div>
       ` : ''}
-      <div class="flex items-center justify-end gap-2.5 mt-5">
-        ${cancelText ? `<button type="button" class="btn btn-secondary" id="sw-confirm-cancel-btn" style="min-width: 4.8rem; padding: 0.45rem 0.95rem;">${escapeHtml(cancelText)}</button>` : ''}
-        <button type="button" class="btn ${confirmBtnClass}" id="sw-confirm-ok-btn" style="min-width: 5.2rem; padding: 0.45rem 1.1rem; font-weight: 600;">${escapeHtml(confirmText)}</button>
+      <div class="flex items-center justify-end" style="gap: 1rem !important; margin-top: 1.45rem !important;">
+        ${cancelText ? `<button type="button" class="btn btn-secondary" id="sw-confirm-cancel-btn" style="min-width: 5.2rem; padding: 0.52rem 1.2rem; border-radius: 0.6rem !important; font-size: 0.875rem;">${escapeHtml(cancelText)}</button>` : ''}
+        <button type="button" class="btn ${confirmBtnClass}" id="sw-confirm-ok-btn" style="min-width: 5.6rem; padding: 0.52rem 1.3rem; border-radius: 0.6rem !important; font-weight: 600; font-size: 0.875rem;">${escapeHtml(confirmText)}</button>
       </div>
     `;
 
@@ -267,29 +267,29 @@ function showDetailModal(title, content) {
   modal.style.cssText = `
     width: 100% !important;
     max-width: 580px !important;
-    padding: 1.5rem !important;
-    border-radius: 1rem !important;
-    box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.28) !important;
+    padding: 1.85rem !important;
+    border-radius: 1.15rem !important;
+    box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12) !important;
     border: 1px solid var(--border-color, #e5e7eb) !important;
     background: var(--bg-card, #ffffff) !important;
-    transform: scale(0.92) translateY(10px);
+    transform: scale(0.92) translateY(12px);
     transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
   `;
 
   modal.innerHTML = `
-    <div class="flex items-center justify-between pb-3 mb-3 border-b" style="border-color: var(--border-color, #e2e8f0);">
-      <div class="flex items-center gap-2 font-bold text-base text-main">
-        <span>📜</span>
+    <div class="flex items-center justify-between pb-3.5 mb-4 border-b" style="border-color: var(--border-color, #e2e8f0);">
+      <div class="flex items-center gap-2.5 font-bold text-base text-main" style="font-size: 1.05rem;">
+        <span style="font-size: 1.25rem;">📜</span>
         <span>${escapeHtml(title)}</span>
       </div>
       <button class="btn btn-secondary btn-sm" id="sw-detail-close-x" style="padding: 0.25rem 0.6rem; border-radius: 0.5rem;">✕</button>
     </div>
-    <div class="mb-4">
-      <pre class="p-3.5 rounded-lg font-mono text-xs overflow-x-auto select-all" style="background: var(--bg-subtle, #0f172a); color: var(--color-danger, #ef4444); max-height: 280px; white-space: pre-wrap; word-break: break-all; line-height: 1.6; border: 1px solid var(--border-color, #334155);">${escapeHtml(content)}</pre>
+    <div style="margin-bottom: 1.35rem;">
+      <pre class="p-3.5 font-mono text-xs overflow-x-auto select-all" style="border-radius: 0.75rem !important; background: var(--bg-subtle, #0f172a); color: var(--color-danger, #ef4444); max-height: 280px; white-space: pre-wrap; word-break: break-all; line-height: 1.65; border: 1px solid var(--border-color, #334155);">${escapeHtml(content)}</pre>
     </div>
-    <div class="flex items-center justify-end gap-2">
-      <button type="button" class="btn btn-secondary btn-sm" id="sw-detail-copy-btn">📋 复制内容</button>
-      <button type="button" class="btn btn-primary btn-sm" id="sw-detail-close-btn" style="min-width: 4.5rem;">关闭</button>
+    <div class="flex items-center justify-end" style="gap: 1rem !important; margin-top: 1.45rem !important;">
+      <button type="button" class="btn btn-secondary" id="sw-detail-copy-btn" style="border-radius: 0.6rem !important; padding: 0.52rem 1.2rem; font-size: 0.85rem;">📋 复制内容</button>
+      <button type="button" class="btn btn-primary" id="sw-detail-close-btn" style="min-width: 5.2rem; border-radius: 0.6rem !important; padding: 0.52rem 1.3rem; font-size: 0.85rem; font-weight: 600;">关闭</button>
     </div>
   `;
 

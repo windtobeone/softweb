@@ -979,9 +979,9 @@
           </select>
         </div>
 
-        <div class="flex justify-end gap-3 mt-4">
+        <div class="flex justify-end gap-3 mt-4" style="gap: 1rem;">
           <button type="button" class="btn btn-secondary" onclick="closeModal('softwareModal')">取消</button>
-          <button type="submit" class="btn btn-primary">保存保存</button>
+          <button type="submit" class="btn btn-primary">保存软件</button>
         </div>
       </form>
     </div>
@@ -1235,39 +1235,39 @@
   </div>
 
   <!-- Sync Task Error Detail Modal -->
-  <div id="syncErrorModal" class="modal-backdrop" style="display: none;">
-    <div class="modal-content p-6" style="max-width: 38rem;">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="text-lg font-bold text-danger flex items-center gap-2">
+  <div id="syncErrorModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100000;">
+    <div class="modal-content" style="max-width: 38rem; border-radius: 1.15rem; padding: 1.85rem; box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12);">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b" style="border-color: var(--border-color);">
+        <h3 class="text-base font-bold text-danger flex items-center gap-2" style="font-size: 1.05rem;">
           <span>❌ 软件自动化同步失败详情</span>
         </h3>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('syncErrorModal')">✕</button>
+        <button class="btn btn-secondary btn-sm" style="border-radius: 0.5rem; padding: 0.25rem 0.6rem;" onclick="closeModal('syncErrorModal')">✕</button>
       </div>
 
-      <div class="flex flex-col gap-4 text-xs">
+      <div class="flex flex-col gap-4 text-xs" style="gap: 1.15rem;">
         <div>
-          <div class="text-muted mb-1">🎯 目标软件</div>
+          <div class="text-muted mb-1 font-medium">🎯 目标软件</div>
           <div class="font-bold text-sm" id="syncErrorSoftwareInfo">-</div>
         </div>
 
         <div>
-          <div class="text-muted mb-1">🔗 官方原始下载直链 URL</div>
-          <div class="font-mono p-2 rounded break-all select-all text-info" style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-color);" id="syncErrorURL">-</div>
+          <div class="text-muted mb-1 font-medium">🔗 官方原始下载直链 URL</div>
+          <div class="font-mono p-3 break-all select-all text-info" style="border-radius: 0.75rem !important; background: rgba(0,0,0,0.25); border: 1px solid var(--border-color); line-height: 1.5;" id="syncErrorURL">-</div>
         </div>
 
         <div>
-          <div class="text-muted mb-1">⚠️ 拦截阶段与失败日志</div>
-          <pre class="font-mono p-3 rounded text-danger overflow-auto max-h-48 whitespace-pre-wrap select-all" style="background: rgba(0,0,0,0.35); border: 1px solid rgba(239, 68, 68, 0.3);" id="syncErrorDetail">-</pre>
+          <div class="text-muted mb-1 font-medium">⚠️ 拦截阶段与失败日志</div>
+          <pre class="font-mono p-3.5 text-danger overflow-auto max-h-48 whitespace-pre-wrap select-all" style="border-radius: 0.75rem !important; background: rgba(0,0,0,0.35); border: 1px solid rgba(239, 68, 68, 0.3); line-height: 1.6;" id="syncErrorDetail">-</pre>
         </div>
 
-        <div class="p-3 rounded text-muted leading-relaxed" style="background: var(--bg-subtle);">
+        <div class="p-3.5 text-muted leading-relaxed" style="border-radius: 0.75rem !important; background: var(--bg-subtle, rgba(0,0,0,0.03)); border: 1px solid var(--border-color); font-size: 0.8rem; line-height: 1.6;">
           💡 <b>排查提示</b>：如果是国外 GitHub/CDN 网络抖动，可稍后点击重试；若为特定企业防火墙/内网隔离，可在 <code>config.yaml</code> 的 <code>sync.proxy</code> 中配置 HTTP/SOCKS5 代理。
         </div>
       </div>
 
-      <div class="flex justify-end gap-3 mt-6">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="copySyncError()">📋 复制错误信息</button>
-        <button type="button" class="btn btn-primary btn-sm" id="syncErrorRetryBtn" onclick="">🔄 立即重试同步</button>
+      <div class="flex justify-end" style="gap: 1rem !important; margin-top: 1.5rem;">
+        <button type="button" class="btn btn-secondary" style="border-radius: 0.6rem !important; padding: 0.52rem 1.2rem; font-size: 0.85rem;" onclick="copySyncError()">📋 复制错误信息</button>
+        <button type="button" class="btn btn-primary" style="border-radius: 0.6rem !important; padding: 0.52rem 1.3rem; font-size: 0.85rem; font-weight: 600;" id="syncErrorRetryBtn" onclick="">🔄 立即重试同步</button>
       </div>
     </div>
   </div>
@@ -1297,7 +1297,7 @@
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="catalogModalSourceGrid">
-          <label class="catalog-src-label cursor-pointer p-3 rounded border flex items-center justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
+          <label class="catalog-src-label cursor-pointer p-3 border flex items-center justify-between transition-all" style="border-radius: 0.75rem !important; border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" name="modalCatalogSources" value="360" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
               <div>
@@ -1307,7 +1307,7 @@
             </div>
             <span class="badge badge-success text-xs" style="font-size: 0.65rem;">Windows</span>
           </label>
-          <label class="catalog-src-label cursor-pointer p-3 rounded border flex items-center justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
+          <label class="catalog-src-label cursor-pointer p-3 border flex items-center justify-between transition-all" style="border-radius: 0.75rem !important; border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" name="modalCatalogSources" value="qq" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
               <div>
@@ -1317,7 +1317,7 @@
             </div>
             <span class="badge badge-success text-xs" style="font-size: 0.65rem;">Windows</span>
           </label>
-          <label class="catalog-src-label cursor-pointer p-3 rounded border flex items-center justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
+          <label class="catalog-src-label cursor-pointer p-3 border flex items-center justify-between transition-all" style="border-radius: 0.75rem !important; border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" name="modalCatalogSources" value="winget" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
               <div>
@@ -1327,7 +1327,7 @@
             </div>
             <span class="badge badge-primary text-xs" style="font-size: 0.65rem;">Win / 微软</span>
           </label>
-          <label class="catalog-src-label cursor-pointer p-3 rounded border flex items-center justify-between transition-all" style="border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
+          <label class="catalog-src-label cursor-pointer p-3 border flex items-center justify-between transition-all" style="border-radius: 0.75rem !important; border-color: var(--color-primary); background: rgba(59, 130, 246, 0.08);" onclick="toggleCatalogSourceCheckbox(this, event)">
             <div class="flex items-center gap-2.5">
               <input type="checkbox" name="modalCatalogSources" value="brew_cask" checked class="form-checkbox text-primary rounded" onclick="event.stopPropagation(); updateCatalogModalSourceCardStyle();">
               <div>
@@ -1346,20 +1346,20 @@
           <span id="catalogModalStatusBadge" class="badge badge-success">🟢 运行就绪 (Idle)</span>
           <span id="catalogModalLineCount" class="text-xs text-muted font-mono">0 行日志</span>
         </div>
-        <button id="catalogModalStartBtn" type="button" class="btn btn-primary btn-sm px-4 flex items-center gap-1" onclick="startCatalogRefreshFromModal()">
+        <button id="catalogModalStartBtn" type="button" class="btn btn-primary btn-sm px-4 flex items-center gap-1" style="border-radius: 0.6rem; padding: 0.45rem 1.1rem;" onclick="startCatalogRefreshFromModal()">
           <span>🚀</span> 开始抓取并入库
         </button>
       </div>
 
       <!-- 实时流式控制台 (强制 overflow-y 滚动并固定高度，杜绝任何外溢与重叠) -->
-      <div class="rounded p-3 font-mono text-xs mb-3" id="catalogModalLogConsole" style="height: 220px; min-height: 220px; max-height: 220px; overflow-y: auto !important; overflow-x: hidden; background: #0f172a; border: 1px solid #1e293b; color: #e2e8f0; line-height: 1.6; word-break: break-all; scrollbar-width: thin; scrollbar-color: #334155 #0f172a;">
+      <div class="p-3 font-mono text-xs mb-3" id="catalogModalLogConsole" style="border-radius: 0.75rem !important; height: 220px; min-height: 220px; max-height: 220px; overflow-y: auto !important; overflow-x: hidden; background: #0f172a; border: 1px solid #1e293b; color: #e2e8f0; line-height: 1.6; word-break: break-all; scrollbar-width: thin; scrollbar-color: #334155 #0f172a;">
         <div class="text-muted">// 选择上方数据源并点击「开始抓取并入库」，即可实时流式监控采集流水...</div>
       </div>
 
       <!-- 底部操作区 -->
       <div class="flex items-center justify-between pt-3" style="border-top: 1px solid var(--border-color); flex-shrink: 0; background: var(--bg-card);">
         <span class="text-xs text-muted">💡 提示：采集完成后将自动完成 FTS5 全文索引重构与大盘刷新</span>
-        <button type="button" class="btn btn-secondary btn-sm px-3" onclick="closeCatalogRefreshModal()">关闭</button>
+        <button type="button" class="btn btn-secondary btn-sm px-3" style="border-radius: 0.5rem; padding: 0.4rem 1rem;" onclick="closeCatalogRefreshModal()">关闭</button>
       </div>
     </div>
   </div>
