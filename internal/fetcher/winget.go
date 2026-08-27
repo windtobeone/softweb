@@ -127,6 +127,48 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 	return nil
 }
 
+// getGitExecutable 智能探测可用的 Git 命令路径
+// 优先寻找本地携带的便携式 MinGit (./tools/git/cmd/git.exe)，未找到再自动降级为系统环境变量中的 git
+func getGitExecutable() string {
+	// 1. 尝试从当前正在运行的 softweb.exe 所在目录探测
+	if execPath, err := os.Executable(); err == nil {
+		execDir := filepath.Dir(execPath)
+		candidates := []string{
+			filepath.Join(execDir, "tools", "git", "cmd", "git.exe"),
+			filepath.Join(execDir, "tools", "git", "bin", "git.exe"),
+			filepath.Join(execDir, "bin", "git", "cmd", "git.exe"),
+			filepath.Join(execDir, "bin", "git", "bin", "git.exe"),
+		}
+		for _, cand := range candidates {
+			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+				return cand
+			}
+		}
+	}
+
+	// 2. 尝试从当前工作目录探测
+	if wd, err := os.Getwd(); err == nil {
+		candidates := []string{
+			filepath.Join(wd, "tools", "git", "cmd", "git.exe"),
+			filepath.Join(wd, "tools", "git", "bin", "git.exe"),
+			filepath.Join(wd, "bin", "git", "cmd", "git.exe"),
+			filepath.Join(wd, "bin", "git", "bin", "git.exe"),
+		}
+		for _, cand := range candidates {
+			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+				return cand
+			}
+		}
+	}
+
+	// 3. 自动探测系统环境变量 PATH 中的 git (跨平台自动支持 git / git.exe)
+	if p, err := exec.LookPath("git"); err == nil && p != "" {
+		return p
+	}
+
+	return "git"
+}
+
 // updateGitRepo 执行 Git 浅克隆或增量拉取，并在失败时触发降级
 func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 	cacheDir := f.cfg.Sources.Winget.CacheDir
@@ -144,11 +186,13 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
 	defer cancel()
 
+	gitExe := getGitExecutable()
+
 	var cmd *exec.Cmd
 	if !hasGit {
-		LogProgress("⏳ [WingetFetcher] 首次同步：正在浅克隆微软 winget-pkgs 官方仓库 (depth=1)...")
+		LogProgress(fmt.Sprintf("⏳ [WingetFetcher] 首次同步：正在通过 Git [%s] 浅克隆微软 winget-pkgs 官方仓库 (depth=1)...", filepath.Base(gitExe)))
 		_ = os.MkdirAll(cacheDir, 0755)
-		cmd = exec.CommandContext(timeoutCtx, "git", "clone", "--depth=1", repoURL, cacheDir)
+		cmd = exec.CommandContext(timeoutCtx, gitExe, "clone", "--depth=1", repoURL, cacheDir)
 		if f.cfg.Sync.Proxy != "" {
 			cmd.Env = append(os.Environ(),
 				fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
@@ -163,7 +207,7 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 		}
 	} else {
 		LogProgress("⏳ [WingetFetcher] 正在执行 Git 增量拉取微软官方仓库最新提交 (depth=1)...")
-		fetchCmd := exec.CommandContext(timeoutCtx, "git", "-C", cacheDir, "fetch", "--depth=1", "origin", "master")
+		fetchCmd := exec.CommandContext(timeoutCtx, gitExe, "-C", cacheDir, "fetch", "--depth=1", "origin", "master")
 		if f.cfg.Sync.Proxy != "" {
 			fetchCmd.Env = append(os.Environ(),
 				fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
@@ -182,7 +226,7 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 			return fmt.Errorf("git fetch failed and no local cache available: %w", err)
 		}
 
-		resetCmd := exec.CommandContext(timeoutCtx, "git", "-C", cacheDir, "reset", "--hard", "FETCH_HEAD")
+		resetCmd := exec.CommandContext(timeoutCtx, gitExe, "-C", cacheDir, "reset", "--hard", "FETCH_HEAD")
 		if output, err := resetCmd.CombinedOutput(); err != nil {
 			log.Printf("[WingetFetcher] Git reset warning: %v (output: %s)", err, string(output))
 		}
@@ -340,7 +384,8 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 
 	LogProgress("📂 [WingetFetcher] 正在通过 Git 索引秒级扫描全量 manifests 清单树...")
 
-	cmd := exec.CommandContext(ctx, "git", "-C", cacheDir, "ls-files", "manifests")
+	gitExe := getGitExecutable()
+	cmd := exec.CommandContext(ctx, gitExe, "-C", cacheDir, "ls-files", "manifests")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("failed to open git ls-files stdout: %w", err)
