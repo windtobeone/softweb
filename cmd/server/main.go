@@ -7,9 +7,10 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/signal"
-	"syscall"
+	"path/filepath"
 	"time"
+
+	"github.com/kardianos/service"
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
@@ -24,33 +25,74 @@ import (
 	"softweb/internal/notify"
 	"softweb/internal/parser"
 	"softweb/internal/scheduler"
-	"softweb/internal/service"
+	svc "softweb/internal/service"
 	"softweb/internal/storage"
 	"softweb/internal/watchdog"
 	"softweb/web"
 )
 
-func main() {
-	configPath := flag.String("config", "config.yaml", "配置文件路径 (可选)")
-	portFlag := flag.Int("port", 0, "自定义启动端口 (覆盖配置文件)")
-	hostFlag := flag.String("host", "", "自定义监听地址 (覆盖配置文件)")
-	flag.Parse()
+// program 结构体实现 kardianos/service 的 Service 接口
+type program struct {
+	configPath string
+	port       int
+	host       string
+
+	server *http.Server
+	sch    *scheduler.Scheduler
+	db     *database.DB
+	eb     bus.EventBus
+}
+
+func (p *program) Start(s service.Service) error {
+	go p.run()
+	return nil
+}
+
+func (p *program) Stop(s service.Service) error {
+	log.Println("[Server] Shutting down SoftWeb server...")
+	if p.sch != nil {
+		p.sch.Stop()
+	}
+	if p.server != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = p.server.Shutdown(ctx)
+	}
+	if p.eb != nil {
+		p.eb.Close()
+	}
+	if p.db != nil {
+		_ = p.db.Close()
+	}
+	log.Println("[Server] SoftWeb stopped.")
+	return nil
+}
+
+func (p *program) run() {
+	// 若作为后台 Windows/Linux 服务静默运行，自动将日志写入 logs/softweb.log
+	if !service.Interactive() {
+		_ = os.MkdirAll("logs", 0755)
+		logFile, err := os.OpenFile(filepath.Join("logs", "softweb.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		if err == nil {
+			log.SetOutput(logFile)
+		}
+	}
 
 	log.Println("==========================================================")
 	log.Println("  SoftWeb - 局域网本地软件分发中心 (LAN Distribution Hub)  ")
 	log.Println("==========================================================")
 
 	// 1. Load Configuration
-	cfg, err := config.LoadConfig(*configPath)
+	cfg, err := config.LoadConfig(p.configPath)
 	if err != nil {
 		log.Fatalf("[Config] Failed to load config: %v", err)
 	}
 
-	if *portFlag > 0 {
-		cfg.Server.Port = *portFlag
+	if p.port > 0 {
+		cfg.Server.Port = p.port
 	}
-	if *hostFlag != "" {
-		cfg.Server.Host = *hostFlag
+	if p.host != "" {
+		cfg.Server.Host = p.host
 	}
 
 	log.Printf("[Config] Storage root: %s", cfg.Storage.RootDir)
@@ -63,24 +105,24 @@ func main() {
 	if err != nil {
 		log.Fatalf("[Database] Failed to initialize SQLite: %v", err)
 	}
-	defer db.Close()
+	p.db = db
 	log.Println("[Database] SQLite initialized and schema verified successfully.")
 
 	// 启动自愈看门狗：自动扫描并修复因断电、崩溃遗留的死锁任务与日志
 	watchdog.RecoverStartupState(db, cfg)
 
 	// 3. Initialize Core Services
-	storageSvc := service.NewStorageService(cfg)
-	categorySvc := service.NewCategoryService(db)
-	softwareSvc := service.NewSoftwareService(db, storageSvc)
-	packageSvc := service.NewPackageService(db, storageSvc, softwareSvc)
-	noticeSvc := service.NewNoticeService(db)
-	statsSvc := service.NewStatsService(db, storageSvc)
-	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc, cfg)
+	storageSvc := svc.NewStorageService(cfg)
+	categorySvc := svc.NewCategoryService(db)
+	softwareSvc := svc.NewSoftwareService(db, storageSvc)
+	packageSvc := svc.NewPackageService(db, storageSvc, softwareSvc)
+	noticeSvc := svc.NewNoticeService(db)
+	statsSvc := svc.NewStatsService(db, storageSvc)
+	syncSvc := svc.NewSyncService(db, storageSvc, softwareSvc, cfg)
 
 	// 4. Initialize EventBus & Automated Sync Pipeline
 	eb := bus.NewEventBus(cfg.Sync.Concurrency * 10)
-	defer eb.Close()
+	p.eb = eb
 
 	logger.NewEventLogger(eb)
 
@@ -98,7 +140,6 @@ func main() {
 	parser.NewQQSoftParser(eb, db)
 	parser.NewSoft360Parser(eb, db)
 
-
 	// Downloader & Archiver
 	downloader.NewDownloader(eb, cfg)
 	storage.NewStorageArchiver(eb, cfg, db)
@@ -108,12 +149,12 @@ func main() {
 
 	// Scheduler
 	sch := scheduler.NewScheduler(eb, cfg, db)
+	p.sch = sch
 
 	// 5. Initialize Middlewares & Handlers
 	ipFilter := middleware.NewIPFilter(cfg)
 	sessionStore := middleware.NewSessionStore(cfg)
-
-	logSvc := service.NewLogService(db, cfg, notifier)
+	logSvc := svc.NewLogService(db, cfg, notifier)
 
 	authHandler := handler.NewAuthHandler(cfg, sessionStore)
 	categoryHandler := handler.NewCategoryHandler(categorySvc)
@@ -122,7 +163,7 @@ func main() {
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
 	syncHandler := handler.NewSyncHandler(cfg, db, syncSvc, sch, soft360Fetcher, qqSoftFetcher, wingetFetcher, brewCaskFetcher, customFetcher)
-	configHandler := handler.NewConfigHandler(*configPath, cfg, sch)
+	configHandler := handler.NewConfigHandler(p.configPath, cfg, sch)
 	logHandler := handler.NewLogHandler(logSvc)
 
 	// 6. Setup Router & Embedded Static Files
@@ -143,7 +184,7 @@ func main() {
 	)
 
 	serverAddr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
-	srv := &http.Server{
+	p.server = &http.Server{
 		Addr:         serverAddr,
 		Handler:      router.Setup(),
 		ReadTimeout:  30 * time.Minute, // Allow large streaming uploads
@@ -151,28 +192,122 @@ func main() {
 		IdleTimeout:  120 * time.Second,
 	}
 
-	// 7. Start HTTP Server with Graceful Shutdown
-	go func() {
-		log.Printf("[Server] SoftWeb listening on http://%s (LAN Distribution Hub Ready)", serverAddr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("[Server] Failed to listen: %v", err)
-		}
-	}()
+	log.Printf("[Server] SoftWeb listening on http://%s (LAN Distribution Hub Ready)", serverAddr)
+	if err := p.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("[Server] Failed to listen: %v", err)
+	}
+}
 
-	// Wait for interrupt signal to gracefully shutdown the server
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-
-	log.Println("[Server] Shutting down SoftWeb server...")
-	sch.Stop()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatalf("[Server] Forced to shutdown: %v", err)
+func main() {
+	// 自动将当前工作目录纠偏为 softweb.exe 所在物理目录（防止 Windows 服务开机时默认为 C:\Windows\System32）
+	exePath, err := os.Executable()
+	if err == nil {
+		_ = os.Chdir(filepath.Dir(exePath))
 	}
 
-	log.Println("[Server] SoftWeb exited cleanly.")
+	configPathFlag := flag.String("config", "config.yaml", "配置文件路径 (可选)")
+	portFlag := flag.Int("port", 0, "自定义启动端口 (覆盖配置文件)")
+	hostFlag := flag.String("host", "", "自定义监听地址 (覆盖配置文件)")
+	serviceFlag := flag.String("service", "", "服务控制命令: install, uninstall, start, stop, restart, status")
+
+	flag.Parse()
+
+	// 支持位置参数指令: softweb.exe install / softweb.exe service install 等
+	serviceAction := *serviceFlag
+	args := flag.Args()
+	if serviceAction == "" && len(args) > 0 {
+		if args[0] == "service" && len(args) > 1 {
+			serviceAction = args[1]
+		} else if args[0] == "install" || args[0] == "uninstall" || args[0] == "remove" || args[0] == "start" || args[0] == "stop" || args[0] == "restart" || args[0] == "status" {
+			serviceAction = args[0]
+		}
+	}
+	if serviceAction == "remove" {
+		serviceAction = "uninstall"
+	}
+
+	prg := &program{
+		configPath: *configPathFlag,
+		port:       *portFlag,
+		host:       *hostFlag,
+	}
+
+	svcConfig := &service.Config{
+		Name:        "SoftWeb",
+		DisplayName: "SoftWeb 局域网软件分发与同步服务",
+		Description: "局域网本地软件同步、分发与流式直传服务，支持断点续传与多源版本自动追踪。",
+	}
+
+	s, err := service.New(prg, svcConfig)
+	if err != nil {
+		log.Fatalf("[Service] Failed to initialize service: %v", err)
+	}
+
+	// 如果指定了服务控制指令（install / uninstall / start / stop / restart / status）
+	if serviceAction != "" {
+		handleServiceControl(s, serviceAction)
+		return
+	}
+
+	// 正常运行服务（若在终端中直接运行则为交互模式，若被系统服务管理器拉起则为静默后台模式）
+	if err = s.Run(); err != nil {
+		log.Fatalf("[Service] Error running service: %v", err)
+	}
+}
+
+func handleServiceControl(s service.Service, action string) {
+	switch action {
+	case "install":
+		err := s.Install()
+		if err != nil {
+			log.Fatalf("❌ 注册服务失败: %v (请确认是否以管理员身份运行)", err)
+		}
+		fmt.Println("==========================================================")
+		fmt.Println("✅ SoftWeb 系统服务已成功注册！(已配置为随系统开机自动启动)")
+		fmt.Println("👉 您可执行: .\\softweb.exe service start  立即启动服务")
+		fmt.Println("👉 或者使用: services.msc 在 Windows 服务列表中管理该服务")
+		fmt.Println("==========================================================")
+	case "uninstall":
+		_ = s.Stop()
+		err := s.Uninstall()
+		if err != nil {
+			log.Fatalf("❌ 卸载服务失败: %v (请确认是否以管理员身份运行)", err)
+		}
+		fmt.Println("==========================================================")
+		fmt.Println("✅ SoftWeb 系统服务已成功停止并卸载清除！")
+		fmt.Println("==========================================================")
+	case "start":
+		err := s.Start()
+		if err != nil {
+			log.Fatalf("❌ 启动服务失败: %v", err)
+		}
+		fmt.Println("✅ SoftWeb 系统服务已成功启动！")
+	case "stop":
+		err := s.Stop()
+		if err != nil {
+			log.Fatalf("❌ 停止服务失败: %v", err)
+		}
+		fmt.Println("✅ SoftWeb 系统服务已成功停止！")
+	case "restart":
+		err := s.Restart()
+		if err != nil {
+			log.Fatalf("❌ 重启服务失败: %v", err)
+		}
+		fmt.Println("✅ SoftWeb 系统服务已成功重启！")
+	case "status":
+		status, err := s.Status()
+		if err != nil {
+			log.Fatalf("❌ 获取服务状态失败: %v", err)
+		}
+		switch status {
+		case service.StatusRunning:
+			fmt.Println("🟢 SoftWeb 服务状态: 正在运行 (Running)")
+		case service.StatusStopped:
+			fmt.Println("⚪ SoftWeb 服务状态: 已停止 (Stopped)")
+		default:
+			fmt.Printf("🟡 SoftWeb 服务状态: %v\n", status)
+		}
+	default:
+		log.Fatalf("❌ 未知的服务指令: %s (支持: install, uninstall, start, stop, restart, status)", action)
+	}
 }
