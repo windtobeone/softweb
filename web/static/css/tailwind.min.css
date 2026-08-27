@@ -173,9 +173,8 @@ body {
 }
 
 .card:hover {
-  box-shadow: 0 10px 20px -5px rgba(0, 0, 0, 0.1);
-  transform: translateY(-2px);
-  border-color: rgba(22, 93, 255, 0.3);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  border-color: rgba(22, 93, 255, 0.35);
 }
 
 .badge {
