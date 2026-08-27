@@ -1,7 +1,7 @@
 @echo off
 title SoftWeb - 停止并卸载服务
 
-:: 检查是否具备管理员权限，若无则自动申请提权
+:: 检查是否具备管理员权限
 net session >nul 2>&1
 if %errorLevel% neq 0 (
     echo [提示] 正在申请管理员权限...

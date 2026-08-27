@@ -1,7 +1,7 @@
 @echo off
 title SoftWeb - 注册开机自启服务
 
-:: 检查是否具备管理员权限，若无则自动申请提权
+:: 检查是否具备管理员权限
 net session >nul 2>&1
 if %errorLevel% neq 0 (
     echo [提示] 正在申请管理员权限...
@@ -19,8 +19,7 @@ echo.
 echo [1/2] 正在注册为 Windows 系统自启服务...
 softweb.exe service install
 if %errorLevel% neq 0 (
-    echo.
-    echo [提示] 服务可能已注册，正在尝试直接启动...
+    echo [提示] 服务已注册或尝试直接启动...
 )
 
 echo.
