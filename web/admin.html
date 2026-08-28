@@ -3612,12 +3612,12 @@
 
       if (os.includes('mac') || source === 'brew_cask') {
         if (id.endsWith('-arm64') || id.includes('arm64') || name.includes('apple silicon') || name.includes('m系列')) {
-          return '<span class="badge badge-primary">Mac (Apple Silicon M系列)</span>';
+          return '<span class="badge badge-purple">🍏 Mac (Apple M)</span>';
         } else if (id.endsWith('-intel') || id.includes('intel') || (name.includes('intel') && !name.includes('apple'))) {
-          return '<span class="badge badge-gray">Mac (Intel x64)</span>';
+          return '<span class="badge badge-gray">🍏 Mac (Intel)</span>';
         }
-        // 呈现双芯片（Apple M系列 + Intel x64）独立角标
-        return '<span class="badge badge-primary">Apple M系列</span> <span class="badge badge-gray" style="margin-left: 2px;">Intel x64</span>';
+        // 方案 1：精简复合角标，彻底消除截断省略号
+        return '<span class="badge badge-purple" style="font-size: 0.72rem;">🍏 Mac 通用 (M/Intel)</span>';
       }
 
       // Windows 平台细分架构与历史兼容版
