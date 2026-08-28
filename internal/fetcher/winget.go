@@ -98,7 +98,7 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 	targets := wingetTargets
 
 	// 2. 仅在确实存在 Winget 目标时，才在后台更新本地 Git 元数据缓存
-	err := f.updateGitRepo(ctx)
+	_, _, err := f.updateGitRepo(ctx)
 	if err != nil {
 		log.Printf("[WingetFetcher] Git update warning: %v", err)
 	}
@@ -169,8 +169,29 @@ func getGitExecutable() string {
 	return "git"
 }
 
-// updateGitRepo 执行 Git 浅克隆或增量拉取，并在失败时触发降级
-func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
+func getGitCommit(ctx context.Context, gitExe, cacheDir, ref string) string {
+	cmd := exec.CommandContext(ctx, gitExe, "-C", cacheDir, "rev-parse", ref)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func extractPkgIDFromManifestPath(relPath string) string {
+	base := filepath.Base(relPath)
+	base = strings.TrimSuffix(base, ".yaml")
+	base = strings.TrimSuffix(base, ".yml")
+	if idx := strings.Index(base, ".installer"); idx != -1 {
+		base = base[:idx]
+	} else if idx := strings.Index(base, ".locale"); idx != -1 {
+		base = base[:idx]
+	}
+	return strings.TrimSpace(base)
+}
+
+// updateGitRepo 执行 Git 浅克隆或增量拉取，并返回更新前后的 Commit Hash
+func (f *WingetFetcher) updateGitRepo(ctx context.Context) (string, string, error) {
 	cacheDir := f.cfg.Sources.Winget.CacheDir
 	repoURL := f.cfg.Sources.Winget.RepoURL
 	if repoURL == "" {
@@ -188,11 +209,15 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 
 	gitExe := getGitExecutable()
 
-	var cmd *exec.Cmd
+	var oldCommit, newCommit string
+	if hasGit {
+		oldCommit = getGitCommit(timeoutCtx, gitExe, cacheDir, "HEAD")
+	}
+
 	if !hasGit {
 		LogProgress(fmt.Sprintf("⏳ [WingetFetcher] 首次同步：正在通过 Git [%s] 浅克隆微软 winget-pkgs 官方仓库 (depth=1)...", filepath.Base(gitExe)))
 		_ = os.MkdirAll(cacheDir, 0755)
-		cmd = exec.CommandContext(timeoutCtx, gitExe, "clone", "--depth=1", repoURL, cacheDir)
+		cmd := exec.CommandContext(timeoutCtx, gitExe, "clone", "--depth=1", repoURL, cacheDir)
 		if f.cfg.Sync.Proxy != "" {
 			cmd.Env = append(os.Environ(),
 				fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
@@ -203,8 +228,9 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 		}
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			return fmt.Errorf("git clone failed: %v (output: %s)", err, string(output))
+			return "", "", fmt.Errorf("git clone failed: %v (output: %s)", err, string(output))
 		}
+		newCommit = getGitCommit(timeoutCtx, gitExe, cacheDir, "HEAD")
 	} else {
 		LogProgress("⏳ [WingetFetcher] 正在执行 Git 增量拉取微软官方仓库最新提交 (depth=1)...")
 		fetchCmd := exec.CommandContext(timeoutCtx, gitExe, "-C", cacheDir, "fetch", "--depth=1", "origin", "master")
@@ -221,19 +247,20 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) error {
 			manifestsDir := filepath.Join(cacheDir, "manifests")
 			if fi, statErr := os.Stat(manifestsDir); statErr == nil && fi.IsDir() {
 				LogProgress("⚠️ [WingetFetcher] Git 增量拉取网络受限，将继续基于本地已有清单库同步")
-				return nil
+				return oldCommit, oldCommit, nil
 			}
-			return fmt.Errorf("git fetch failed and no local cache available: %w", err)
+			return "", "", fmt.Errorf("git fetch failed and no local cache available: %w", err)
 		}
 
 		resetCmd := exec.CommandContext(timeoutCtx, gitExe, "-C", cacheDir, "reset", "--hard", "FETCH_HEAD")
 		if output, err := resetCmd.CombinedOutput(); err != nil {
 			log.Printf("[WingetFetcher] Git reset warning: %v (output: %s)", err, string(output))
 		}
+		newCommit = getGitCommit(timeoutCtx, gitExe, cacheDir, "HEAD")
 	}
 
 	LogProgress("✅ [WingetFetcher] 微软 winget-pkgs 官方清单库增量拉取成功！")
-	return nil
+	return oldCommit, newCommit, nil
 }
 
 // LocatePackageDir 定位指定 softwareID 的本地目录
@@ -368,12 +395,239 @@ type wingetPkgTarget struct {
 	versionDir string
 }
 
-// SyncCatalog 基于 Git 仓库全量清单索引流式定位，并通过多语言回退链式解析大盘
+// parsePackageManifestDir 精准解析单个软件版本目录下的多语言元数据
+func parsePackageManifestDir(fullVerDir string, pkgID string, version string) *model.SyncCatalog {
+	files, err := os.ReadDir(fullVerDir)
+	if err != nil {
+		return nil
+	}
+
+	var (
+		name        string
+		pub         string
+		moniker     string
+		desc        string
+		tags        []string
+		defaultLang string
+	)
+
+	var rootFile, zhFile, enFile, defaultLocaleFile string
+	var otherLocaleFiles []string
+
+	for _, f := range files {
+		fn := f.Name()
+		if !strings.HasSuffix(fn, ".yaml") && !strings.HasSuffix(fn, ".yml") {
+			continue
+		}
+		if strings.Contains(fn, ".installer.") {
+			continue
+		}
+		if strings.Contains(fn, ".locale.") {
+			if strings.HasSuffix(fn, ".locale.zh-CN.yaml") || strings.HasSuffix(fn, ".locale.zh-Hans.yaml") {
+				zhFile = fn
+			} else if strings.HasSuffix(fn, ".locale.en-US.yaml") {
+				enFile = fn
+			} else {
+				otherLocaleFiles = append(otherLocaleFiles, fn)
+			}
+		} else {
+			rootFile = fn
+		}
+	}
+
+	// 1. 读取根 Manifest (提取 DefaultLocale 及基础元数据)
+	if rootFile != "" {
+		if b, err := os.ReadFile(filepath.Join(fullVerDir, rootFile)); err == nil {
+			var m struct {
+				wingetPackageMeta `yaml:",inline"`
+				DefaultLocale     string `yaml:"DefaultLocale"`
+			}
+			if err := yaml.Unmarshal(b, &m); err == nil {
+				defaultLang = m.DefaultLocale
+				if m.PackageName != "" {
+					name = m.PackageName
+				}
+				if m.Publisher != "" {
+					pub = m.Publisher
+				}
+				if m.Moniker != "" {
+					moniker = m.Moniker
+				}
+				if m.ShortDescription != "" {
+					desc = m.ShortDescription
+				} else if m.Description != "" {
+					desc = m.Description
+				}
+				if len(m.Tags) > 0 {
+					tags = m.Tags
+				}
+			}
+		}
+	}
+
+	// 2. 匹配 DefaultLocale 对应的官方语言包文件
+	if defaultLang != "" {
+		targetSuffix := fmt.Sprintf(".locale.%s.yaml", defaultLang)
+		for _, lf := range append([]string{enFile, zhFile}, otherLocaleFiles...) {
+			if lf != "" && strings.HasSuffix(lf, targetSuffix) {
+				defaultLocaleFile = lf
+				break
+			}
+		}
+	}
+
+	// 3. 读取 defaultLocale 语言包 (提取官方原生命名)
+	if defaultLocaleFile != "" {
+		if b, err := os.ReadFile(filepath.Join(fullVerDir, defaultLocaleFile)); err == nil {
+			var m wingetPackageMeta
+			if err := yaml.Unmarshal(b, &m); err == nil {
+				if m.PackageName != "" {
+					name = m.PackageName
+				}
+				if m.Publisher != "" {
+					pub = m.Publisher
+				}
+				if m.Moniker != "" {
+					moniker = m.Moniker
+				}
+				if m.ShortDescription != "" {
+					desc = m.ShortDescription
+				} else if m.Description != "" {
+					desc = m.Description
+				}
+				if len(tags) == 0 && len(m.Tags) > 0 {
+					tags = m.Tags
+				}
+			}
+		}
+	}
+
+	// 4. 若名称或厂商仍为空，逐一遍历其他语言包进行补全
+	if name == "" || pub == "" {
+		for _, lf := range append([]string{enFile}, otherLocaleFiles...) {
+			if lf == "" || lf == defaultLocaleFile {
+				continue
+			}
+			if b, err := os.ReadFile(filepath.Join(fullVerDir, lf)); err == nil {
+				var m wingetPackageMeta
+				if err := yaml.Unmarshal(b, &m); err == nil {
+					if name == "" && m.PackageName != "" {
+						name = m.PackageName
+					}
+					if pub == "" && m.Publisher != "" {
+						pub = m.Publisher
+					}
+					if moniker == "" && m.Moniker != "" {
+						moniker = m.Moniker
+					}
+					if desc == "" {
+						if m.ShortDescription != "" {
+							desc = m.ShortDescription
+						} else if m.Description != "" {
+							desc = m.Description
+						}
+					}
+					if len(tags) == 0 && len(m.Tags) > 0 {
+						tags = m.Tags
+					}
+				}
+			}
+			if name != "" && pub != "" {
+				break
+			}
+		}
+	}
+
+	// 5. 若有 en-US 语言包，优先补全标准英文名称和简介
+	if enFile != "" && enFile != defaultLocaleFile {
+		if b, err := os.ReadFile(filepath.Join(fullVerDir, enFile)); err == nil {
+			var m wingetPackageMeta
+			if err := yaml.Unmarshal(b, &m); err == nil {
+				if name == "" && m.PackageName != "" {
+					name = m.PackageName
+				}
+				if pub == "" && m.Publisher != "" {
+					pub = m.Publisher
+				}
+				if moniker == "" && m.Moniker != "" {
+					moniker = m.Moniker
+				}
+				if desc == "" {
+					if m.ShortDescription != "" {
+						desc = m.ShortDescription
+					} else if m.Description != "" {
+						desc = m.Description
+					}
+				}
+			}
+		}
+	}
+
+	// 6. 中文语言包最高优先级覆盖
+	if zhFile != "" {
+		if b, err := os.ReadFile(filepath.Join(fullVerDir, zhFile)); err == nil {
+			var m wingetPackageMeta
+			if err := yaml.Unmarshal(b, &m); err == nil {
+				if m.PackageName != "" {
+					name = m.PackageName
+				}
+				if m.Publisher != "" {
+					pub = m.Publisher
+				}
+				if m.Moniker != "" {
+					moniker = m.Moniker
+				}
+				if m.ShortDescription != "" {
+					desc = m.ShortDescription
+				} else if m.Description != "" {
+					desc = m.Description
+				}
+				if len(m.Tags) > 0 {
+					tags = append(tags, m.Tags...)
+				}
+			}
+		}
+	}
+
+	// 兜底策略
+	if name == "" {
+		parts := strings.Split(pkgID, ".")
+		name = parts[len(parts)-1]
+	}
+	if pub == "" {
+		parts := strings.Split(pkgID, ".")
+		pub = parts[0]
+	}
+	if desc == "" {
+		desc = fmt.Sprintf("%s by %s (Winget Package)", name, pub)
+	}
+
+	return &model.SyncCatalog{
+		ID:            pkgID,
+		Name:          name,
+		Publisher:     pub,
+		LatestVersion: version,
+		OS:            "Windows",
+		Source:        "winget",
+		Moniker:       moniker,
+		Tags:          strings.Join(tags, ", "),
+		Description:   desc,
+	}
+}
+
+// SyncCatalog 基于 Git 提交 Diff 智能秒级增量同步，并在首次时执行多协程全量建库
 func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 	cacheDir := f.cfg.Sources.Winget.CacheDir
 
-	// 1. 优先增量拉取官方最新 Git Commit
-	if err := f.updateGitRepo(ctx); err != nil {
+	// 1. 检查数据库中现有 Winget 大盘记录数
+	var existingCount int
+	if f.db != nil {
+		_ = f.db.QueryRow(`SELECT COUNT(*) FROM tool_sync_catalog WHERE source = 'winget'`).Scan(&existingCount)
+	}
+
+	// 2. 增量拉取微软官方最新 Git 提交，并获取拉取前后的 Commit Hash
+	oldCommit, newCommit, err := f.updateGitRepo(ctx)
+	if err != nil {
 		log.Printf("[WingetFetcher] Git update warning: %v", err)
 	}
 
@@ -382,9 +636,103 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 		return fmt.Errorf("winget manifests directory not found in %s: %w", cacheDir, err)
 	}
 
-	LogProgress("📂 [WingetFetcher] 正在通过 Git 索引秒级扫描全量 manifests 清单树...")
-
 	gitExe := getGitExecutable()
+
+	// 3. 【极速路径 1】：若大盘已有数据且前后 Commit 一致，直接秒级完成
+	if existingCount > 0 && oldCommit != "" && newCommit != "" && oldCommit == newCommit {
+		shortHash := newCommit
+		if len(shortHash) > 8 {
+			shortHash = shortHash[:8]
+		}
+		LogProgress("⚡ [WingetFetcher] 本地 Git 仓库已是微软最新提交 [%s]，大盘无新增变动，秒级完成！", shortHash)
+		return nil
+	}
+
+	// 4. 【极速路径 2】：若大盘已有数据且前后 Commit 不同，通过 git diff 精准秒级更新变动软件
+	if existingCount > 0 && oldCommit != "" && newCommit != "" && oldCommit != newCommit {
+		diffCmd := exec.CommandContext(ctx, gitExe, "-C", cacheDir, "diff", "--name-only", oldCommit, newCommit, "--", "manifests")
+		diffOutput, diffErr := diffCmd.Output()
+		if diffErr == nil {
+			changedPkgMap := make(map[string]bool)
+			scanner := bufio.NewScanner(strings.NewReader(string(diffOutput)))
+			for scanner.Scan() {
+				line := strings.TrimSpace(scanner.Text())
+				if line == "" {
+					continue
+				}
+				pkgID := extractPkgIDFromManifestPath(line)
+				if pkgID != "" {
+					changedPkgMap[pkgID] = true
+				}
+			}
+
+			if len(changedPkgMap) == 0 {
+				LogProgress("⚡ [WingetFetcher] Git 增量拉取完成，无 manifests 清单变动，秒级完成！")
+				return nil
+			}
+
+			oldShort := oldCommit
+			if len(oldShort) > 8 {
+				oldShort = oldShort[:8]
+			}
+			newShort := newCommit
+			if len(newShort) > 8 {
+				newShort = newShort[:8]
+			}
+			LogProgress("⚡ [WingetFetcher] 检测到 Git 提交变动 [%s -> %s]，本次仅需精准增量更新 %d 款软件包！", oldShort, newShort, len(changedPkgMap))
+
+			var changedCatalogs []*model.SyncCatalog
+			for pkgID := range changedPkgMap {
+				pkgDir, err := f.LocatePackageDir(pkgID)
+				if err != nil {
+					continue
+				}
+				entries, err := os.ReadDir(pkgDir)
+				if err != nil {
+					continue
+				}
+				var bestVersion string
+				for _, entry := range entries {
+					if !entry.IsDir() {
+						continue
+					}
+					verName := entry.Name()
+					if !parser.IsStableVersion(verName) {
+						continue
+					}
+					if bestVersion == "" || parser.CompareVersions(verName, bestVersion) > 0 {
+						bestVersion = verName
+					}
+				}
+				if bestVersion == "" && len(entries) > 0 {
+					for i := len(entries) - 1; i >= 0; i-- {
+						if entries[i].IsDir() {
+							bestVersion = entries[i].Name()
+							break
+						}
+					}
+				}
+				if bestVersion == "" {
+					continue
+				}
+				cat := parsePackageManifestDir(filepath.Join(pkgDir, bestVersion), pkgID, bestVersion)
+				if cat != nil {
+					changedCatalogs = append(changedCatalogs, cat)
+				}
+			}
+
+			if len(changedCatalogs) > 0 && f.syncSvc != nil {
+				_ = f.syncSvc.SaveCatalogBatch(changedCatalogs)
+			}
+
+			LogProgress("✅ [WingetFetcher] 极速增量同步完成，精准更新了 %d 款软件包元数据！", len(changedCatalogs))
+			return nil
+		}
+	}
+
+	// 5. 【全量初始化路径】：首次建库或大盘为空时执行全量多协程索引
+	LogProgress("📂 [WingetFetcher] 首次同步大盘：正在通过 Git 索引秒级扫描全量 manifests 清单树...")
+
 	cmd := exec.CommandContext(ctx, gitExe, "-C", cacheDir, "ls-files", "manifests")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -439,11 +787,11 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 
 	LogProgress("💾 [WingetFetcher] 成功定位 %d 款有效官方软件包，正在多协程并行提取完整官方名称与元数据...", len(targets))
 
-	// 2. 并发多语言回退解析各软件包最新版本清单
-	targetChan := make(chan wingetPkgTarget, 1000)
-	catalogChan := make(chan *model.SyncCatalog, 1000)
+	// 并发多语言回退解析各软件包最新版本清单 (32 协程加速)
+	targetChan := make(chan wingetPkgTarget, 2000)
+	catalogChan := make(chan *model.SyncCatalog, 2000)
 	var wg sync.WaitGroup
-	workers := 16
+	workers := 32
 
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
@@ -451,221 +799,9 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 			defer wg.Done()
 			for t := range targetChan {
 				fullVerDir := filepath.Join(cacheDir, t.versionDir)
-				files, err := os.ReadDir(fullVerDir)
-				if err != nil {
-					continue
-				}
-
-				var (
-					name        string
-					pub         string
-					moniker     string
-					desc        string
-					tags        []string
-					defaultLang string
-				)
-
-				var rootFile, zhFile, enFile, defaultLocaleFile string
-				var otherLocaleFiles []string
-
-				for _, f := range files {
-					fn := f.Name()
-					if !strings.HasSuffix(fn, ".yaml") && !strings.HasSuffix(fn, ".yml") {
-						continue
-					}
-					if strings.Contains(fn, ".installer.") {
-						continue
-					}
-					if strings.Contains(fn, ".locale.") {
-						if strings.HasSuffix(fn, ".locale.zh-CN.yaml") || strings.HasSuffix(fn, ".locale.zh-Hans.yaml") {
-							zhFile = fn
-						} else if strings.HasSuffix(fn, ".locale.en-US.yaml") {
-							enFile = fn
-						} else {
-							otherLocaleFiles = append(otherLocaleFiles, fn)
-						}
-					} else {
-						rootFile = fn
-					}
-				}
-
-				// 1. 读取根 Manifest (提取 DefaultLocale 及基础元数据)
-				if rootFile != "" {
-					if b, err := os.ReadFile(filepath.Join(fullVerDir, rootFile)); err == nil {
-						var m struct {
-							wingetPackageMeta `yaml:",inline"`
-							DefaultLocale     string `yaml:"DefaultLocale"`
-						}
-						if err := yaml.Unmarshal(b, &m); err == nil {
-							defaultLang = m.DefaultLocale
-							if m.PackageName != "" {
-								name = m.PackageName
-							}
-							if m.Publisher != "" {
-								pub = m.Publisher
-							}
-							if m.Moniker != "" {
-								moniker = m.Moniker
-							}
-							if m.ShortDescription != "" {
-								desc = m.ShortDescription
-							} else if m.Description != "" {
-								desc = m.Description
-							}
-							if len(m.Tags) > 0 {
-								tags = m.Tags
-							}
-						}
-					}
-				}
-
-				// 2. 匹配 DefaultLocale 对应的官方语言包文件
-				if defaultLang != "" {
-					targetSuffix := fmt.Sprintf(".locale.%s.yaml", defaultLang)
-					for _, lf := range append([]string{enFile, zhFile}, otherLocaleFiles...) {
-						if lf != "" && strings.HasSuffix(lf, targetSuffix) {
-							defaultLocaleFile = lf
-							break
-						}
-					}
-				}
-
-				// 3. 读取 defaultLocale 语言包 (提取官方原生命名，如德语/挪威语等)
-				if defaultLocaleFile != "" {
-					if b, err := os.ReadFile(filepath.Join(fullVerDir, defaultLocaleFile)); err == nil {
-						var m wingetPackageMeta
-						if err := yaml.Unmarshal(b, &m); err == nil {
-							if m.PackageName != "" {
-								name = m.PackageName
-							}
-							if m.Publisher != "" {
-								pub = m.Publisher
-							}
-							if m.Moniker != "" {
-								moniker = m.Moniker
-							}
-							if m.ShortDescription != "" {
-								desc = m.ShortDescription
-							} else if m.Description != "" {
-								desc = m.Description
-							}
-							if len(tags) == 0 && len(m.Tags) > 0 {
-								tags = m.Tags
-							}
-						}
-					}
-				}
-
-				// 4. 若名称或厂商仍为空，逐一遍历其他语言包进行补全
-				if name == "" || pub == "" {
-					for _, lf := range append([]string{enFile}, otherLocaleFiles...) {
-						if lf == "" || lf == defaultLocaleFile {
-							continue
-						}
-						if b, err := os.ReadFile(filepath.Join(fullVerDir, lf)); err == nil {
-							var m wingetPackageMeta
-							if err := yaml.Unmarshal(b, &m); err == nil {
-								if name == "" && m.PackageName != "" {
-									name = m.PackageName
-								}
-								if pub == "" && m.Publisher != "" {
-									pub = m.Publisher
-								}
-								if moniker == "" && m.Moniker != "" {
-									moniker = m.Moniker
-								}
-								if desc == "" {
-									if m.ShortDescription != "" {
-										desc = m.ShortDescription
-									} else if m.Description != "" {
-										desc = m.Description
-									}
-								}
-								if len(tags) == 0 && len(m.Tags) > 0 {
-									tags = m.Tags
-								}
-							}
-						}
-						if name != "" && pub != "" {
-							break
-						}
-					}
-				}
-
-				// 5. 若有 en-US 语言包，优先补全标准英文名称和简介
-				if enFile != "" && enFile != defaultLocaleFile {
-					if b, err := os.ReadFile(filepath.Join(fullVerDir, enFile)); err == nil {
-						var m wingetPackageMeta
-						if err := yaml.Unmarshal(b, &m); err == nil {
-							if name == "" && m.PackageName != "" {
-								name = m.PackageName
-							}
-							if pub == "" && m.Publisher != "" {
-								pub = m.Publisher
-							}
-							if moniker == "" && m.Moniker != "" {
-								moniker = m.Moniker
-							}
-							if desc == "" {
-								if m.ShortDescription != "" {
-									desc = m.ShortDescription
-								} else if m.Description != "" {
-									desc = m.Description
-								}
-							}
-						}
-					}
-				}
-
-				// 6. 中文语言包最高优先级覆盖（若有中文包名或中文简介）
-				if zhFile != "" {
-					if b, err := os.ReadFile(filepath.Join(fullVerDir, zhFile)); err == nil {
-						var m wingetPackageMeta
-						if err := yaml.Unmarshal(b, &m); err == nil {
-							if m.PackageName != "" {
-								name = m.PackageName
-							}
-							if m.Publisher != "" {
-								pub = m.Publisher
-							}
-							if m.Moniker != "" {
-								moniker = m.Moniker
-							}
-							if m.ShortDescription != "" {
-								desc = m.ShortDescription
-							} else if m.Description != "" {
-								desc = m.Description
-							}
-							if len(m.Tags) > 0 {
-								tags = append(tags, m.Tags...)
-							}
-						}
-					}
-				}
-
-				// 兜底策略
-				if name == "" {
-					parts := strings.Split(t.pkgID, ".")
-					name = parts[len(parts)-1]
-				}
-				if pub == "" {
-					parts := strings.Split(t.pkgID, ".")
-					pub = parts[0]
-				}
-				if desc == "" {
-					desc = fmt.Sprintf("%s by %s (Winget Package)", name, pub)
-				}
-
-				catalogChan <- &model.SyncCatalog{
-					ID:            t.pkgID,
-					Name:          name,
-					Publisher:     pub,
-					LatestVersion: t.version,
-					OS:            "Windows",
-					Source:        "winget",
-					Moniker:       moniker,
-					Tags:          strings.Join(tags, ", "),
-					Description:   desc,
+				cat := parsePackageManifestDir(fullVerDir, t.pkgID, t.version)
+				if cat != nil {
+					catalogChan <- cat
 				}
 			}
 		}()
@@ -682,10 +818,6 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 		wg.Wait()
 		close(catalogChan)
 	}()
-
-	if f.db != nil {
-		_, _ = f.db.Exec("DELETE FROM tool_sync_catalog WHERE source = 'winget'")
-	}
 
 	var catalogBatch []*model.SyncCatalog
 	totalSaved := 0
