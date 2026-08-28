@@ -190,6 +190,40 @@ func extractPkgIDFromManifestPath(relPath string) string {
 	return strings.TrimSpace(base)
 }
 
+func getRemoteCommit(ctx context.Context, gitExe, cacheDir, repoURL string, proxy string) string {
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(probeCtx, gitExe, "-C", cacheDir, "ls-remote", "--heads", "origin", "master")
+	if proxy != "" {
+		cmd.Env = append(os.Environ(),
+			fmt.Sprintf("HTTP_PROXY=%s", proxy),
+			fmt.Sprintf("HTTPS_PROXY=%s", proxy),
+			fmt.Sprintf("http_proxy=%s", proxy),
+			fmt.Sprintf("https_proxy=%s", proxy),
+		)
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		// 回退使用直连 repoURL 探测
+		cmd2 := exec.CommandContext(probeCtx, gitExe, "ls-remote", "--heads", repoURL, "master")
+		if proxy != "" {
+			cmd2.Env = cmd.Env
+		}
+		out2, err2 := cmd2.Output()
+		if err2 != nil {
+			return ""
+		}
+		out = out2
+	}
+
+	fields := strings.Fields(string(out))
+	if len(fields) > 0 && len(fields[0]) == 40 {
+		return fields[0]
+	}
+	return ""
+}
+
 // updateGitRepo 执行 Git 浅克隆或增量拉取，并返回更新前后的 Commit Hash
 func (f *WingetFetcher) updateGitRepo(ctx context.Context) (string, string, error) {
 	cacheDir := f.cfg.Sources.Winget.CacheDir
@@ -212,6 +246,29 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) (string, string, erro
 	var oldCommit, newCommit string
 	if hasGit {
 		oldCommit = getGitCommit(timeoutCtx, gitExe, cacheDir, "HEAD")
+		if oldCommit != "" {
+			LogProgress("📡 [WingetFetcher] 正在执行轻量级远端 Commit 探针探测微软官方仓库最新提交...")
+			remoteCommit := getRemoteCommit(timeoutCtx, gitExe, cacheDir, repoURL, f.cfg.Sync.Proxy)
+			if remoteCommit != "" && remoteCommit == oldCommit {
+				shortHash := oldCommit
+				if len(shortHash) > 8 {
+					shortHash = shortHash[:8]
+				}
+				LogProgress("⚡ [WingetFetcher] 远端探针检测完毕：本地已是微软官方最新提交 [%s]，无需重复拉取！", shortHash)
+				return oldCommit, oldCommit, nil
+			}
+			if remoteCommit != "" {
+				oldShort := oldCommit
+				if len(oldShort) > 8 {
+					oldShort = oldShort[:8]
+				}
+				remShort := remoteCommit
+				if len(remShort) > 8 {
+					remShort = remShort[:8]
+				}
+				LogProgress("⏳ [WingetFetcher] 远端探针检测到微软官方有新提交 [%s -> %s]，正在高速同步...", oldShort, remShort)
+			}
+		}
 	}
 
 	if !hasGit {
@@ -233,7 +290,7 @@ func (f *WingetFetcher) updateGitRepo(ctx context.Context) (string, string, erro
 		newCommit = getGitCommit(timeoutCtx, gitExe, cacheDir, "HEAD")
 	} else {
 		LogProgress("⏳ [WingetFetcher] 正在执行 Git 增量拉取微软官方仓库最新提交 (depth=1)...")
-		fetchCmd := exec.CommandContext(timeoutCtx, gitExe, "-C", cacheDir, "fetch", "--depth=1", "origin", "master")
+		fetchCmd := exec.CommandContext(timeoutCtx, gitExe, "-C", cacheDir, "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", "origin", "master")
 		if f.cfg.Sync.Proxy != "" {
 			fetchCmd.Env = append(os.Environ(),
 				fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
