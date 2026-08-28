@@ -4753,7 +4753,7 @@
       });
 
       const startBtn = document.getElementById('catalogModalStartBtn');
-      if (startBtn && !lastCatalogModalRunningState) {
+      if (startBtn) {
         if (selectedCount === 0) {
           startBtn.disabled = true;
           startBtn.innerHTML = '<span>⚠️</span> 请先选择数据源';
@@ -4977,6 +4977,7 @@
           loadSyncCatalog(1, true);
           refreshSyncDashboardHeaderAndBadges();
           isCatalogModalSyncTriggered = false;
+          updateCatalogModalSourceCardStyle();
           stopCatalogModalPolling(); // 任务完成立即挂起轮询
         }
 
