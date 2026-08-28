@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>控制台 - SoftWeb 局域网本地软件分发站</title>
-  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=2.2">
-  <script src="/static/js/app.js?v=2.2"></script>
+  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=2.3">
+  <script src="/static/js/app.js?v=2.3"></script>
 
   <style>
     html {
@@ -253,22 +253,30 @@
   <header class="navbar">
     <div class="container py-3 flex items-center justify-between">
       <div class="flex items-center gap-3">
-        <a href="/admin.html" class="flex items-center gap-2" style="text-decoration: none; color: inherit;">
-          <div style="background: var(--color-primary); color: white; width: 2.25rem; height: 2.25rem; border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.125rem;">
+        <a href="/admin.html" class="flex items-center gap-2.5" style="text-decoration: none; color: inherit;">
+          <div style="background: linear-gradient(135deg, #2563eb, #3b82f6); color: white; width: 2.35rem; height: 2.35rem; border-radius: 0.65rem; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.15rem; box-shadow: 0 4px 10px rgba(37, 99, 235, 0.3);">
             SW
           </div>
           <div>
-            <div class="font-bold text-lg leading-tight">SoftWeb 控制台</div>
-            <div class="text-xs text-muted">局域网本地软件与文件管理</div>
+            <div class="font-bold text-lg leading-tight tracking-tight">SoftWeb 控制台</div>
+            <div class="text-xs text-muted" style="font-size: 0.72rem;">局域网本地软件与文件管理</div>
           </div>
         </a>
       </div>
 
-      <div class="flex items-center gap-3">
-        <button class="btn btn-secondary btn-sm" onclick="toggleTheme()">🌓 主题</button>
-        <button class="btn btn-secondary btn-sm" onclick="openChangePasswordModal()">🔑 修改密码</button>
-        <a href="/" class="btn btn-secondary btn-sm" target="_blank">🌐 访问前台</a>
-        <button class="btn btn-danger btn-sm" onclick="handleLogout()">🚪 退出登录</button>
+      <div class="flex items-center gap-2.5">
+        <button class="btn btn-secondary btn-sm flex items-center gap-1.5" onclick="toggleTheme()" style="border-radius: 0.55rem; padding: 0.4rem 0.8rem;">
+          <span>🌓</span> <span>主题</span>
+        </button>
+        <button class="btn btn-secondary btn-sm flex items-center gap-1.5" onclick="openChangePasswordModal()" style="border-radius: 0.55rem; padding: 0.4rem 0.8rem;">
+          <span>🔑</span> <span>修改密码</span>
+        </button>
+        <a href="/" class="btn btn-secondary btn-sm flex items-center gap-1.5" target="_blank" style="border-radius: 0.55rem; padding: 0.4rem 0.85rem;">
+          <span>🌐</span> <span>访问前台</span>
+        </a>
+        <button class="btn btn-danger btn-sm flex items-center gap-1.5" onclick="handleLogout()" style="border-radius: 0.55rem; padding: 0.4rem 0.85rem;">
+          <span>🚪</span> <span>退出登录</span>
+        </button>
       </div>
     </div>
   </header>

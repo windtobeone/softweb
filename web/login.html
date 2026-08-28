@@ -4,44 +4,45 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>管理员登录 - SoftWeb</title>
-  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=2.2">
-  <script src="/static/js/app.js?v=2.2"></script>
+  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=2.3">
+  <script src="/static/js/app.js?v=2.3"></script>
 
 </head>
-<body style="display: flex; align-items: center; justify-content: center; min-height: 100vh;">
+<body style="display: flex; align-items: center; justify-content: center; min-height: 100vh; background: var(--bg-page);">
 
-  <div class="card p-8 w-full" style="max-width: 24rem; margin: 1rem;">
+  <div class="card p-8 w-full" style="max-width: 25rem; margin: 1rem; border-radius: 1.15rem; box-shadow: 0 12px 35px -4px rgba(0, 0, 0, 0.15), 0 4px 12px rgba(0, 0, 0, 0.05);">
     <div class="text-center mb-6">
-      <div style="background: var(--color-primary); color: white; width: 3rem; height: 3rem; border-radius: 0.75rem; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.5rem;" class="mb-3">
+      <div style="background: linear-gradient(135deg, #2563eb, #3b82f6); color: white; width: 3.25rem; height: 3.25rem; border-radius: 0.85rem; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.4rem; box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);" class="mb-3">
         SW
       </div>
-      <h1 class="text-xl font-bold">SoftWeb 管理后台</h1>
-      <p class="text-xs text-muted mt-1">局域网本地软件分发站控制台</p>
+      <h1 class="text-xl font-bold tracking-tight">SoftWeb 管理控制台</h1>
+      <p class="text-xs text-muted mt-1">局域网本地软件分发与版本同步平台</p>
     </div>
 
     <form id="loginForm" onsubmit="handleLogin(event)" class="flex flex-col gap-4">
       <!-- Inline Error Alert -->
-      <div id="errorAlert" class="p-3 rounded text-sm text-danger flex items-center gap-2" style="display: none; background-color: var(--color-danger-bg); border: 1px solid rgba(245, 63, 63, 0.3);">
+      <div id="errorAlert" class="p-3 rounded text-xs text-danger flex items-center gap-2" style="display: none; background-color: var(--color-danger-bg); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 0.5rem;">
         <span>❌</span>
         <span id="errorAlertMsg">用户名或密码错误</span>
       </div>
 
       <div>
-        <label class="form-label" for="username">管理员账号</label>
-        <input type="text" id="username" class="form-input" required autofocus oninput="hideErrorAlert()">
+        <label class="form-label text-xs text-muted" for="username">管理员账号</label>
+        <input type="text" id="username" class="form-input" required autofocus oninput="hideErrorAlert()" style="border-radius: 0.6rem; height: 2.5rem;" placeholder="默认: admin">
       </div>
 
       <div>
-        <label class="form-label" for="password">管理员密码</label>
-        <input type="password" id="password" class="form-input" required oninput="hideErrorAlert()">
+        <label class="form-label text-xs text-muted" for="password">管理员密码</label>
+        <input type="password" id="password" class="form-input" required oninput="hideErrorAlert()" style="border-radius: 0.6rem; height: 2.5rem;" placeholder="默认: admin123">
       </div>
 
-      <button type="submit" id="loginBtn" class="btn btn-primary w-full mt-2" style="padding: 0.625rem;">
-        立即登录
+      <button type="submit" id="loginBtn" class="btn btn-primary w-full mt-2 flex items-center justify-center gap-1.5" style="border-radius: 0.6rem; height: 2.6rem; font-weight: 600; box-shadow: 0 2px 10px rgba(37, 99, 235, 0.3);">
+        <span>立即登录</span> <span>➔</span>
       </button>
 
-      <div class="text-center mt-2">
-        <a href="/" class="text-xs text-muted" style="text-decoration: none;">← 返回前台首页</a>
+      <div class="text-center mt-2 flex items-center justify-between text-xs text-muted">
+        <a href="/" class="hover:text-primary transition-all" style="text-decoration: none;">← 返回前台下载大厅</a>
+        <span class="font-mono text-[11px]">v2.0 生产版</span>
       </div>
     </form>
   </div>
