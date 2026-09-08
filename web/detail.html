@@ -231,17 +231,11 @@
 
         noPkgs.style.display = 'none';
 
-        // Quick download button for first/latest package
+        // Quick download button for first/latest package (Plan B: 头部区域纯净对齐，只保留核心主下载按键)
         const latestPkg = sw.packages[0];
         document.getElementById('quickDownloadBtnContainer').innerHTML = `
-          <button type="button" class="btn btn-secondary flex items-center gap-1.5" onclick="copyPackageDownloadLink(event, '${latestPkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(latestPkg.version)}')" style="border-radius: 0.6rem; padding: 0.55rem 0.95rem; font-size: 0.85rem;" title="复制可在 curl/wget/内网安装脚本中直接下载安装包文件的真实直链">
-            <span>🔗</span> <span>复制安装包直链</span>
-          </button>
-          <button type="button" class="btn btn-secondary flex items-center gap-1.5" onclick="copySharePageLink(event, '${sw.id}', '${escapeHtml(sw.name)}')" style="border-radius: 0.6rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;" title="复制此软件的局域网详情页分享地址">
-            <span>📤</span> <span>分享页面</span>
-          </button>
-          <a href="/api/v1/package/local-download?package_id=${latestPkg.id}" class="btn btn-primary flex items-center gap-1.5" style="border-radius: 0.6rem; padding: 0.55rem 1.25rem; font-size: 0.85rem; box-shadow: 0 2px 10px rgba(37,99,235,0.3); font-weight: 600;">
-            <span>⚡</span> <span>立即下载 (${latestPkg.version})</span>
+          <a href="/api/v1/package/local-download?package_id=${latestPkg.id}" class="btn btn-primary flex items-center gap-2" style="border-radius: 0.65rem; padding: 0.62rem 1.45rem; font-size: 0.9rem; box-shadow: 0 4px 14px rgba(37,99,235,0.3); font-weight: 600;">
+            <span style="font-size: 1.05rem;">⚡</span> <span>立即下载 (${latestPkg.version})</span>
           </a>
         `;
 
@@ -275,9 +269,14 @@
             </td>
             <td class="text-xs text-muted font-mono">${(pkg.publish_time || '-').substring(0, 10)}</td>
             <td style="text-align: center;">
-              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-primary btn-sm flex items-center justify-center gap-1" style="border-radius: 0.45rem; padding: 0.3rem 0.8rem;">
-                <span>📥</span> <span>高速下载</span>
-              </a>
+              <div class="flex items-center justify-center gap-2">
+                <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="border-radius: 0.45rem; padding: 0.28rem 0.65rem; font-size: 0.75rem;" onclick="copyPackageDownloadLink(event, '${pkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(pkg.version)}')" title="复制此安装包文件的内网直达下载 URL（可直接用于脚本、curl、wget 或 IDM）">
+                  <span>🔗</span> <span>复制直链</span>
+                </button>
+                <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-primary btn-sm flex items-center gap-1" style="border-radius: 0.45rem; padding: 0.28rem 0.85rem; font-size: 0.75rem; font-weight: 500;">
+                  <span>📥</span> <span>高速下载</span>
+                </a>
+              </div>
             </td>
           `;
           tbody.appendChild(tr);
@@ -338,7 +337,7 @@
     function copyPackageDownloadLink(e, packageId, softwareName, version) {
       if (e) { e.stopPropagation(); e.preventDefault(); }
       const url = `${window.location.origin}/api/v1/package/local-download?package_id=${packageId}`;
-      navigator.clipboard.writeText(url).then(() => {
+      copyToClipboard(url).then(() => {
         showToast(`已复制 [${softwareName} v${version}] 的安装包文件下载直链！`, 'success');
       }).catch(() => {
         showToast(`文件直链: ${url}`, 'info');
@@ -348,7 +347,7 @@
     function copySharePageLink(e, softwareId, softwareName) {
       if (e) { e.stopPropagation(); e.preventDefault(); }
       const url = `${window.location.origin}/detail.html?id=${softwareId}`;
-      navigator.clipboard.writeText(url).then(() => {
+      copyToClipboard(url).then(() => {
         showToast(`已复制 [${softwareName}] 的局域网页面分享链接！`, 'success');
       }).catch(() => {
         showToast(`页面地址: ${url}`, 'info');

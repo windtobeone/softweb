@@ -89,6 +89,35 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+// Universal Clipboard Copy with LAN HTTP & Legacy Browser Fallback
+function copyToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise((resolve, reject) => {
+    try {
+      const textArea = document.createElement("textarea");
+      textArea.value = text;
+      textArea.style.position = "fixed";
+      textArea.style.left = "-999999px";
+      textArea.style.top = "-999999px";
+      textArea.setAttribute("readonly", "");
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      const successful = document.execCommand('copy');
+      textArea.remove();
+      if (successful) {
+        resolve();
+      } else {
+        reject(new Error('execCommand returned false'));
+      }
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 // --- Unified Promise-based Modal Confirm & Alert Dialogs ---
 function showConfirm(options) {
   let opts = {};
