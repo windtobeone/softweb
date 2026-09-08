@@ -43,6 +43,7 @@ type SyncConfig struct {
 // WingetSourceConfig Winget 仓库配置
 type WingetSourceConfig struct {
 	Enabled  bool   `yaml:"enabled"`
+	APIURL   string `yaml:"api_url"`   // 云端静态聚合源地址 (如 https://your-domain.com/winget.json.gz)，留空则走本地 Git
 	RepoURL  string `yaml:"repo_url"`
 	CacheDir string `yaml:"cache_dir"`
 }

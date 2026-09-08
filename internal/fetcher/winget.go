@@ -2,9 +2,13 @@ package fetcher
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +23,7 @@ import (
 	"softweb/internal/database"
 	"softweb/internal/model"
 	"softweb/internal/parser"
+	"softweb/internal/pinyin"
 	"softweb/internal/service"
 )
 
@@ -27,6 +32,7 @@ type WingetFetcher struct {
 	cfg     *config.Config
 	db      *database.DB
 	syncSvc *service.SyncService
+	client  *http.Client
 }
 
 func NewWingetFetcher(eb bus.EventBus, cfg *config.Config, db *database.DB, syncSvc *service.SyncService) *WingetFetcher {
@@ -35,6 +41,7 @@ func NewWingetFetcher(eb bus.EventBus, cfg *config.Config, db *database.DB, sync
 		cfg:     cfg,
 		db:      db,
 		syncSvc: syncSvc,
+		client:  NewPooledHTTPClient(60*time.Second, cfg.Sync.Proxy),
 	}
 
 	if eb != nil {
@@ -353,8 +360,30 @@ func (f *WingetFetcher) LocatePackageDir(softwareID string) (string, error) {
 	return "", fmt.Errorf("package directory not found for ID [%s] at %s", softwareID, targetPath)
 }
 
-// ReadSoftwareRawMeta 读取指定软件的最新 YAML 原始内容
+// ReadSoftwareRawMeta 读取指定软件的最新原始内容 (优先从 SQLite raw_meta 中读取，缺失时回退到本地目录)
 func (f *WingetFetcher) ReadSoftwareRawMeta(batchID string, softwareID string) (*bus.RawMetaPayload, error) {
+	// 1. 优先尝试从本地数据库中获取已缓存的原始元数据 (适用于方案 A 云端聚合源模式)
+	if f.db != nil {
+		var swName, bestVer, rawMetaJSON string
+		err := f.db.QueryRow(`SELECT name, latest_version, raw_meta FROM tool_sync_catalog WHERE id = ? LIMIT 1`, softwareID).Scan(&swName, &bestVer, &rawMetaJSON)
+		if err == nil && rawMetaJSON != "" {
+			if swName == "" {
+				swName = softwareID
+			}
+			return &bus.RawMetaPayload{
+				BatchID:      batchID,
+				Source:       "winget",
+				SoftwareID:   softwareID,
+				SoftwareName: swName,
+				RawBytes:     []byte(rawMetaJSON),
+				Format:       "json",
+				MetaVersion:  bestVer,
+				CreatedAt:    time.Now(),
+			}, nil
+		}
+	}
+
+	// 2. 本地 Git 模式回退：从 manifests 本地磁盘读取
 	pkgDir, err := f.LocatePackageDir(softwareID)
 	if err != nil {
 		return nil, err
@@ -672,8 +701,113 @@ func parsePackageManifestDir(fullVerDir string, pkgID string, version string) *m
 	}
 }
 
+// syncCatalogFromCloudAPI 从云端静态 Gzip 聚合源拉取并极速导入大盘 (方案 A)
+func (f *WingetFetcher) syncCatalogFromCloudAPI(ctx context.Context, apiURL string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "SoftWeb-Sync/2.0")
+
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("http request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unexpected http status: %s", resp.Status)
+	}
+
+	var reader io.Reader = resp.Body
+
+	// 自动识别 Gzip 压缩流 (URL 以 .gz 结尾，或 Content-Encoding 为 gzip)
+	if strings.HasSuffix(strings.ToLower(apiURL), ".gz") || resp.Header.Get("Content-Encoding") == "gzip" {
+		gzReader, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return fmt.Errorf("gzip reader error: %w", err)
+		}
+		defer gzReader.Close()
+		reader = gzReader
+	}
+
+	LogProgress("⏳ [WingetFetcher] 正在解析云端 Winget 静态元数据包并批量入库...")
+
+	type cloudPackageItem struct {
+		ID            string                   `json:"package_identifier"`
+		Name          string                   `json:"package_name"`
+		Publisher     string                   `json:"publisher"`
+		LatestVersion string                   `json:"package_version"`
+		ShortDesc     string                   `json:"short_description,omitempty"`
+		Description   string                   `json:"description,omitempty"`
+		Homepage      string                   `json:"homepage,omitempty"`
+		Moniker       string                   `json:"moniker,omitempty"`
+		Tags          []string                 `json:"tags,omitempty"`
+		Installers    []parser.WingetInstaller `json:"installers,omitempty"`
+	}
+
+	var items []cloudPackageItem
+	decoder := json.NewDecoder(reader)
+	if err := decoder.Decode(&items); err != nil {
+		return fmt.Errorf("json decode failed: %w", err)
+	}
+
+	LogProgress("💾 [WingetFetcher] 成功从云端解析 %d 款有效官方软件包，正在批量同步至大盘数据库...", len(items))
+
+	var catalogBatch []*model.SyncCatalog
+	totalSaved := 0
+	for _, item := range items {
+		desc := item.ShortDesc
+		if desc == "" {
+			desc = item.Description
+		}
+		rawBytes, _ := json.Marshal(item)
+
+		cat := &model.SyncCatalog{
+			ID:            item.ID,
+			Name:          item.Name,
+			Publisher:     item.Publisher,
+			LatestVersion: item.LatestVersion,
+			OS:            "Windows",
+			Source:        "winget",
+			Description:   desc,
+			Homepage:      item.Homepage,
+			Moniker:       item.Moniker,
+			Tags:          strings.Join(item.Tags, ", "),
+			NormNames:     pinyin.GenerateIndex(item.Name),
+			RawMeta:       string(rawBytes),
+		}
+		catalogBatch = append(catalogBatch, cat)
+
+		if len(catalogBatch) >= 1000 {
+			if f.syncSvc != nil {
+				_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
+			}
+			totalSaved += len(catalogBatch)
+			catalogBatch = catalogBatch[:0]
+		}
+	}
+
+	if len(catalogBatch) > 0 && f.syncSvc != nil {
+		_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
+		totalSaved += len(catalogBatch)
+	}
+
+	LogProgress("✅ [WingetFetcher] 云端 Winget 大盘极速同步完成！共精准更新 %d 款软件包！", totalSaved)
+	return nil
+}
+
 // SyncCatalog 基于 Git 提交 Diff 智能秒级增量同步，并在首次时执行多协程全量建库
 func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
+	// 0. 【方案 A 云端静态聚合源优先路径】
+	if f.cfg.Sources.Winget.APIURL != "" {
+		LogProgress("🚀 [WingetFetcher] 正在从云端静态聚合源 [%s] 拉取微软 Winget 全量大盘...", f.cfg.Sources.Winget.APIURL)
+		if err := f.syncCatalogFromCloudAPI(ctx, f.cfg.Sources.Winget.APIURL); err == nil {
+			return nil
+		} else {
+			LogProgress("⚠️ [WingetFetcher] 云端聚合源同步失败: %v，将尝试降级为本地 Git 模式", err)
+		}
+	}
 	cacheDir := f.cfg.Sources.Winget.CacheDir
 
 	// 1. 检查数据库中现有 Winget 大盘记录数

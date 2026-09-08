@@ -3,6 +3,7 @@ package parser
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -19,21 +20,21 @@ import (
 )
 
 type WingetManifest struct {
-	PackageIdentifier string            `yaml:"PackageIdentifier"`
-	PackageVersion    string            `yaml:"PackageVersion"`
-	PackageName       string            `yaml:"PackageName"`
-	Publisher         string            `yaml:"Publisher"`
-	ShortDescription  string            `yaml:"ShortDescription"`
-	Description       string            `yaml:"Description"`
-	Installers        []WingetInstaller `yaml:"Installers"`
+	PackageIdentifier string            `yaml:"PackageIdentifier" json:"package_identifier"`
+	PackageVersion    string            `yaml:"PackageVersion" json:"package_version"`
+	PackageName       string            `yaml:"PackageName" json:"package_name"`
+	Publisher         string            `yaml:"Publisher" json:"publisher"`
+	ShortDescription  string            `yaml:"ShortDescription" json:"short_description"`
+	Description       string            `yaml:"Description" json:"description"`
+	Installers        []WingetInstaller `yaml:"Installers" json:"installers"`
 }
 
 type WingetInstaller struct {
-	Architecture    string `yaml:"Architecture"`
-	InstallerType   string `yaml:"InstallerType"`
-	InstallerURL    string `yaml:"InstallerUrl"`
-	InstallerSha256 string `yaml:"InstallerSha256"`
-	Scope           string `yaml:"Scope"`
+	Architecture    string `yaml:"Architecture" json:"architecture"`
+	InstallerType   string `yaml:"InstallerType" json:"installer_type"`
+	InstallerURL    string `yaml:"InstallerUrl" json:"installer_url"`
+	InstallerSha256 string `yaml:"InstallerSha256" json:"installer_sha256"`
+	Scope           string `yaml:"Scope" json:"scope"`
 }
 
 type WingetParser struct {
@@ -106,45 +107,51 @@ func (p *WingetParser) handleRawMetaReady(ctx context.Context, event bus.Event) 
 	return nil
 }
 
-// ParseRawBytes 解析多段 YAML 原始数据
+// ParseRawBytes 解析多段 YAML 或单一 JSON 原始数据
 func (p *WingetParser) ParseRawBytes(raw *bus.RawMetaPayload) ([]*bus.DownloadTaskPayload, error) {
-	decoder := yaml.NewDecoder(bytes.NewReader(raw.RawBytes))
-
 	var mergedManifest WingetManifest
-	for {
-		var doc map[string]interface{}
-		err := decoder.Decode(&doc)
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("failed to decode yaml chunk: %w", err)
-		}
 
-		// 重新编码为强类型合并
-		docBytes, _ := yaml.Marshal(doc)
-		var chunk WingetManifest
-		if err := yaml.Unmarshal(docBytes, &chunk); err == nil {
-			if chunk.PackageIdentifier != "" {
-				mergedManifest.PackageIdentifier = chunk.PackageIdentifier
+	if raw.Format == "json" {
+		if err := json.Unmarshal(raw.RawBytes, &mergedManifest); err != nil {
+			return nil, fmt.Errorf("failed to decode winget json payload: %w", err)
+		}
+	} else {
+		decoder := yaml.NewDecoder(bytes.NewReader(raw.RawBytes))
+		for {
+			var doc map[string]interface{}
+			err := decoder.Decode(&doc)
+			if err == io.EOF {
+				break
 			}
-			if chunk.PackageVersion != "" {
-				mergedManifest.PackageVersion = chunk.PackageVersion
+			if err != nil {
+				return nil, fmt.Errorf("failed to decode yaml chunk: %w", err)
 			}
-			if chunk.PackageName != "" {
-				mergedManifest.PackageName = chunk.PackageName
-			}
-			if chunk.Publisher != "" {
-				mergedManifest.Publisher = chunk.Publisher
-			}
-			if chunk.ShortDescription != "" {
-				mergedManifest.ShortDescription = chunk.ShortDescription
-			}
-			if chunk.Description != "" {
-				mergedManifest.Description = chunk.Description
-			}
-			if len(chunk.Installers) > 0 {
-				mergedManifest.Installers = append(mergedManifest.Installers, chunk.Installers...)
+
+			// 重新编码为强类型合并
+			docBytes, _ := yaml.Marshal(doc)
+			var chunk WingetManifest
+			if err := yaml.Unmarshal(docBytes, &chunk); err == nil {
+				if chunk.PackageIdentifier != "" {
+					mergedManifest.PackageIdentifier = chunk.PackageIdentifier
+				}
+				if chunk.PackageVersion != "" {
+					mergedManifest.PackageVersion = chunk.PackageVersion
+				}
+				if chunk.PackageName != "" {
+					mergedManifest.PackageName = chunk.PackageName
+				}
+				if chunk.Publisher != "" {
+					mergedManifest.Publisher = chunk.Publisher
+				}
+				if chunk.ShortDescription != "" {
+					mergedManifest.ShortDescription = chunk.ShortDescription
+				}
+				if chunk.Description != "" {
+					mergedManifest.Description = chunk.Description
+				}
+				if len(chunk.Installers) > 0 {
+					mergedManifest.Installers = append(mergedManifest.Installers, chunk.Installers...)
+				}
 			}
 		}
 	}
