@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>软件详情与版本下载 - SoftWeb</title>
-  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=2.3">
-  <script src="/static/js/app.js?v=2.3"></script>
+  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=2.4">
+  <script src="/static/js/app.js?v=2.4"></script>
   <style>
     html {
       scrollbar-gutter: stable;
@@ -118,7 +118,7 @@
               <th style="width: 100px;">文件大小</th>
               <th>SHA256 校验码 (点击复制)</th>
               <th style="width: 150px;">发布时间</th>
-              <th style="text-align: center; width: 140px;">操作</th>
+              <th style="text-align: center; width: 160px;">操作</th>
             </tr>
           </thead>
           <tbody id="packageTableBody">
@@ -268,14 +268,14 @@
               </button>
             </td>
             <td class="text-xs text-muted font-mono">${(pkg.publish_time || '-').substring(0, 10)}</td>
-            <td style="text-align: center;">
-              <div class="flex items-center justify-center gap-2">
-                <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="border-radius: 0.45rem; padding: 0.28rem 0.65rem; font-size: 0.75rem;" onclick="copyPackageDownloadLink(event, '${pkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(pkg.version)}')" title="复制此安装包文件的内网直达下载 URL（可直接用于脚本、curl、wget 或 IDM）">
-                  <span>🔗</span> <span>复制直链</span>
-                </button>
-                <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-primary btn-sm flex items-center gap-1" style="border-radius: 0.45rem; padding: 0.28rem 0.85rem; font-size: 0.75rem; font-weight: 500;">
+            <td style="text-align: center; white-space: nowrap;">
+              <div class="flex items-center justify-center gap-1.5" style="white-space: nowrap;">
+                <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-primary btn-sm flex items-center gap-1" style="border-radius: 0.45rem; padding: 0.28rem 0.8rem; font-size: 0.75rem; font-weight: 500;" title="从局域网服务端高速下载此安装包">
                   <span>📥</span> <span>高速下载</span>
                 </a>
+                <button type="button" class="btn btn-secondary btn-sm flex items-center justify-center" style="border-radius: 0.45rem; width: 1.85rem; height: 1.85rem; padding: 0; font-size: 0.82rem; flex-shrink: 0;" onclick="copyPackageDownloadLink(event, '${pkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(pkg.version)}')" title="复制此安装包文件的局域网下载直链（适用于脚本、curl、wget 或下载工具）">
+                  <span>🔗</span>
+                </button>
               </div>
             </td>
           `;

@@ -321,6 +321,7 @@ html.dark .pill-tab .badge-count {
   text-decoration: none;
   line-height: 1.25rem;
   user-select: none;
+  white-space: nowrap;
 }
 
 .btn:disabled {
