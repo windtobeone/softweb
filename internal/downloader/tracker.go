@@ -116,10 +116,10 @@ func (pt *ProgressTracker) GetAll() []*TaskProgress {
 	now := time.Now()
 	list := make([]*TaskProgress, 0, len(pt.tasks))
 	for _, t := range pt.tasks {
-		// 🛡️ 看门狗超时熔断保护：若任务处于 prepare 状态超过 30 秒无任何字节流入，自动转为超时失败并输出原因
-		if t.Stage == "prepare" && !t.UpdatedAt.IsZero() && now.Sub(t.UpdatedAt) > 30*time.Second {
+		// 🛡️ 看门狗超时熔断保护：放宽防假死阈值至 120 秒，避免误杀正常排队和海外弱网握手任务
+		if (t.Stage == "prepare" || t.Stage == "connecting") && !t.UpdatedAt.IsZero() && now.Sub(t.UpdatedAt) > 120*time.Second {
 			t.Stage = "failed"
-			t.ErrorMsg = "连接官网 CDN 接口超时（源站无响应或该软件在官方已下架）"
+			t.ErrorMsg = "连接目标服务器超时 (超过 120 秒无响应，源站无响应或该软件在官方已下架)"
 			t.UpdatedAt = now
 		}
 		list = append(list, t)

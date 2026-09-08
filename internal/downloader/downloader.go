@@ -438,7 +438,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		Arch:            task.Arch,
 		Source:          task.Source,
 		DownloadURL:     task.DownloadURL,
-		Stage:           "prepare",
+		Stage:           "connecting",
 		DownloadedBytes: 0,
 		TotalBytes:      0,
 		Percent:         0,
@@ -517,7 +517,9 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 			GlobalProgress.Clear(task.SoftwareID)
 			return
 		}
-		d.emitFailed(ctx, task, "download_network", err.Error())
+		errMsg := fmt.Sprintf("连接官网下载直链失败: %v", err)
+		log.Printf("[Downloader] ❌ 下载请求失败 [%s %s]: %v", task.SoftwareName, task.Version, err)
+		d.emitFailed(ctx, task, "download_network", errMsg)
 		return
 	}
 	defer resp.Body.Close()
@@ -578,7 +580,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		}()
 		return
 	} else {
-		d.emitFailed(ctx, task, "download_http", fmt.Sprintf("unexpected HTTP status: %s", resp.Status))
+		d.emitFailed(ctx, task, "download_http", fmt.Sprintf("下载源站响应异常: HTTP %s", resp.Status))
 		return
 	}
 

@@ -104,11 +104,16 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 	}
 
 	targets := wingetTargets
+	isTargeted := len(targetIDs) > 0
 
-	// 2. 仅在确实存在 Winget 目标时，才在后台更新本地 Git 元数据缓存
-	_, _, err := f.updateGitRepo(ctx)
-	if err != nil {
-		log.Printf("[WingetFetcher] Git update warning: %v", err)
+	// 2. 仅在全量扫描或未指定具体目标时，才在后台更新本地 Git 元数据缓存 (极速直通车优化：单软件下载 0ms 跳过耗时的 Git 检查)
+	if !isTargeted {
+		_, _, err := f.updateGitRepo(ctx)
+		if err != nil {
+			log.Printf("[WingetFetcher] Git update warning: %v", err)
+		}
+	} else {
+		log.Printf("[WingetFetcher] ⚡ [极速直通车] 针对指定软件 %v 触发下载，直接复用本地清单索引，0ms 跳过全局 Git 检查！", targetIDs)
 	}
 
 	log.Printf("[WingetFetcher] Starting fetch for %d targets in batch [%s]...", len(targets), batchID)
@@ -116,6 +121,12 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 	// 3. 逐个读取目标软件的最新元数据
 	for _, targetID := range targets {
 		rawMeta, err := f.ReadSoftwareRawMeta(batchID, targetID)
+		if err != nil && isTargeted {
+			// 若指定单包在本地索引中确实缺失，按需触发一次 Git 兜底拉取
+			log.Printf("[WingetFetcher] 软件 [%s] 本地清单未命中，正在执行按需 Git 兜底...", targetID)
+			_, _, _ = f.updateGitRepo(ctx)
+			rawMeta, err = f.ReadSoftwareRawMeta(batchID, targetID)
+		}
 		if err != nil {
 			log.Printf("[WingetFetcher] Failed to read raw meta for [%s]: %v", targetID, err)
 			f.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadFailed, &bus.DownloadFailedPayload{
