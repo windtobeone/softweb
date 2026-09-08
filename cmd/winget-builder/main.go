@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,6 +46,12 @@ type MetaInfo struct {
 	Duration    string    `json:"duration"`
 }
 
+// LogEntry 实时日志条目
+type LogEntry struct {
+	Time string `json:"time"`
+	Text string `json:"text"`
+}
+
 // DaemonStatus 服务运行态状态
 type DaemonStatus struct {
 	Uptime           string     `json:"uptime"`
@@ -58,6 +65,7 @@ type DaemonStatus struct {
 	LastError        string     `json:"last_error,omitempty"`
 	Goroutines       int        `json:"goroutines"`
 	MemoryAllocMB    float64    `json:"memory_alloc_mb"`
+	ServerTime       time.Time  `json:"server_time"`
 }
 
 type pkgTarget struct {
@@ -85,6 +93,25 @@ type BuilderServer struct {
 	totalCount   int
 	fileSizeMB   float64
 	lastError    string
+
+	logMu sync.RWMutex
+	logs  []LogEntry
+}
+
+func (s *BuilderServer) appendLog(format string, a ...interface{}) {
+	msg := fmt.Sprintf(format, a...)
+	now := time.Now()
+	log.Println(msg)
+
+	s.logMu.Lock()
+	defer s.logMu.Unlock()
+	s.logs = append(s.logs, LogEntry{
+		Time: now.Format("15:04:05"),
+		Text: msg,
+	})
+	if len(s.logs) > 500 {
+		s.logs = s.logs[len(s.logs)-500:]
+	}
 }
 
 func main() {
@@ -138,6 +165,11 @@ func (s *BuilderServer) runDaemon() {
 	log.Printf("⏱️ 自动轮询周期: %v", s.interval)
 	log.Printf("==================================================================")
 
+	s.appendLog("🚀 微软 Winget 一体化优雅守护服务已成功启动！")
+	s.appendLog("📡 HTTP 监听地址: http://0.0.0.0%s", s.listenAddr)
+	s.appendLog("📁 清单仓库: %s | 目标文件: %s", s.repoDir, s.outputFile)
+	s.appendLog("⏱️ 定时轮询周期: %v", s.interval)
+
 	// 尝试加载现有文件元数据
 	s.loadExistingMeta()
 
@@ -150,6 +182,7 @@ func (s *BuilderServer) runDaemon() {
 	mux.HandleFunc("/winget.json", s.handleServeGz)
 	mux.HandleFunc("/winget-meta.json", s.handleServeMeta)
 	mux.HandleFunc("/status", s.handleStatus)
+	mux.HandleFunc("/logs", s.handleServeLogs)
 	mux.HandleFunc("/sync", s.handleManualSync)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -172,7 +205,7 @@ func (s *BuilderServer) runDaemon() {
 func (s *BuilderServer) scheduleLoop() {
 	// 启动时检查：若输出文件不存在，立即在后台启动首次全量构建
 	if _, err := os.Stat(s.outputFile); err != nil {
-		log.Printf("💡 检测到未曾生成过静态数据包，立即启动首次初始化全量构建...")
+		s.appendLog("💡 检测到未曾生成过静态数据包，立即启动首次初始化全量构建...")
 		go func() {
 			_ = s.executeBuild(true)
 		}()
@@ -185,9 +218,9 @@ func (s *BuilderServer) scheduleLoop() {
 		s.nextSyncTime = time.Now().Add(s.interval)
 		select {
 		case <-ticker.C:
-			log.Printf("⏰ 定时任务触发：开始执行周期性微软源同步与构建...")
+			s.appendLog("⏰ 定时任务触发：开始执行周期性微软源同步与构建...")
 			if err := s.executeBuild(true); err != nil {
-				log.Printf("⚠️ 周期构建警告: %v", err)
+				s.appendLog("⚠️ 周期构建警告: %v", err)
 			}
 		}
 	}
@@ -196,6 +229,7 @@ func (s *BuilderServer) scheduleLoop() {
 func (s *BuilderServer) executeBuild(gitUpdate bool) error {
 	// 防重入互斥锁：绝不允许两个构建任务并发冲突
 	if !s.syncMutex.TryLock() {
+		s.appendLog("⚠️ 构建任务正在进行中，已自动跳过重复请求")
 		return fmt.Errorf("构建任务正在进行中，已自动跳过重复请求")
 	}
 	defer s.syncMutex.Unlock()
@@ -204,30 +238,36 @@ func (s *BuilderServer) executeBuild(gitUpdate bool) error {
 	defer s.isSyncing.Store(false)
 
 	startTime := time.Now()
-	log.Printf("⏳ [WingetBuilder] 正在准备同步微软官方仓库...")
+	s.appendLog("⏳ [WingetBuilder] 开始执行微软官方源全量同步与构建...")
 
 	// 1. Git 准备或增量拉取
-	if err := prepareRepo(s.repoDir, s.cloneURL, gitUpdate); err != nil {
+	if err := s.prepareRepo(gitUpdate); err != nil {
 		s.lastError = err.Error()
+		s.appendLog("❌ Git 准备失败: %v", err)
 		return fmt.Errorf("git 准备失败: %w", err)
 	}
 
-	commit := getGitCommit(s.repoDir)
+	commit := s.getGitCommit()
 	s.lastCommit = commit
-	log.Printf("📌 微软清单库当前 Commit: %s", commit)
+	s.appendLog("📌 微软清单库当前 Commit: %s", commit)
 
 	// 2. 扫描有效软件包清单
+	s.appendLog("📂 正在扫描微软官方清单目录 (ls-files manifests)...")
 	targets, err := scanManifestTargets(s.repoDir)
 	if err != nil {
 		s.lastError = err.Error()
+		s.appendLog("❌ 扫描清单失败: %v", err)
 		return fmt.Errorf("扫描清单失败: %w", err)
 	}
-	log.Printf("📂 成功定位到 %d 款有效官方软件包，正在启动 %d 个并行协程解析...", len(targets), s.workers)
+	s.appendLog("📂 成功定位到 %d 款有效官方软件包，启动 %d 个并行协程解析...", len(targets), s.workers)
 
 	// 3. 并行解析
-	catalogItems := parseAllTargets(s.repoDir, targets, s.workers)
+	catalogItems := parseAllTargets(s.repoDir, targets, s.workers, func(done, total int64) {
+		pct := float64(done) / float64(total) * 100
+		s.appendLog("⚙️ 解析进度: %d / %d (%.1f%%)...", done, total, pct)
+	})
 	parseDuration := time.Since(startTime)
-	log.Printf("✅ 并发解析完成，共提取有效软件 %d 款，解析耗时: %v", len(catalogItems), parseDuration)
+	s.appendLog("✅ 并发解析完成，共提取有效软件 %d 款，耗时: %v", len(catalogItems), parseDuration.Round(time.Millisecond))
 
 	// 4. 写入临时文件，避免写入中途客户端读取半包
 	outDir := filepath.Dir(s.outputFile)
@@ -237,6 +277,7 @@ func (s *BuilderServer) executeBuild(gitUpdate bool) error {
 	f, err := os.Create(tmpFile)
 	if err != nil {
 		s.lastError = err.Error()
+		s.appendLog("❌ 创建输出文件失败: %v", err)
 		return fmt.Errorf("创建输出文件失败: %w", err)
 	}
 
@@ -244,14 +285,17 @@ func (s *BuilderServer) executeBuild(gitUpdate bool) error {
 	if err != nil {
 		_ = f.Close()
 		s.lastError = err.Error()
+		s.appendLog("❌ gzip 初始化失败: %v", err)
 		return err
 	}
 
+	s.appendLog("📦 正在对聚合数据进行 Gzip 最高级别压缩写入...")
 	encoder := json.NewEncoder(gw)
 	if err := encoder.Encode(catalogItems); err != nil {
 		_ = gw.Close()
 		_ = f.Close()
 		s.lastError = err.Error()
+		s.appendLog("❌ JSON 编码失败: %v", err)
 		return fmt.Errorf("json 编码失败: %w", err)
 	}
 
@@ -262,6 +306,7 @@ func (s *BuilderServer) executeBuild(gitUpdate bool) error {
 	_ = os.Remove(s.outputFile)
 	if err := os.Rename(tmpFile, s.outputFile); err != nil {
 		s.lastError = err.Error()
+		s.appendLog("❌ 文件重命名失败: %v", err)
 		return fmt.Errorf("文件重命名失败: %w", err)
 	}
 
@@ -276,7 +321,7 @@ func (s *BuilderServer) executeBuild(gitUpdate bool) error {
 	s.fileSizeMB = sizeMB
 	s.lastError = ""
 
-	log.Printf("🎉 构建成功！全量数据: %s (%.2f MB), 总耗时: %v", s.outputFile, sizeMB, totalDuration)
+	s.appendLog("🎉 构建大获成功！全量数据: %s (%.2f MB)，总耗时: %v", s.outputFile, sizeMB, totalDuration.Round(time.Millisecond))
 
 	// 5. 输出元数据概览文件
 	metaPath := strings.TrimSuffix(s.outputFile, ".gz")
@@ -309,7 +354,7 @@ func (s *BuilderServer) loadExistingMeta() {
 		s.lastCommit = meta.Commit
 		s.totalCount = meta.TotalCount
 		s.fileSizeMB = meta.FileSizeMB
-		log.Printf("📖 已载入历史元数据: 包含 %d 款软件，Commit: %s", meta.TotalCount, meta.Commit)
+		s.appendLog("📖 已载入历史元数据: 包含 %d 款软件，Commit: %s", meta.TotalCount, meta.Commit)
 	}
 }
 
@@ -353,10 +398,38 @@ func (s *BuilderServer) handleStatus(w http.ResponseWriter, r *http.Request) {
 		LastError:        s.lastError,
 		Goroutines:       runtime.NumGoroutine(),
 		MemoryAllocMB:    float64(mem.Alloc) / (1024 * 1024),
+		ServerTime:       time.Now().UTC(),
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(st)
+}
+
+func (s *BuilderServer) handleServeLogs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	s.logMu.RLock()
+	defer s.logMu.RUnlock()
+
+	offset := 0
+	if offsetStr := r.URL.Query().Get("offset"); offsetStr != "" {
+		if val, err := strconv.Atoi(offsetStr); err == nil && val >= 0 {
+			offset = val
+		}
+	}
+
+	total := len(s.logs)
+	var slice []LogEntry
+	if offset < total {
+		slice = s.logs[offset:]
+	} else {
+		slice = []LogEntry{}
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"total":      total,
+		"logs":       slice,
+		"is_syncing": s.isSyncing.Load(),
+	})
 }
 
 func (s *BuilderServer) handleManualSync(w http.ResponseWriter, r *http.Request) {
@@ -378,6 +451,7 @@ func (s *BuilderServer) handleManualSync(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	s.appendLog("📥 收到外部手动同步请求，正在启动后台全量构建...")
 	go func() {
 		_ = s.executeBuild(true)
 	}()
@@ -398,81 +472,393 @@ func (s *BuilderServer) handleRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 浏览器直接访问展示极简现代化仪表盘
-	lastTimeStr := "尚未同步"
-	if s.lastSyncTime != nil {
-		lastTimeStr = s.lastSyncTime.Format("2006-01-02 15:04:05 UTC")
-	}
-
-	statusBadge := "<span style='background:#10b981;color:#fff;padding:3px 8px;border-radius:999px;font-size:12px;'>🟢 运行就绪 (Idle)</span>"
-	if s.isSyncing.Load() {
-		statusBadge = "<span style='background:#f59e0b;color:#fff;padding:3px 8px;border-radius:999px;font-size:12px;'>⏳ 正在同步中...</span>"
-	}
-
-	html := fmt.Sprintf(`<!DOCTYPE html>
+	const html = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Winget 微软源云端聚合分发服务</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px 20px; display: flex; justify-content: center; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; width: 100%%; max-width: 650px; padding: 28px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
-    h1 { font-size: 20px; margin-top: 0; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; padding-bottom: 16px; }
-    .item { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #1e293b; font-size: 14px; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: #0b1120;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 30px 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 780px;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 26px 30px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #334155;
+      padding-bottom: 16px;
+      margin-bottom: 16px;
+    }
+    .header h1 {
+      font-size: 19px;
+      font-weight: 700;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.3s ease;
+    }
+    .badge-idle { background: #065f46; color: #34d399; border: 1px solid #059669; }
+    .badge-syncing { background: #78350f; color: #fbbf24; border: 1px solid #d97706; animation: pulse 2s infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.55; }
+    }
+    .item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid #273549;
+      font-size: 14px;
+    }
+    .item:last-of-type { border-bottom: none; }
     .label { color: #94a3b8; }
-    .val { font-family: monospace; font-weight: bold; }
-    .btn-group { margin-top: 24px; display: flex; gap: 12px; }
-    .btn { padding: 10px 18px; border-radius: 6px; font-weight: bold; text-decoration: none; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: none; }
-    .btn-primary { background: #3b82f6; color: #fff; }
-    .btn-primary:hover { background: #2563eb; }
-    .btn-sec { background: #334155; color: #cbd5e1; }
+    .val { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; }
+    .val-highlight { color: #38bdf8; font-size: 16px; }
+    .code-box {
+      background: #090e1a;
+      border: 1px solid #1e293b;
+      padding: 12px 14px;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      color: #38bdf8;
+      word-break: break-all;
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .btn-group {
+      margin-top: 20px;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 10px 18px;
+      border-radius: 6px;
+      font-weight: 600;
+      text-decoration: none;
+      font-size: 13.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      border: none;
+      transition: all 0.15s ease;
+    }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-sec { background: #334155; color: #e2e8f0; }
     .btn-sec:hover { background: #475569; }
-    .code-box { background: #090d16; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 12px; color: #38bdf8; word-break: break-all; margin-top: 16px; }
+    .btn-accent { background: #0284c7; color: #fff; }
+    .btn-accent:hover { background: #0369a1; }
+    .btn-accent:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; opacity: 0.8; }
+
+    /* 终端窗口样式 */
+    .terminal-card {
+      margin-top: 24px;
+      background: #070c14;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: inset 0 2px 8px rgba(0,0,0,0.6);
+    }
+    .terminal-header {
+      background: #0f172a;
+      padding: 9px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #1e293b;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .terminal-title {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #e2e8f0;
+    }
+    .terminal-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .terminal-actions label {
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      user-select: none;
+    }
+    .terminal-actions button {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #94a3b8;
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .terminal-actions button:hover { background: #334155; color: #f1f5f9; }
+    .terminal-body {
+      padding: 12px 14px;
+      height: 250px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 12px;
+      line-height: 1.65;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .terminal-body::-webkit-scrollbar { width: 6px; }
+    .terminal-body::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    .terminal-body::-webkit-scrollbar-track { background: #070c14; }
+    .log-line { display: block; margin-bottom: 3px; }
+    .log-time { color: #64748b; margin-right: 8px; }
+    .log-ok { color: #34d399; font-weight: 500; }
+    .log-info { color: #38bdf8; }
+    .log-warn { color: #fbbf24; }
+    .log-err { color: #f87171; font-weight: 600; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h1>
-      <span>🚀 Winget 云端聚合服务</span>
-      %s
-    </h1>
-    <div class="item"><span class="label">软件收录总量:</span><span class="val" style="color:#38bdf8;font-size:16px;">%d 款</span></div>
-    <div class="item"><span class="label">静态文件体积:</span><span class="val">%.2f MB (Gzip 压缩)</span></div>
-    <div class="item"><span class="label">微软 Git Commit:</span><span class="val" title="%s">%s</span></div>
-    <div class="item"><span class="label">最近成功同步:</span><span class="val">%s</span></div>
-    <div class="item"><span class="label">最近同步耗时:</span><span class="val">%s</span></div>
-    <div class="item"><span class="label">下次定时同步:</span><span class="val">%s</span></div>
-    <div class="item"><span class="label">服务连续运行:</span><span class="val">%s</span></div>
+  <div class="container">
+    <div class="card">
+      <div class="header">
+        <h1>🚀 Winget 云端聚合服务</h1>
+        <span class="badge badge-idle" id="statusBadge">🟢 运行就绪 (Idle)</span>
+      </div>
 
-    <div class="code-box">客户端配置: api_url: "http://&lt;本服务器IP&gt;:%s/winget.json.gz"</div>
+      <div class="item">
+        <span class="label">软件收录总量:</span>
+        <span class="val val-highlight" id="valTotal">-- 款</span>
+      </div>
+      <div class="item">
+        <span class="label">静态文件体积:</span>
+        <span class="val" id="valSize">-- MB (Gzip 压缩)</span>
+      </div>
+      <div class="item">
+        <span class="label">微软 Git Commit:</span>
+        <span class="val" id="valCommit">--</span>
+      </div>
+      <div class="item">
+        <span class="label">最近成功同步:</span>
+        <span class="val" id="valLastSync">--</span>
+      </div>
+      <div class="item">
+        <span class="label">最近同步耗时:</span>
+        <span class="val" id="valDuration">--</span>
+      </div>
+      <div class="item">
+        <span class="label">下次定时同步:</span>
+        <span class="val" id="valNextSync">--</span>
+      </div>
+      <div class="item">
+        <span class="label">服务连续运行:</span>
+        <span class="val" id="valUptime">--</span>
+      </div>
 
-    <div class="btn-group">
-      <a class="btn btn-primary" href="/winget.json.gz" download>📥 下载静态聚合包 (.gz)</a>
-      <a class="btn btn-sec" href="/status" target="_blank">🔍 查看运行状态 (JSON)</a>
-      <button class="btn btn-sec" onclick="triggerSync()">🔄 手动触发一次构建</button>
+      <div class="code-box">
+        <span>客户端配置: <span id="clientConfig" style="user-select:all;">api_url: ""</span></span>
+      </div>
+
+      <div class="btn-group">
+        <a class="btn btn-primary" href="/winget.json.gz" download>📥 下载静态聚合包 (.gz)</a>
+        <a class="btn btn-sec" href="/status" target="_blank">🔍 运行状态 (JSON)</a>
+        <button class="btn btn-accent" id="btnSync" onclick="triggerSync()">🔄 手动触发一次构建</button>
+      </div>
+
+      <!-- 终端控制台 -->
+      <div class="terminal-card">
+        <div class="terminal-header">
+          <span class="terminal-title">🖥️ 构建实时流水日志 (Live Console)</span>
+          <div class="terminal-actions">
+            <label><input type="checkbox" id="chkAutoScroll" checked> 自动滚屏</label>
+            <button onclick="clearLogs()">清空窗口</button>
+          </div>
+        </div>
+        <div class="terminal-body" id="terminalBody"></div>
+      </div>
     </div>
   </div>
+
   <script>
-    function triggerSync() {
-      fetch('/sync', {method: 'POST'}).then(r => r.json()).then(data => {
-        alert(data.message || data.status);
-        setTimeout(() => location.reload(), 1500);
-      }).catch(e => alert('请求失败: ' + e));
+    let currentOffset = 0;
+    let isCurrentlySyncing = false;
+    let nextSyncUtc = null;
+    let pollTimer = null;
+
+    document.getElementById('clientConfig').innerText = 'api_url: "' + window.location.origin + '/winget.json.gz"';
+
+    function formatLocalDateTime(utcStr) {
+      if (!utcStr) return '尚未同步';
+      const d = new Date(utcStr);
+      if (isNaN(d.getTime())) return utcStr;
+      const pad = n => String(n).padStart(2, '0');
+      return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
     }
+
+    function updateCountdown() {
+      const elem = document.getElementById('valNextSync');
+      if (!elem || !nextSyncUtc) return;
+      const target = new Date(nextSyncUtc);
+      const now = new Date();
+      const diffSec = Math.floor((target - now) / 1000);
+      const timeStr = formatLocalDateTime(nextSyncUtc);
+      if (diffSec <= 0) {
+        elem.innerText = timeStr + ' (即将执行)';
+        return;
+      }
+      const h = Math.floor(diffSec / 3600);
+      const m = Math.floor((diffSec % 3600) / 60);
+      const s = diffSec % 60;
+      let countdownText = '';
+      if (h > 0) countdownText += h + ' 小时 ';
+      countdownText += m + ' 分钟 ' + s + ' 秒后';
+      elem.innerText = timeStr + ' (约 ' + countdownText + ')';
+    }
+
+    setInterval(updateCountdown, 1000);
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function appendLogs(logs) {
+      const body = document.getElementById('terminalBody');
+      const autoScroll = document.getElementById('chkAutoScroll').checked;
+      for (let i = 0; i < logs.length; i++) {
+        const item = logs[i];
+        const div = document.createElement('div');
+        div.className = 'log-line';
+        let cls = 'log-info';
+        if (item.text.includes('🎉') || item.text.includes('✅') || item.text.includes('成功')) {
+          cls = 'log-ok';
+        } else if (item.text.includes('⚠️') || item.text.includes('警告')) {
+          cls = 'log-warn';
+        } else if (item.text.includes('❌') || item.text.includes('失败')) {
+          cls = 'log-err';
+        }
+        div.innerHTML = '<span class="log-time">[' + item.time + ']</span><span class="' + cls + '">' + escapeHtml(item.text) + '</span>';
+        body.appendChild(div);
+      }
+      if (autoScroll && logs.length > 0) {
+        body.scrollTop = body.scrollHeight;
+      }
+    }
+
+    function clearLogs() {
+      document.getElementById('terminalBody').innerHTML = '';
+    }
+
+    async function fetchStatusAndLogs() {
+      try {
+        const [stRes, logRes] = await Promise.all([
+          fetch('/status'),
+          fetch('/logs?offset=' + currentOffset)
+        ]);
+        if (stRes.ok) {
+          const st = await stRes.json();
+          updateDashboard(st);
+        }
+        if (logRes.ok) {
+          const logData = await logRes.json();
+          if (logData.logs && logData.logs.length > 0) {
+            appendLogs(logData.logs);
+          }
+          currentOffset = logData.total;
+          isCurrentlySyncing = logData.is_syncing;
+        }
+      } catch (e) {
+        console.error('Fetch error:', e);
+      } finally {
+        const delay = isCurrentlySyncing ? 1000 : 3000;
+        pollTimer = setTimeout(fetchStatusAndLogs, delay);
+      }
+    }
+
+    function updateDashboard(st) {
+      document.getElementById('valTotal').innerText = (st.total_packages || 0).toLocaleString() + ' 款';
+      document.getElementById('valSize').innerText = (st.file_size_mb || 0).toFixed(2) + ' MB (Gzip 压缩)';
+      document.getElementById('valCommit').innerText = st.commit ? st.commit.substring(0, 12) : 'unknown';
+      document.getElementById('valCommit').title = st.commit || '';
+      document.getElementById('valLastSync').innerText = formatLocalDateTime(st.last_sync_time);
+      document.getElementById('valDuration').innerText = st.last_sync_duration || '未知';
+      document.getElementById('valUptime').innerText = st.uptime || '刚刚启动';
+
+      nextSyncUtc = st.next_sync_time;
+      updateCountdown();
+
+      const badge = document.getElementById('statusBadge');
+      const btn = document.getElementById('btnSync');
+      if (st.is_syncing) {
+        badge.className = 'badge badge-syncing';
+        badge.innerHTML = '⏳ 正在同步构建中...';
+        btn.disabled = true;
+        btn.innerText = '⏳ 构建进行中...';
+      } else {
+        badge.className = 'badge badge-idle';
+        badge.innerHTML = '🟢 运行就绪 (Idle)';
+        btn.disabled = false;
+        btn.innerText = '🔄 手动触发一次构建';
+      }
+    }
+
+    async function triggerSync() {
+      const btn = document.getElementById('btnSync');
+      btn.disabled = true;
+      btn.innerText = '⏳ 正在发起...';
+      try {
+        const res = await fetch('/sync', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok && res.status !== 200) {
+          alert(data.message || '触发失败');
+        }
+      } catch (err) {
+        alert('请求失败: ' + err);
+      }
+      clearTimeout(pollTimer);
+      fetchStatusAndLogs();
+    }
+
+    fetchStatusAndLogs();
   </script>
 </body>
-</html>`,
-		statusBadge,
-		s.totalCount,
-		s.fileSizeMB,
-		s.lastCommit,
-		truncateStr(s.lastCommit, 12),
-		lastTimeStr,
-		s.lastDuration,
-		s.nextSyncTime.Format("15:04:05"),
-		time.Since(s.startTime).Round(time.Second).String(),
-		strings.TrimPrefix(s.listenAddr, ":"),
-	)
+</html>`
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(html))
@@ -491,40 +877,40 @@ func corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func truncateStr(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "..."
-}
-
-func prepareRepo(repoDir, cloneURL string, gitUpdate bool) error {
-	gitDir := filepath.Join(repoDir, ".git")
+func (s *BuilderServer) prepareRepo(gitUpdate bool) error {
+	gitDir := filepath.Join(s.repoDir, ".git")
 	if _, err := os.Stat(gitDir); err != nil {
-		log.Printf("⏳ 目标目录无 Git 仓库，正在浅克隆 %s (depth=1)...", cloneURL)
-		_ = os.MkdirAll(repoDir, 0755)
-		cmd := exec.Command("git", "clone", "--depth=1", cloneURL, repoDir)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		return cmd.Run()
+		s.appendLog("⏳ 目标目录无 Git 仓库，正在浅克隆 %s (depth=1)...", s.cloneURL)
+		_ = os.MkdirAll(s.repoDir, 0755)
+		cmd := exec.Command("git", "clone", "--depth=1", s.cloneURL, s.repoDir)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%v: %s", err, string(out))
+		}
+		s.appendLog("✅ 微软 Git 仓库克隆完成！")
+		return nil
 	}
 
 	if gitUpdate {
-		log.Printf("⏳ 正在执行 git fetch --depth=1 origin master 增量同步...")
-		fetchCmd := exec.Command("git", "-C", repoDir, "fetch", "--no-tags", "--depth=1", "origin", "master")
-		if err := fetchCmd.Run(); err != nil {
-			log.Printf("⚠️ git fetch 警告: %v，将继续使用本地已有文件", err)
+		s.appendLog("⏳ 正在执行 git fetch --depth=1 检查微软源更新...")
+		fetchCmd := exec.Command("git", "-C", s.repoDir, "fetch", "--no-tags", "--depth=1", "origin", "master")
+		if out, err := fetchCmd.CombinedOutput(); err != nil {
+			s.appendLog("⚠️ git fetch 提示: %s (继续使用本地已有清单)", strings.TrimSpace(string(out)))
 			return nil
 		}
-		resetCmd := exec.Command("git", "-C", repoDir, "reset", "--hard", "FETCH_HEAD")
-		return resetCmd.Run()
+		resetCmd := exec.Command("git", "-C", s.repoDir, "reset", "--hard", "FETCH_HEAD")
+		if out, err := resetCmd.CombinedOutput(); err != nil {
+			s.appendLog("⚠️ git reset 提示: %s", strings.TrimSpace(string(out)))
+			return nil
+		}
+		s.appendLog("✅ 微软 Git 仓库已同步到最新提交！")
 	}
 
 	return nil
 }
 
-func getGitCommit(repoDir string) string {
-	cmd := exec.Command("git", "-C", repoDir, "rev-parse", "HEAD")
+func (s *BuilderServer) getGitCommit() string {
+	cmd := exec.Command("git", "-C", s.repoDir, "rev-parse", "HEAD")
 	out, err := cmd.Output()
 	if err != nil {
 		return "unknown"
@@ -625,7 +1011,7 @@ func scanTargetsFallback(repoDir string) ([]pkgTarget, error) {
 	return targets, err
 }
 
-func parseAllTargets(repoDir string, targets []pkgTarget, workers int) []*WingetCatalogItem {
+func parseAllTargets(repoDir string, targets []pkgTarget, workers int, onProgress func(done, total int64)) []*WingetCatalogItem {
 	targetChan := make(chan pkgTarget, 2000)
 	resultChan := make(chan *WingetCatalogItem, 2000)
 	var wg sync.WaitGroup
@@ -643,8 +1029,10 @@ func parseAllTargets(repoDir string, targets []pkgTarget, workers int) []*Winget
 					resultChan <- item
 				}
 				c := atomic.AddInt64(&processedCount, 1)
-				if c%2000 == 0 || c == total {
-					log.Printf("⏳ [进度] 已解析 %d / %d 款软件包...", c, total)
+				if c%2500 == 0 || c == total {
+					if onProgress != nil {
+						onProgress(c, total)
+					}
 				}
 			}
 		}()
