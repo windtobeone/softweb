@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -564,6 +565,12 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 
 	go func(targets []string, isAllSources bool, title string) {
 		defer h.tracker.Finish()
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[CatalogSync] Panic recovered in background task: %v\n%s", r, debug.Stack())
+				h.tracker.Log("❌ 大盘同步任务遇到未捕获异常并已自动拦截恢复: %v", r)
+			}
+		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 

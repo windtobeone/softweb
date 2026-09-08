@@ -4989,6 +4989,10 @@
         lastCatalogModalRunningState = isRunning;
       } catch (err) {
         console.warn('Failed to poll catalog modal logs:', err);
+        const statusBadge = document.getElementById('catalogModalStatusBadge');
+        if (statusBadge && isCatalogModalSyncTriggered) {
+          statusBadge.innerHTML = '<span class="badge badge-danger">⚠️ 与服务端连接中断 (服务可能已退出或正在重启)</span>';
+        }
       }
     }
 

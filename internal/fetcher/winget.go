@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -186,7 +187,13 @@ func getGitCommit(ctx context.Context, gitExe, cacheDir, ref string) string {
 }
 
 func extractPkgIDFromManifestPath(relPath string) string {
+	if !strings.HasSuffix(relPath, ".yaml") && !strings.HasSuffix(relPath, ".yml") {
+		return ""
+	}
 	base := filepath.Base(relPath)
+	if strings.HasPrefix(base, ".") {
+		return ""
+	}
 	base = strings.TrimSuffix(base, ".yaml")
 	base = strings.TrimSuffix(base, ".yml")
 	if idx := strings.Index(base, ".installer"); idx != -1 {
@@ -194,7 +201,11 @@ func extractPkgIDFromManifestPath(relPath string) string {
 	} else if idx := strings.Index(base, ".locale"); idx != -1 {
 		base = base[:idx]
 	}
-	return strings.TrimSpace(base)
+	base = strings.TrimSpace(base)
+	if !strings.Contains(base, ".") {
+		return ""
+	}
+	return base
 }
 
 func getRemoteCommit(ctx context.Context, gitExe, cacheDir, repoURL string, proxy string) string {
@@ -333,8 +344,13 @@ func (f *WingetFetcher) LocatePackageDir(softwareID string) (string, error) {
 	cacheDir := f.cfg.Sources.Winget.CacheDir
 	manifestsDir := filepath.Join(cacheDir, "manifests")
 
+	softwareID = strings.TrimSpace(softwareID)
+	if softwareID == "" || strings.HasPrefix(softwareID, ".") {
+		return "", fmt.Errorf("invalid software_id: %s", softwareID)
+	}
+
 	parts := strings.Split(softwareID, ".")
-	if len(parts) < 2 {
+	if len(parts) < 2 || len(parts[0]) == 0 {
 		directPath := filepath.Join(manifestsDir, strings.ToLower(softwareID[:1]), softwareID)
 		if fi, err := os.Stat(directPath); err == nil && fi.IsDir() {
 			return directPath, nil
@@ -872,44 +888,87 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 			}
 			LogProgress("⚡ [WingetFetcher] 检测到 Git 提交变动 [%s -> %s]，本次仅需精准增量更新 %d 款软件包！", oldShort, newShort, len(changedPkgMap))
 
-			var changedCatalogs []*model.SyncCatalog
+			pkgList := make([]string, 0, len(changedPkgMap))
 			for pkgID := range changedPkgMap {
-				pkgDir, err := f.LocatePackageDir(pkgID)
-				if err != nil {
-					continue
-				}
-				entries, err := os.ReadDir(pkgDir)
-				if err != nil {
-					continue
-				}
-				var bestVersion string
-				for _, entry := range entries {
-					if !entry.IsDir() {
-						continue
-					}
-					verName := entry.Name()
-					if !parser.IsStableVersion(verName) {
-						continue
-					}
-					if bestVersion == "" || parser.CompareVersions(verName, bestVersion) > 0 {
-						bestVersion = verName
-					}
-				}
-				if bestVersion == "" && len(entries) > 0 {
-					for i := len(entries) - 1; i >= 0; i-- {
-						if entries[i].IsDir() {
-							bestVersion = entries[i].Name()
-							break
+				pkgList = append(pkgList, pkgID)
+			}
+
+			// 16 协程并发解析变动软件，告别单线程卡顿
+			workers := 16
+			if len(pkgList) < workers {
+				workers = len(pkgList)
+			}
+			if workers <= 0 {
+				workers = 1
+			}
+
+			pkgChan := make(chan string, len(pkgList))
+			catChan := make(chan *model.SyncCatalog, len(pkgList))
+			var wg sync.WaitGroup
+
+			var processedCount int64
+			totalCount := int64(len(pkgList))
+
+			for i := 0; i < workers; i++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for pkgID := range pkgChan {
+						pkgDir, err := f.LocatePackageDir(pkgID)
+						if err == nil {
+							entries, err := os.ReadDir(pkgDir)
+							if err == nil {
+								var bestVersion string
+								for _, entry := range entries {
+									if !entry.IsDir() {
+										continue
+									}
+									verName := entry.Name()
+									if !parser.IsStableVersion(verName) {
+										continue
+									}
+									if bestVersion == "" || parser.CompareVersions(verName, bestVersion) > 0 {
+										bestVersion = verName
+									}
+								}
+								if bestVersion == "" && len(entries) > 0 {
+									for idx := len(entries) - 1; idx >= 0; idx-- {
+										if entries[idx].IsDir() {
+											bestVersion = entries[idx].Name()
+											break
+										}
+									}
+								}
+								if bestVersion != "" {
+									cat := parsePackageManifestDir(filepath.Join(pkgDir, bestVersion), pkgID, bestVersion)
+									if cat != nil {
+										catChan <- cat
+									}
+								}
+							}
+						}
+						c := atomic.AddInt64(&processedCount, 1)
+						if c%500 == 0 || c == totalCount {
+							pct := float64(c) / float64(totalCount) * 100
+							LogProgress("⚙️ [WingetFetcher] 增量解析进度: %d / %d (%.1f%%)...", c, totalCount, pct)
 						}
 					}
-				}
-				if bestVersion == "" {
-					continue
-				}
-				cat := parsePackageManifestDir(filepath.Join(pkgDir, bestVersion), pkgID, bestVersion)
-				if cat != nil {
-					changedCatalogs = append(changedCatalogs, cat)
-				}
+				}()
+			}
+
+			for _, id := range pkgList {
+				pkgChan <- id
+			}
+			close(pkgChan)
+
+			go func() {
+				wg.Wait()
+				close(catChan)
+			}()
+
+			var changedCatalogs []*model.SyncCatalog
+			for cat := range catChan {
+				changedCatalogs = append(changedCatalogs, cat)
 			}
 
 			if len(changedCatalogs) > 0 && f.syncSvc != nil {
