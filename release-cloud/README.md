@@ -22,11 +22,26 @@ cd /root/winget-deploy/
 chmod +x deploy.sh
 sudo ./deploy.sh
 ```
+> 💡 **自定义端口（智能防冲突）**：
+> - 脚本运行后会提示 `👉 请输入服务运行端口 [默认: 8080]: `，直接按回车使用默认 `8080`；若 8080 已被其他服务占用，可输入任意自定义端口（如 `9090`）。
+> - 也支持通过命令行直接传参：`sudo ./deploy.sh 9090` 或 `sudo ./deploy.sh --port 9090`。
+> - 脚本内置端口冲突检测，若端口被占用会主动提示。
+
 该脚本会自动：
 - 检查并安装缺失的 `git` 工具；
 - 识别 CPU 架构并安装到 `/opt/winget-builder/`；
 - 注册并立即启动 `winget-builder` 系统守护服务；
-- 自动开始首次全量数据构建并在 `:8080` 端口对外服务。
+- 自动开始首次全量数据构建并在指定端口（如 `:8080` 或 `:9090`）对外服务。
+
+---
+
+## 修改已有部署的运行端口
+
+若后续需要修改运行端口，只需在云主机上执行以下两条命令：
+```bash
+sudo sed -i 's/-listen :[0-9]*/-listen :<新端口>/' /etc/systemd/system/winget-builder.service
+sudo systemctl daemon-reload && sudo systemctl restart winget-builder
+```
 
 ---
 

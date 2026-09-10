@@ -33,6 +33,15 @@ if ($LASTEXITCODE -eq 0) {
 $env:GOOS="windows"
 $env:GOARCH="amd64"
 
+# 3. 自动打包生成发布 Zip 压缩包
+$zipFile = "D:\dev\SoftWeb-Winget-Cloud-Builder.zip"
+Write-Host "⏳ [3/3] 正在生成发布压缩包: $zipFile ..." -ForegroundColor Yellow
+if (Test-Path $zipFile) {
+    Remove-Item -Force $zipFile
+}
+Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipFile -Force
+Write-Host "✅ 成功打包: $zipFile" -ForegroundColor Green
+
 Write-Host "====================================================" -ForegroundColor Cyan
-Write-Host " 🎉 云端发布套件已准备就绪: $releaseDir" -ForegroundColor Green
+Write-Host " 🎉 云端发布套件与安装包已准备就绪: $zipFile" -ForegroundColor Green
 Write-Host "====================================================" -ForegroundColor Cyan
