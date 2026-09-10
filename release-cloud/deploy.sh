@@ -122,6 +122,7 @@ Wants=network-online.target
 Type=simple
 User=root
 WorkingDirectory=/opt/winget-builder
+Environment="TZ=Asia/Shanghai"
 ExecStart=/opt/winget-builder/winget-builder -listen :${PORT} -interval 2h -repo /opt/winget-repo -output /var/www/winget/winget.json.gz
 Restart=always
 RestartSec=10

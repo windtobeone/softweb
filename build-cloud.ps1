@@ -1,4 +1,4 @@
-Write-Host "====================================================" -ForegroundColor Cyan
+﻿Write-Host "====================================================" -ForegroundColor Cyan
 Write-Host " 🚀 正在交叉编译 winget-builder 纯静态 Linux 二进制" -ForegroundColor Cyan
 Write-Host "====================================================" -ForegroundColor Cyan
 

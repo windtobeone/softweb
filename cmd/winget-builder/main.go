@@ -98,9 +98,17 @@ type BuilderServer struct {
 	logs  []LogEntry
 }
 
+// cstZone 显式固定中国标准时间 (UTC+8 / Asia/Shanghai)
+// 无论 VPS 系统本身处于何种时区，均强制保证日志时间与控制台显示为北京时间
+var cstZone = time.FixedZone("CST", 8*3600)
+
+func init() {
+	time.Local = cstZone
+}
+
 func (s *BuilderServer) appendLog(format string, a ...interface{}) {
 	msg := fmt.Sprintf(format, a...)
-	now := time.Now()
+	now := time.Now().In(cstZone)
 	log.Println(msg)
 
 	s.logMu.Lock()
@@ -398,7 +406,7 @@ func (s *BuilderServer) handleStatus(w http.ResponseWriter, r *http.Request) {
 		LastError:        s.lastError,
 		Goroutines:       runtime.NumGoroutine(),
 		MemoryAllocMB:    float64(mem.Alloc) / (1024 * 1024),
-		ServerTime:       time.Now().UTC(),
+		ServerTime:       time.Now().In(cstZone),
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
