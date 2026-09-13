@@ -159,20 +159,32 @@ services:
 
 ## 五、 Nginx 动静分离与安全网关配置
 
-### 5.1 创建全局限流策略
+### 5.1 创建多层级限流防刷与防爆破策略
 创建 `/etc/nginx/conf.d/winget_limits.conf`：
 ```nginx
-# 单 IP 每秒最多发起 1 次下载请求，超出返回 429
+# 1. 公开数据下载限流区：单 IP 每秒最多 1 次，防带宽被恶意刷爆
 limit_req_zone $binary_remote_addr zone=winget_download:10m rate=1r/s;
+
+# 2. 管理控制台防爆破与防刷限流区：单 IP 每秒最多 5 次 (既满足仪表盘 1-3s 正常轮询，又阻断高速密码爆破)
+limit_req_zone $binary_remote_addr zone=winget_admin:10m rate=5r/s;
+
+# 3. 手动全量构建触发限流区：单 IP 每分钟最多触发 1 次，彻底防范恶意耗尽 CPU 与内存算力
+limit_req_zone $binary_remote_addr zone=winget_sync:10m rate=1r/m;
+
+# 全局限流超额响应状态码 (统一为 HTTP 429 Too Many Requests)
 limit_req_status 429;
 ```
 
-### 5.2 创建 HTTP Basic Auth 访问凭证
-```bash
-# 生成管理员账号密码 (用户名: admin，密码: 111111)
-echo "admin:$(openssl passwd -apr1 111111)" > /etc/nginx/.winget_htpasswd
+### 5.2 创建 HTTP Basic Auth 访问凭证 (高强度防爆破)
+严禁使用 `111111`、`123456` 或 `admin` 等弱密码。推荐使用以下命令生成 18~20 位高强度随机密码并加密：
 
-# 授权 www-data 可读，禁止其他非特权用户查看
+```bash
+# 1. 交互式安全生成并保存账号密码 (不记录于 Bash 历史)：
+read -r -p "👉 请输入管理员用户名 (如 admin): " NEW_USER
+read -r -s -p "👉 请输入高强度密码: " NEW_PASS && echo ""
+echo "${NEW_USER}:$(openssl passwd -apr1 "$NEW_PASS")" > /etc/nginx/.winget_htpasswd
+
+# 2. 授权 www-data 可读，禁止其他非特权用户查看
 chown root:www-data /etc/nginx/.winget_htpasswd
 chmod 640 /etc/nginx/.winget_htpasswd
 ```
@@ -215,8 +227,22 @@ server {
         proxy_buffers 8 64k;
     }
 
-    # 2. 私有管理通道：仪表盘、实时日志流、状态探针与手动构建 (Basic Auth 密码保护)
+    # 2. 手动构建触发通道：严防算力与内存被高频刷爆 (Basic Auth + 单 IP 1r/m 限流)
+    location = /sync {
+        limit_req zone=winget_sync burst=1 nodelay;
+        auth_basic "Winget Aggregator Admin Console";
+        auth_basic_user_file /etc/nginx/.winget_htpasswd;
+
+        proxy_pass http://127.0.0.1:8089;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 3. 私有管理通道：仪表盘、实时日志流与状态探针 (Basic Auth + 防爆破防刷限流)
     location / {
+        limit_req zone=winget_admin burst=10 nodelay;
         auth_basic "Winget Aggregator Admin Console";
         auth_basic_user_file /etc/nginx/.winget_htpasswd;
 
