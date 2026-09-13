@@ -1,7 +1,9 @@
+name: softweb-winget
+
 services:
   winget-builder:
     build:
-      context: .
+      context: /root/softweb
       dockerfile: Dockerfile.winget-builder
     container_name: winget-builder
     restart: unless-stopped
