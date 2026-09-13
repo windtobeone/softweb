@@ -40,13 +40,13 @@ default via 10.0.1.1 dev enp1s0 table 101
 
 | 域名 | 当前解析公网 IP | 对应接入网卡 | 承载业务 / 外部访问入口 | 证书存放路径 | 证书类型与涵盖范围 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`kimwingo.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | 1. **Vaultwarden 密码库** (`https://kimwingo.kdns.fr:443`)<br>2. **Winget-Builder 构建器** (`http://kimwingo.kdns.fr:8089/`) | `/etc/letsencrypt/live/kimwingo.kdns.fr/` | Let's Encrypt 单域名证书 (SAN: `kimwingo.kdns.fr`) |
-| **`sub.kimwin.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | **SubPanel 节点订阅管理网关** (`https://sub.kimwin.kdns.fr:443`) | `/root/.acme.sh/kimwin.kdns.fr_ecc/` | acme.sh 签发 **`*.kimwin.kdns.fr` 通配符泛域名证书** |
-| **`kimwin.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | 个人博客 / 主页备用 | `/etc/letsencrypt/live/kimwin.kdns.fr/` 及 acme.sh 泛域名 | Let's Encrypt 证书 |
+| **`kimwingo.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | 1. **Vaultwarden 密码库** (`https://kimwingo.kdns.fr:443`)<br>2. **Winget-Builder 构建器** (`http://kimwingo.kdns.fr:8089/`) | `/root/cert/kimwingo.kdns.fr/` | acme.sh 签发 **`*.kimwingo.kdns.fr` 通配符泛域名证书** (ECC P-256) |
+| **`sub.kimwin.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | **SubPanel 节点订阅管理网关** (`https://sub.kimwin.kdns.fr:443`) | `/root/.acme.sh/kimwin.kdns.fr_ecc/` (安装至 `/root/cert/kimwin.kdns.fr/`) | acme.sh 签发 **`*.kimwin.kdns.fr` 通配符泛域名证书** |
+| **`kimwin.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | 个人博客 / 主页备用 | `/root/cert/kimwin.kdns.fr/` | acme.sh 泛域名证书覆盖 |
 | *(公网 IP 直连)* | `129.153.94.57` | 主网卡 (`10.0.0.251`) | Xray 传输 / 节点中继通道 | `/root/.acme.sh/129.153.94.57_ecc/` | 直接绑定公网 IP 签发的证书 |
 
 > [!TIP]
-> 宿主机已持有 `/root/.acme.sh/kimwin.kdns.fr_ecc/` 泛域名证书（支持所有 `*.kimwin.kdns.fr` 二级域名）。如果未来需要为 `winget-builder` 或其他新服务配置独立 HTTPS 域名（例如 `winget.kimwin.kdns.fr`），可直接复用该证书，无需重新申请。
+> 宿主机已持有 `*.kimwin.kdns.fr` 与 `*.kimwingo.kdns.fr` 两套泛域名证书（全部统一由 `acme.sh` 配合 Cloudflare API 自动签发与定时热重载）。如果未来需要为 `winget-builder` 或其他新服务配置独立 HTTPS 域名（例如 `winget.kimwingo.kdns.fr` 或 `winget.kimwin.kdns.fr`），可直接在副网卡 Nginx 反代挂载对应证书，无需重新申请。
 
 ---
 
