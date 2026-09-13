@@ -27,7 +27,7 @@ sync:
 sources:
     winget:
         enabled: true
-        api_url: "http://141.148.181.197:8080/winget.json.gz"
+        api_url: "https://winget.kimwingo.kdns.fr/winget.json.gz"
         repo_url: https://github.com/microsoft/winget-pkgs.git
         cache_dir: ./storage/cache/winget-pkgs
     brew_cask:
