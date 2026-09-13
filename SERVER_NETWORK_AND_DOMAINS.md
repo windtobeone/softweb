@@ -40,13 +40,14 @@ default via 10.0.1.1 dev enp1s0 table 101
 
 | 域名 | 当前解析公网 IP | 对应接入网卡 | 承载业务 / 外部访问入口 | 证书存放路径 | 证书类型与涵盖范围 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`kimwingo.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | 1. **Vaultwarden 密码库** (`https://kimwingo.kdns.fr:443`)<br>2. **Winget-Builder 构建器** (`http://kimwingo.kdns.fr:8089/`) | `/root/cert/kimwingo.kdns.fr/` | acme.sh 签发 **`*.kimwingo.kdns.fr` 通配符泛域名证书** (ECC P-256) |
+| **`winget.kimwingo.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | **Winget-Builder 聚合源与控制台** (`https://winget.kimwingo.kdns.fr:443`) | `/root/cert/kimwingo.kdns.fr/` | acme.sh 签发 **`*.kimwingo.kdns.fr` 通配符泛域名证书** (ECC P-256) |
+| **`kimwingo.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | **Vaultwarden 密码库** (`https://kimwingo.kdns.fr:443`) | `/root/cert/kimwingo.kdns.fr/` | acme.sh 签发 **`*.kimwingo.kdns.fr` 通配符泛域名证书** (ECC P-256) |
 | **`sub.kimwin.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | **SubPanel 节点订阅管理网关** (`https://sub.kimwin.kdns.fr:443`) | `/root/.acme.sh/kimwin.kdns.fr_ecc/` (安装至 `/root/cert/kimwin.kdns.fr/`) | acme.sh 签发 **`*.kimwin.kdns.fr` 通配符泛域名证书** |
 | **`kimwin.kdns.fr`** | `161.153.100.87` | 副网卡 (`10.0.1.146`) | 个人博客 / 主页备用 | `/root/cert/kimwin.kdns.fr/` | acme.sh 泛域名证书覆盖 |
 | *(公网 IP 直连)* | `129.153.94.57` | 主网卡 (`10.0.0.251`) | Xray 传输 / 节点中继通道 | `/root/.acme.sh/129.153.94.57_ecc/` | 直接绑定公网 IP 签发的证书 |
 
 > [!TIP]
-> 宿主机已持有 `*.kimwin.kdns.fr` 与 `*.kimwingo.kdns.fr` 两套泛域名证书（全部统一由 `acme.sh` 配合 Cloudflare API 自动签发与定时热重载）。如果未来需要为 `winget-builder` 或其他新服务配置独立 HTTPS 域名（例如 `winget.kimwingo.kdns.fr` 或 `winget.kimwin.kdns.fr`），可直接在副网卡 Nginx 反代挂载对应证书，无需重新申请。
+> 宿主机已持有 `*.kimwin.kdns.fr` 与 `*.kimwingo.kdns.fr` 两套泛域名证书。已全面通过 `winget.kimwingo.kdns.fr` 接入 Nginx 443 统一反向代理网关，实现动静分离与管理权限隔离。
 
 ---
 
@@ -61,8 +62,8 @@ default via 10.0.1.1 dev enp1s0 table 101
 | **`6662`** | TCP | **仅限主网卡 `enp0s6`** | `10.0.0.251` | `x-ui` (PID: 954) | X-UI 管理后台 |
 | **`2096`** | TCP/UDP | **仅限主网卡 `enp0s6`** | `10.0.0.251` | `x-ui` (PID: 954) | 节点辅助流量传输 |
 | **`80`** | TCP | **仅限副网卡 `enp1s0`** | `10.0.1.146` | `nginx` (PID: 1050) | HTTP 协议入口（301 跳转 HTTPS） |
-| **`443`** | TCP | **仅限副网卡 `enp1s0`** | `10.0.1.146` | `nginx` (PID: 1050) | Web 业务 HTTPS 终结与 SNI 分流 |
-| **`8089`** | TCP | **仅限副网卡 `enp1s0`** | `10.0.1.146` | `winget-builder` (PID: 953) | **Winget 云端构建器、API 与控制台** |
+| **`443`** | TCP | **仅限副网卡 `enp1s0`** | `10.0.1.146` | `nginx` (PID: 1050) | Web 业务 HTTPS 终结与 SNI 分流 (Vaultwarden, SubPanel, Winget) |
+| `8089` | TCP | 仅本地回环 | `127.0.0.1` | `docker` -> `winget-builder` | 仅内网绑定，由 Nginx 443 统一反代，公网不可直连 |
 | `3012` | TCP | 宿主机本地 (副网卡) | `10.0.1.146` | `docker-proxy` -> `vaultwarden` | WebSocket 实时通知通信通道 |
 | `3000` | TCP | 仅本地回环 | `127.0.0.1` | `docker-proxy` -> `subpanel` | SubPanel 网关（由 Nginx 反代，不直曝公网） |
 | `25500` | TCP | 仅本地回环 | `127.0.0.1` | `docker-proxy` -> `subconverter` | SubConverter 核心（由内部网络调用，不直曝公网） |
