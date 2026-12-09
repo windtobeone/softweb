@@ -187,3 +187,71 @@ func TestBrewCaskFetcher_SkipsNonBrewTargetsWithoutNetwork(t *testing.T) {
 	}
 }
 
+func TestSoft360_Parse360DetailHTML_SupportsNewAndOldTemplatesAndURLFallback(t *testing.T) {
+	newHeroHTML := `
+		<h1 class="bk-hero-title">微信</h1>
+		<div class="bk-hero-meta">
+			<div class="bk-hero-meta-item">
+				<div class="bk-hero-meta-value">4.2.1.52</div>
+				<div class="bk-hero-meta-label">版本</div>
+			</div>
+			<div class="bk-hero-meta-item">
+				<div class="bk-hero-meta-value">247.04 MB</div>
+				<div class="bk-hero-meta-label">大小</div>
+			</div>
+			<div class="bk-hero-meta-item">
+				<div class="bk-hero-meta-value">Windows 7/8/8.1/10/11（32/64位）</div>
+				<div class="bk-hero-meta-label">系统</div>
+			</div>
+		</div>
+	`
+	ver, _, plat, name := parse360DetailHTML(newHeroHTML, "https://example.invalid/WeChatWin.exe")
+	if ver != "4.2.1.52" || name != "微信" || !strings.Contains(plat, "32/64位") {
+		t.Fatalf("unexpected new template parse result: ver=%q name=%q plat=%q", ver, name, plat)
+	}
+
+	legacyHTML := `
+		<h1 class="soft-name" style="margin: 0;">SSA KeyLogger Clean</h1>
+		<div class="detail-type">
+			<span class="type-name">版本</span>
+			<span class="type-info">1.1.0.1</span>
+		</div>
+		<div class="detail-type">
+			<span class="type-name">平台</span>
+			<span class="type-info">Win7/Win10</span>
+		</div>
+	`
+	ver, _, plat, name = parse360DetailHTML(legacyHTML, "")
+	if ver != "1.1.0.1" || name != "SSA KeyLogger Clean" || plat != "Win7/Win10" {
+		t.Fatalf("unexpected legacy template parse result: ver=%q name=%q plat=%q", ver, name, plat)
+	}
+
+	// 页面版本是占位符或缺失时，从下载文件名提取版本（且不误抓 8 位日期目录）
+	placeholderHTML := `<div class="bk-hero-meta-value">最新版</div><div class="bk-hero-meta-label">版本</div>`
+	ver, _, _, _ = parse360DetailHTML(placeholderHTML, "https://assets.example.com/20260924/cgmz_3.1.4_x64.zip?sign=abc")
+	if ver != "3.1.4" {
+		t.Fatalf("expected URL fallback version 3.1.4, got %q", ver)
+	}
+}
+
+func TestChoosePreferableVersion_PreservesLongVersions(t *testing.T) {
+	cases := []struct {
+		existing string
+		incoming string
+		want     string
+	}{
+		{"12.1.0.28043", "12.1", "12.1.0.28043"},
+		{"1.0.0.0", "1.0", "1.0.0.0"},
+		{"12.1.0.28043", "13.0", "13.0"},
+		{"12.1", "12.1.0.28043", "12.1.0.28043"},
+		{"最新版", "4.2.1.52", "4.2.1.52"},
+		{"4.2.1.52", "最新版", "4.2.1.52"},
+	}
+	for _, tc := range cases {
+		if got := choosePreferableVersion(tc.existing, tc.incoming); got != tc.want {
+			t.Fatalf("choosePreferableVersion(%q, %q) = %q, want %q", tc.existing, tc.incoming, got, tc.want)
+		}
+	}
+}
+
+

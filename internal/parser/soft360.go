@@ -122,11 +122,12 @@ func (p *Soft360Parser) ParseSoft360Meta(raw *bus.RawMetaPayload) (*bus.Download
 		version = "最新版"
 	}
 
-	// 解析架构体系
+	// 解析架构体系（避免将 "32/64位" 兼容声明误判为 x86）
 	arch := "x64"
 	lowerName := strings.ToLower(meta.Name)
 	lowerPlat := strings.ToLower(meta.Platform)
-	if strings.Contains(lowerName, "32位") || strings.Contains(lowerName, "x86") || strings.Contains(lowerPlat, "32") {
+	if !strings.Contains(lowerPlat, "64") &&
+		(strings.Contains(lowerName, "32位") || strings.Contains(lowerName, "x86") || strings.Contains(lowerPlat, "32")) {
 		arch = "x86"
 	} else if strings.Contains(lowerName, "arm64") {
 		arch = "arm64"

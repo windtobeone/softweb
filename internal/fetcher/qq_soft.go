@@ -218,15 +218,12 @@ func (f *QQSoftFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 			continue
 		}
 
-		// 如果换链拿到了更精准的细分版本号 (如 12.1.0.28043)，优先采用并反向回填大盘
-		effectiveVersion := latestVer
-		if verName != "" {
-			effectiveVersion = verName
-			if verName != latestVer {
-				_, _ = f.db.Exec(`UPDATE tool_sync_catalog SET latest_version = ? WHERE id = ?`, verName, canonicalID)
-				log.Printf("[QQSoftFetcher] Upgraded catalog version for [%s (%s)] from [%s] to full version [%s]",
-					canonicalID, swName, latestVer, verName)
-			}
+		// 如果换链拿到了更精准的细分版本号 (如 12.1.0.28043)，优先采用并反向回填大盘（且不降级已有长版本）
+		effectiveVersion := choosePreferableVersion(latestVer, verName)
+		if effectiveVersion != "" && effectiveVersion != latestVer {
+			_, _ = f.db.Exec(`UPDATE tool_sync_catalog SET latest_version = ? WHERE id = ?`, effectiveVersion, canonicalID)
+			log.Printf("[QQSoftFetcher] Upgraded catalog version for [%s (%s)] from [%s] to full version [%s]",
+				canonicalID, swName, latestVer, effectiveVersion)
 		}
 
 		if liveLogo != "" {
@@ -486,6 +483,18 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 	LogProgress("💾 [QQSoftFetcher] 17 个分类全部采集完毕，共 %d 款软件。正在批量写入 SQLite...", len(catalogMap))
 
 
+	// 预读现有长版本号以防止分类列表接口的截短版本号倒灌覆盖
+	existingVers := make(map[string]string)
+	if vRows, vErr := f.db.Query(`SELECT id, COALESCE(latest_version, '') FROM tool_sync_catalog WHERE source = 'qq_soft'`); vErr == nil {
+		for vRows.Next() {
+			var vid, vver string
+			if vRows.Scan(&vid, &vver) == nil {
+				existingVers[vid] = vver
+			}
+		}
+		vRows.Close()
+	}
+
 	// 批量写入 SQLite 数据库
 	tx, err := f.db.Begin()
 	if err != nil {
@@ -519,6 +528,7 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 
 	now := time.Now().Format("2006-01-02 15:04:05")
 	for _, entry := range catalogMap {
+		entry.Version = choosePreferableVersion(existingVers[entry.ID], entry.Version)
 		catTag := strings.Join(entry.Categories, ", ")
 		pinyinIndex := pinyin.GenerateIndex(entry.Name)
 

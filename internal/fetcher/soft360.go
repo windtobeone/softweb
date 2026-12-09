@@ -9,7 +9,10 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +21,7 @@ import (
 	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/downloader"
+	"softweb/internal/parser"
 	"softweb/internal/pinyin"
 	"softweb/internal/service"
 )
@@ -52,10 +56,14 @@ var (
 	soft360LogoRegex     = regexp.MustCompile(`(?s)<img[^>]*class="[^"]*mainListIcon[^"]*"[^>]*src="([^"]+)"|<img[^>]*src="([^"]+)"[^>]*class="[^"]*mainListIcon[^"]*"`)
 	soft360H3TitleRegex  = regexp.MustCompile(`(?s)<h3[^>]*title="([^"]+)"`)
 	soft360PTitleRegex   = regexp.MustCompile(`(?s)<p[^>]*title="([^"]+)"`)
-	soft360SizeRegex     = regexp.MustCompile(`(?s)<div class="sizeViewer"[^>]*>[\s\S]*?<span>([^<]+)</span>`)
-	soft360VersionRegex  = regexp.MustCompile(`(?s)<span class="type-name">\s*版本\s*</span>\s*<span class="type-info">\s*([^<]+)\s*</span>`)
-	soft360PlatformRegex = regexp.MustCompile(`(?s)<span class="type-name">\s*平台\s*</span>\s*<span class="type-info">\s*([^<]+)\s*</span>`)
-	soft360BuDataRegex   = regexp.MustCompile(`(?s)<a[^>]*class="[^"]*normal-down-btn[^"]*"[^>]*bu-data="([^"]+)"|<a[^>]*bu-data="([^"]+)"[^>]*class="[^"]*normal-down-btn[^"]*"`)
+	soft360SizeRegex         = regexp.MustCompile(`(?s)<div class="sizeViewer"[^>]*>[\s\S]*?<span>([^<]+)</span>`)
+	soft360HeroVersionRegex  = regexp.MustCompile(`(?s)<div[^>]*class="[^"]*bk-hero-meta-value[^"]*"[^>]*>\s*([^<]+?)\s*</div>\s*<div[^>]*class="[^"]*bk-hero-meta-label[^"]*"[^>]*>\s*版本\s*</div>`)
+	soft360HeroPlatformRegex = regexp.MustCompile(`(?s)<div[^>]*class="[^"]*bk-hero-meta-value[^"]*"[^>]*>\s*([^<]+?)\s*</div>\s*<div[^>]*class="[^"]*bk-hero-meta-label[^"]*"[^>]*>\s*(?:系统|平台)\s*</div>`)
+	soft360VersionRegex      = regexp.MustCompile(`(?s)<span class="type-name">\s*版本\s*</span>\s*<span class="type-info">\s*([^<]+?)\s*</span>`)
+	soft360PlatformRegex     = regexp.MustCompile(`(?s)<span class="type-name">\s*(?:平台|系统)\s*</span>\s*<span class="type-info">\s*([^<]+?)\s*</span>`)
+	soft360MetaDescRegex     = regexp.MustCompile(`(?s)<meta[^>]*name="description"[^>]*content="([^"]+)"`)
+	soft360URLVersionRegex   = regexp.MustCompile(`(\d+\.\d+(?:\.\d+){0,2})`)
+	soft360BuDataRegex       = regexp.MustCompile(`(?s)<a[^>]*class="[^"]*normal-down-btn[^"]*"[^>]*bu-data="([^"]+)"|<a[^>]*bu-data="([^"]+)"[^>]*class="[^"]*normal-down-btn[^"]*"`)
 	soft360H1NameRegex   = regexp.MustCompile(`(?s)<h1[^>]*class="[^"]*soft-name[^"]*"[^>]*>([^<]+)</h1>|<h1[^>]*>([^<]+)</h1>`)
 	soft360TitleTagRegex = regexp.MustCompile(`(?s)<title>([^<_\-]+?)(?:\s*(?:正式版|免费下载|最新版|360软件宝库|下载).*?)?</title>`)
 )
@@ -234,12 +242,9 @@ func (f *Soft360Fetcher) Fetch(ctx context.Context, batchID string, targetIDs []
 			swName = "360软件 " + pureID
 		}
 
-		effectiveVersion := latestVer
-		if verName != "" {
-			effectiveVersion = verName
-			if verName != latestVer {
-				_, _ = f.db.Exec(`UPDATE tool_sync_catalog SET latest_version = ? WHERE id = ?`, verName, canonicalID)
-			}
+		effectiveVersion := choosePreferableVersion(latestVer, verName)
+		if effectiveVersion != "" && effectiveVersion != latestVer {
+			_, _ = f.db.Exec(`UPDATE tool_sync_catalog SET latest_version = ? WHERE id = ?`, effectiveVersion, canonicalID)
 		}
 		if liveDesc != "" {
 			desc = liveDesc
@@ -322,31 +327,7 @@ func (f *Soft360Fetcher) getLiveSoftwareDetail(canonicalID, pureID, detailURL st
 			}
 
 			if dlURL != "" {
-				// 提取细分版本号
-				if m := soft360VersionRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
-					verName = strings.TrimSpace(m[1])
-				}
-				// 提取操作系统平台
-				if m := soft360PlatformRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
-					platform = strings.TrimSpace(m[1])
-				}
-				// 提取完整描述
-				if m := soft360PTitleRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
-					desc = strings.TrimSpace(m[1])
-				}
-				// 提取软件真实名称 (优先 h1.soft-name，备选 title 标签)
-				if m := soft360H1NameRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
-					if m[1] != "" {
-						liveName = strings.TrimSpace(m[1])
-					} else if len(m) >= 3 && m[2] != "" {
-						liveName = strings.TrimSpace(m[2])
-					}
-				}
-				if liveName == "" {
-					if m := soft360TitleTagRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
-						liveName = strings.TrimSpace(m[1])
-					}
-				}
+				verName, desc, platform, liveName = parse360DetailHTML(htmlStr, dlURL)
 				return dlURL, verName, desc, platform, liveName
 			}
 
@@ -546,7 +527,12 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
 			name = CASE WHEN excluded.name != '' THEN excluded.name ELSE tool_sync_catalog.name END,
-			latest_version = excluded.latest_version,
+			latest_version = CASE
+				WHEN tool_sync_catalog.latest_version != '' AND tool_sync_catalog.latest_version != '最新版'
+				     AND (excluded.latest_version = '' OR excluded.latest_version = '最新版')
+				THEN tool_sync_catalog.latest_version
+				ELSE excluded.latest_version
+			END,
 			icon_url = CASE WHEN excluded.icon_url != '' THEN excluded.icon_url ELSE tool_sync_catalog.icon_url END,
 			description = CASE WHEN excluded.description != '' THEN excluded.description ELSE tool_sync_catalog.description END,
 			homepage = excluded.homepage,
@@ -610,4 +596,131 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 
 	log.Printf("[Soft360Fetcher] Catalog sync completed successfully in %v. Total: %d apps.", time.Since(startTime), totalCollected)
 	return nil
+}
+
+// extractVersionFromDownloadURL attempts to parse a numeric dotted version (e.g. 3.1.4 / 1.0.0.1001) from URL filename.
+func extractVersionFromDownloadURL(dlURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(dlURL))
+	if err != nil {
+		return ""
+	}
+	base := filepath.Base(parsed.Path)
+	if base == "" || base == "." || base == "/" {
+		return ""
+	}
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	matches := soft360URLVersionRegex.FindAllStringSubmatch(stem, -1)
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		cand := m[1]
+		dotIdx := strings.IndexByte(cand, '.')
+		if dotIdx <= 0 {
+			continue
+		}
+		// 过滤明显像 8 位日期或超大整数前缀的片段
+		major, err := strconv.Atoi(cand[:dotIdx])
+		if err != nil || major > 9999 {
+			continue
+		}
+		return cand
+	}
+	return ""
+}
+
+// parse360DetailHTML extracts version, description, platform, and display name from both
+// baoku.360.cn's new bk-hero-meta layout and legacy detail-type layout.
+func parse360DetailHTML(htmlStr, dlURL string) (verName, desc, platform, liveName string) {
+	if m := soft360HeroVersionRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+		v := strings.TrimSpace(m[1])
+		if !isPlaceholderVer(v) {
+			verName = v
+		}
+	}
+	if verName == "" {
+		if m := soft360VersionRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+			v := strings.TrimSpace(m[1])
+			if !isPlaceholderVer(v) {
+				verName = v
+			}
+		}
+	}
+	if verName == "" && dlURL != "" {
+		verName = extractVersionFromDownloadURL(dlURL)
+	}
+
+	if m := soft360HeroPlatformRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+		platform = strings.TrimSpace(m[1])
+	}
+	if platform == "" {
+		if m := soft360PlatformRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+			platform = strings.TrimSpace(m[1])
+		}
+	}
+
+	if m := soft360PTitleRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+		desc = strings.TrimSpace(m[1])
+	}
+	if desc == "" {
+		if m := soft360MetaDescRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+			desc = strings.TrimSpace(m[1])
+		}
+	}
+
+	if m := soft360H1NameRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+		if m[1] != "" {
+			liveName = strings.TrimSpace(m[1])
+		} else if len(m) >= 3 && m[2] != "" {
+			liveName = strings.TrimSpace(m[2])
+		}
+	}
+	if liveName == "" {
+		if m := soft360TitleTagRegex.FindStringSubmatch(htmlStr); len(m) >= 2 {
+			liveName = strings.TrimSpace(m[1])
+		}
+	}
+	return verName, desc, platform, liveName
+}
+
+func isPlaceholderVer(v string) bool {
+	lower := strings.ToLower(strings.TrimSpace(v))
+	return lower == "" || lower == "latest" || lower == "最新版" || lower == "暂无" || lower == "未知"
+}
+
+func countVersionSegments(v string) int {
+	clean := parser.CleanVersion(strings.TrimSpace(v))
+	if clean == "" {
+		return 0
+	}
+	return len(strings.Split(clean, "."))
+}
+
+// choosePreferableVersion preserves longer/more-detailed versions (e.g. 12.1.0.28043 or 1.0.0.0)
+// against being overwritten by truncated display versions (e.g. 12.1 or 1.0) or placeholders,
+// while still accepting genuine upstream upgrades (e.g. 13.0 > 12.1.0.28043).
+func choosePreferableVersion(existingVer, incomingVer string) string {
+	existing := strings.TrimSpace(existingVer)
+	incoming := strings.TrimSpace(incomingVer)
+	if isPlaceholderVer(existing) {
+		if !isPlaceholderVer(incoming) {
+			return incoming
+		}
+		if existing != "" {
+			return existing
+		}
+		return incoming
+	}
+	if isPlaceholderVer(incoming) {
+		return existing
+	}
+
+	cmp := parser.CompareVersions(existing, incoming)
+	if cmp > 0 {
+		return existing
+	}
+	if cmp == 0 && countVersionSegments(existing) > countVersionSegments(incoming) {
+		return existing
+	}
+	return incoming
 }
