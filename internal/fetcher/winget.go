@@ -72,48 +72,37 @@ func (f *WingetFetcher) handleSyncStart(ctx context.Context, event bus.Event) er
 
 // Fetch 执行 Winget 元数据拉取与读取
 func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []string) error {
-	// 1. 确定本次同步的目标软件清单 (前置过滤，0ms 快速跳过非 Winget 目标)
-	var wingetTargets []string
-	if len(targetIDs) > 0 {
-		for _, id := range targetIDs {
-			// 若明确属于腾讯软件源或全数字，直接跳过
-			if strings.HasPrefix(id, "qqsoft.") || isAllDigits(id) {
-				continue
-			}
-			var src string
-			_ = f.db.QueryRow(`SELECT source FROM tool_sync_catalog WHERE id = ? LIMIT 1`, id).Scan(&src)
-			if src == "winget" || src == "" {
-				wingetTargets = append(wingetTargets, id)
-			}
-		}
-		if len(wingetTargets) == 0 {
-			return nil
-		}
-	} else if f.syncSvc != nil {
-		subs, err := f.syncSvc.GetEnabledSubscriptions()
-		if err == nil {
-			for _, sub := range subs {
-				if sub.Source == "winget" || (sub.OS == "Windows" && sub.Source != "qq_soft") {
-					wingetTargets = append(wingetTargets, sub.SoftwareID)
-				}
-			}
-		}
-		if len(wingetTargets) == 0 {
-			return nil
-		}
+	// 1. 确定本次同步的目标软件清单 (前置过滤，严格隔离非 Winget 目标，避免误吞 360_soft/custom/qq_soft)
+	wingetTargets := filterTargetsBySource(
+		f.db,
+		f.syncSvc,
+		targetIDs,
+		"winget",
+		func(id string) bool {
+			return strings.Contains(id, ".")
+		},
+		func(sub *model.SyncSubscription) bool {
+			return sub.Source == "winget"
+		},
+	)
+	if len(wingetTargets) == 0 {
+		return nil
 	}
 
 	targets := wingetTargets
 	isTargeted := len(targetIDs) > 0
+	hasCloudAPI := f.cfg != nil && strings.TrimSpace(f.cfg.Sources.Winget.APIURL) != ""
 
-	// 2. 仅在全量扫描或未指定具体目标时，才在后台更新本地 Git 元数据缓存 (极速直通车优化：单软件下载 0ms 跳过耗时的 Git 检查)
-	if !isTargeted {
+	// 2. 仅在未配置云端 APIURL 且为全量巡检时，才触发本地 Git 仓更新；单包直通车或已配置云端 Gzip API 时直接复用索引
+	if !isTargeted && !hasCloudAPI {
 		_, _, err := f.updateGitRepo(ctx)
 		if err != nil {
 			log.Printf("[WingetFetcher] Git update warning: %v", err)
 		}
-	} else {
+	} else if isTargeted {
 		log.Printf("[WingetFetcher] ⚡ [极速直通车] 针对指定软件 %v 触发下载，直接复用本地清单索引，0ms 跳过全局 Git 检查！", targetIDs)
+	} else {
+		log.Printf("[WingetFetcher] 已配置云端预聚合源 (api_url)，跳过全量 Git 仓拉取，直接读取本地索引/缓存元数据。")
 	}
 
 	log.Printf("[WingetFetcher] Starting fetch for %d targets in batch [%s]...", len(targets), batchID)

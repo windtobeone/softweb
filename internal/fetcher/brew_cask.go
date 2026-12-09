@@ -81,33 +81,18 @@ func (f *BrewCaskFetcher) handleSyncStart(ctx context.Context, event bus.Event) 
 
 // Fetch 拉取指定 macOS Cask 目标软件的元数据
 func (f *BrewCaskFetcher) Fetch(ctx context.Context, batchID string, targetIDs []string) error {
-	var brewTargets []string
-	if len(targetIDs) > 0 {
-		for _, id := range targetIDs {
-			if strings.HasPrefix(id, "qqsoft.") || isAllDigits(id) {
-				continue
-			}
-			var src string
-			_ = f.db.QueryRow(`SELECT source FROM tool_sync_catalog WHERE id = ? LIMIT 1`, id).Scan(&src)
-			if src == "brew_cask" {
-				brewTargets = append(brewTargets, id)
-			}
-		}
-		if len(brewTargets) == 0 {
-			return nil
-		}
-	} else if f.syncSvc != nil {
-		subs, err := f.syncSvc.GetEnabledSubscriptions()
-		if err == nil {
-			for _, sub := range subs {
-				if sub.OS == "macOS" || sub.Source == "brew_cask" {
-					brewTargets = append(brewTargets, sub.SoftwareID)
-				}
-			}
-		}
-		if len(brewTargets) == 0 {
-			return nil
-		}
+	brewTargets := filterTargetsBySource(
+		f.db,
+		f.syncSvc,
+		targetIDs,
+		"brew_cask",
+		nil,
+		func(sub *model.SyncSubscription) bool {
+			return sub.Source == "brew_cask" || (sub.Source == "" && sub.OS == "macOS")
+		},
+	)
+	if len(brewTargets) == 0 {
+		return nil
 	}
 
 	targets := brewTargets

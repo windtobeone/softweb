@@ -9,6 +9,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"softweb/internal/database"
+	"softweb/internal/model"
+	"softweb/internal/service"
 )
 
 // Fetcher 数据获取器接口
@@ -69,4 +73,46 @@ func NewPooledHTTPClient(timeout time.Duration, proxyStr ...string) *http.Client
 		Transport: transport,
 		Timeout:   timeout,
 	}
+}
+
+// filterTargetsBySource 按数据源、目录归属及启用订阅严格筛选待抓取软件 ID，避免跨源串扰。
+func filterTargetsBySource(
+	db *database.DB,
+	syncSvc *service.SyncService,
+	targetIDs []string,
+	source string,
+	allowUnseededTarget func(id string) bool,
+	matchSub func(sub *model.SyncSubscription) bool,
+) []string {
+	var targets []string
+	if len(targetIDs) > 0 {
+		for _, rawID := range targetIDs {
+			id := strings.TrimSpace(rawID)
+			if id == "" || strings.HasPrefix(id, "qqsoft.") || strings.HasPrefix(id, "360soft.") || isAllDigits(id) {
+				continue
+			}
+			var src string
+			if db != nil {
+				_ = db.QueryRow(`SELECT source FROM tool_sync_catalog WHERE id = ? LIMIT 1`, id).Scan(&src)
+			}
+			if src == source || (src == "" && allowUnseededTarget != nil && allowUnseededTarget(id)) {
+				targets = append(targets, id)
+			}
+		}
+		return targets
+	}
+
+	if syncSvc == nil || matchSub == nil {
+		return nil
+	}
+	subs, err := syncSvc.GetEnabledSubscriptions()
+	if err != nil {
+		return nil
+	}
+	for _, sub := range subs {
+		if sub != nil && matchSub(sub) {
+			targets = append(targets, sub.SoftwareID)
+		}
+	}
+	return targets
 }
