@@ -244,88 +244,157 @@
       50% { box-shadow: 0 0 14px rgba(16, 185, 129, 0.35); }
     }
 
-    /* 管理后台宽幅双栏竖向菜单栏布局 */
-    .admin-container {
-      max-width: 1460px;
+    :root {
+      --apple-bg: #ffffff;
+      --apple-sidebar: rgba(245, 245, 247, 0.86);
+      --apple-card: #ffffff;
+      --apple-surface: #f5f5f7;
+      --apple-surface-hover: #ebebf0;
+      --apple-hairline: rgba(0, 0, 0, 0.08);
+      --apple-blue: #007aff;
+      --apple-blue-hover: #0066d6;
+      --apple-text: #1d1d1f;
+      --apple-text-secondary: #6e6e73;
+      --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.05);
     }
-    .admin-workspace {
-      display: flex;
-      align-items: stretch;
-      padding: 0 !important;
-      overflow: hidden;
-      min-height: 640px;
+    html.dark {
+      --apple-bg: #141416;
+      --apple-sidebar: rgba(28, 28, 30, 0.86);
+      --apple-card: #1c1c1e;
+      --apple-surface: #252528;
+      --apple-surface-hover: #323236;
+      --apple-hairline: rgba(255, 255, 255, 0.1);
+      --apple-blue: #0a84ff;
+      --apple-blue-hover: #409cff;
+      --apple-text: #f5f5f7;
+      --apple-text-secondary: #98989d;
+      --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
     }
-    .admin-sidebar {
-      width: 240px;
-      flex-shrink: 0;
-      background: var(--bg-subtle);
-      border-right: 1px solid var(--border-color);
-      padding: 1.5rem 0.85rem;
+    body {
+      background-color: var(--apple-bg);
+      color: var(--apple-text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      margin: 0;
+      min-height: 100vh;
     }
-    .admin-sidebar-sticky {
-      position: static;
+
+    /* 前后台一致的全高磨砂左侧边栏 + 右侧主舞台布局 */
+    .appstore-shell {
       display: flex;
       flex-direction: column;
-      gap: 1.15rem;
+      min-height: 100vh;
+    }
+    .appstore-sidebar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--apple-sidebar);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border-bottom: 1px solid var(--apple-hairline);
+      padding: 0.85rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .sidebar-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .brand-link {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      text-decoration: none;
+      color: inherit;
+    }
+    .brand-mark {
+      width: 2.15rem;
+      height: 2.15rem;
+      border-radius: 0.58rem;
+      background: linear-gradient(155deg, #2196f3 0%, #007aff 55%, #0051d5 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+    .brand-sub {
+      font-size: 0.7rem;
+      color: var(--apple-text-secondary);
+      line-height: 1.2;
+    }
+    .mobile-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .sidebar-nav-scroll {
+      display: flex;
+      flex-direction: row;
+      gap: 0.35rem;
+      overflow-x: auto;
+      padding-bottom: 0.15rem;
+      scrollbar-width: none;
+    }
+    .sidebar-nav-scroll::-webkit-scrollbar {
+      display: none;
     }
     .admin-nav-group {
       display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
+      flex-direction: row;
+      align-items: center;
+      gap: 0.35rem;
+      flex-shrink: 0;
     }
     .admin-nav-group-label {
-      font-size: 0.95rem;
-      font-weight: 700;
-      letter-spacing: 0.01em;
-      color: var(--text-main);
-      padding: 0 0.55rem 0.45rem;
-      margin-bottom: 0.2rem;
-      border-bottom: 1px solid var(--border-color);
-      line-height: 1.4;
+      display: none;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--apple-text-secondary);
+      letter-spacing: 0.02em;
+      padding: 0.35rem 0.65rem 0.25rem;
       user-select: none;
     }
-    .admin-sidebar .tab-btn {
-      width: 100%;
-      display: flex;
+    .appstore-sidebar .tab-btn {
+      display: inline-flex;
       align-items: center;
-      gap: 0.55rem;
-      padding: 0.56rem 0.75rem 0.56rem 1.05rem;
-      border-radius: 0.6rem;
-      border: 1px solid transparent;
-      border-bottom: none;
+      gap: 0.52rem;
+      padding: 0.46rem 0.72rem;
+      border-radius: 0.58rem;
+      border: none;
       background: transparent;
-      color: var(--text-muted);
-      font-size: 0.8125rem;
+      color: var(--apple-text);
+      font-size: 0.84rem;
       font-weight: 500;
       text-align: left;
       cursor: pointer;
-      transition: all 0.18s ease;
-      position: relative;
+      transition: background-color 0.15s ease, color 0.15s ease;
       white-space: nowrap;
+      flex-shrink: 0;
+      position: relative;
     }
-    .admin-sidebar .tab-btn:hover {
-      background: var(--bg-card);
-      color: var(--color-primary);
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+    .appstore-sidebar .tab-btn:hover {
+      background: rgba(120, 120, 128, 0.11);
     }
-    .admin-sidebar .tab-btn.active {
-      background: var(--color-primary-light);
-      color: var(--color-primary);
-      border-color: rgba(37, 99, 235, 0.18);
+    .appstore-sidebar .tab-btn.active {
+      background: rgba(0, 122, 255, 0.13);
+      color: var(--apple-blue);
       font-weight: 600;
-      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.1);
     }
-    .admin-sidebar .tab-btn.active::before {
-      content: '';
-      position: absolute;
-      left: 0;
-      top: 22%;
-      bottom: 22%;
-      width: 3px;
-      border-radius: 0 3px 3px 0;
-      background: var(--color-primary);
+    html.dark .appstore-sidebar .tab-btn.active {
+      background: rgba(10, 132, 255, 0.22);
     }
-    .admin-sidebar .tab-icon {
+    .appstore-sidebar .tab-icon {
       font-size: 0.92rem;
       line-height: 1;
       width: 1.15rem;
@@ -333,47 +402,103 @@
       flex-shrink: 0;
     }
     .admin-subnav {
-      display: flex;
+      display: none;
       flex-direction: column;
-      gap: 0.2rem;
-      margin: 0.15rem 0 0.1rem 1.55rem;
+      gap: 0.18rem;
+      margin: 0.15rem 0 0.15rem 1.45rem;
       padding-left: 0.65rem;
-      border-left: 1.5px solid var(--border-color);
+      border-left: 1.5px solid var(--apple-hairline);
     }
     .config-sub-btn {
       width: 100%;
       display: flex;
       align-items: center;
       gap: 0.45rem;
-      padding: 0.42rem 0.65rem;
+      padding: 0.4rem 0.65rem;
       border-radius: 0.5rem;
       border: none;
       background: transparent;
-      color: var(--text-muted);
+      color: var(--apple-text-secondary);
       font-size: 0.78rem;
       font-weight: 500;
       text-align: left;
       cursor: pointer;
-      transition: all 0.16s ease;
+      transition: all 0.15s ease;
       white-space: nowrap;
     }
     .config-sub-btn:hover {
-      background: var(--bg-card);
-      color: var(--color-primary);
+      background: rgba(120, 120, 128, 0.11);
+      color: var(--apple-text);
     }
     .config-sub-btn.active {
-      background: var(--color-primary-light);
-      color: var(--color-primary);
+      background: rgba(0, 122, 255, 0.13);
+      color: var(--apple-blue);
       font-weight: 600;
     }
     .config-inline-tabs {
-      display: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-bottom: 1rem;
+    }
+    .config-inline-tabs .config-sub-btn {
+      width: auto;
+      border: 1px solid var(--apple-hairline);
+      background: var(--apple-surface);
     }
     .config-inline-tabs .config-sub-btn.active {
-      background: var(--color-primary-light);
-      color: var(--color-primary);
-      border-color: var(--color-primary);
-      font-weight: 600;
+      border-color: var(--apple-blue);
+    }
+    .sidebar-footer {
+      display: none;
+    }
+    .util-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.42rem 0.65rem;
+      border-radius: 0.55rem;
+      border: 1px solid var(--apple-hairline);
+      background: var(--apple-card);
+      color: var(--apple-text);
+      font-size: 0.76rem;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+    }
+    .util-btn:hover {
+      background: var(--apple-surface-hover);
+    }
+    .util-btn-danger:hover {
+      color: #ef4444;
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+    .appstore-main {
+      flex: 1 1 0%;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .admin-stage-container {
+      width: 100%;
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 1.25rem 1.25rem 2.75rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .admin-content-panel {
+      flex: 1 1 0%;
+      min-width: 0;
+      padding: 1.4rem 1.5rem;
+      border-radius: 1rem;
+      border: 1px solid var(--apple-hairline);
+      background: var(--bg-card, var(--apple-card));
+      box-shadow: var(--apple-shadow-sm);
     }
     .config-shell {
       max-width: 48rem;
@@ -414,52 +539,65 @@
       flex-shrink: 0;
       cursor: pointer;
     }
-    .admin-content-panel {
-      flex: 1 1 0%;
-      min-width: 0;
-      padding: 1.5rem 1.75rem;
-      background: var(--bg-card);
-    }
-    @media (max-width: 900px) {
-      .admin-workspace {
-        flex-direction: column;
-        overflow: visible;
-      }
-      .admin-sidebar {
-        width: 100%;
-        border-right: none;
-        border-bottom: 1px solid var(--border-color);
-        padding: 0.75rem;
-      }
-      .admin-sidebar-sticky {
-        position: static;
+    @media (min-width: 768px) {
+      .appstore-shell {
         flex-direction: row;
-        flex-wrap: wrap;
-        gap: 0.4rem;
+      }
+      .appstore-sidebar {
+        width: 252px;
+        flex-shrink: 0;
+        height: 100vh;
+        position: sticky;
+        top: 0;
+        border-bottom: none;
+        border-right: 1px solid var(--apple-hairline);
+        padding: 1.25rem 0.9rem 1rem;
+        gap: 1rem;
+      }
+      .mobile-actions {
+        display: none;
+      }
+      .sidebar-nav-scroll {
+        flex: 1;
+        flex-direction: column;
+        overflow-y: auto;
+        overflow-x: hidden;
+        gap: 1.1rem;
       }
       .admin-nav-group {
-        display: contents;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.18rem;
       }
-      .admin-nav-group-label,
+      .admin-nav-group-label {
+        display: block;
+      }
+      .appstore-sidebar .tab-btn {
+        width: 100%;
+      }
       .admin-subnav {
-        display: none;
+        display: flex;
       }
       .config-inline-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.4rem;
-        margin-bottom: 1rem;
-      }
-      .admin-sidebar .tab-btn {
-        width: auto;
-        padding: 0.5rem 0.75rem;
-        font-size: 0.82rem;
-      }
-      .admin-sidebar .tab-btn.active::before {
         display: none;
       }
-      .admin-content-panel {
-        padding: 1rem;
+      .sidebar-footer {
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+        padding-top: 0.85rem;
+        border-top: 1px solid var(--apple-hairline);
+      }
+      .sidebar-footer-row {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+      }
+      .sidebar-footer-row .util-btn {
+        flex: 1;
+      }
+      .admin-stage-container {
+        padding: 1.75rem 2.25rem 2.75rem;
       }
     }
   </style>
@@ -467,100 +605,112 @@
 </head>
 
 <body>
+  <div class="appstore-shell">
 
-  <!-- Top Fixed Navbar -->
-  <header class="navbar">
-    <div class="container admin-container py-3 flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <a href="/admin.html" class="flex items-center gap-2.5" style="text-decoration: none; color: inherit;">
-          <div style="background: linear-gradient(135deg, #2563eb, #3b82f6); color: white; width: 2.35rem; height: 2.35rem; border-radius: 0.65rem; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.15rem; box-shadow: 0 4px 10px rgba(37, 99, 235, 0.3);">
-            SW
+    <!-- Left Frosted Sidebar (Aligned with Portal Layout) -->
+    <aside class="appstore-sidebar" id="adminTabs" aria-label="控制台菜单栏">
+      <div class="sidebar-top-row">
+        <a href="/admin.html" class="brand-link">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/>
+              <path d="M12 12l8-4.5"/>
+              <path d="M12 12v9"/>
+              <path d="M12 12L4 7.5"/>
+            </svg>
           </div>
           <div>
-            <div class="font-bold text-lg leading-tight tracking-tight">SoftWeb 控制台</div>
-            <div class="text-xs text-muted" style="font-size: 0.72rem;">局域网本地软件与文件管理</div>
+            <div class="brand-title">SoftWeb</div>
+            <div class="brand-sub">后台管理控制台</div>
           </div>
         </a>
-      </div>
 
-      <div class="flex items-center gap-2.5">
-        <button class="btn btn-secondary btn-sm flex items-center gap-1.5" onclick="toggleTheme()" style="border-radius: 0.55rem; padding: 0.4rem 0.8rem;">
-          <span>🌓</span> <span>主题</span>
-        </button>
-        <button class="btn btn-secondary btn-sm flex items-center gap-1.5" onclick="openChangePasswordModal()" style="border-radius: 0.55rem; padding: 0.4rem 0.8rem;">
-          <span>🔑</span> <span>修改密码</span>
-        </button>
-        <a href="/" class="btn btn-secondary btn-sm flex items-center gap-1.5" target="_blank" style="border-radius: 0.55rem; padding: 0.4rem 0.85rem;">
-          <span>🌐</span> <span>访问前台</span>
-        </a>
-        <button class="btn btn-danger btn-sm flex items-center gap-1.5" onclick="handleLogout()" style="border-radius: 0.55rem; padding: 0.4rem 0.85rem;">
-          <span>🚪</span> <span>退出登录</span>
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <main class="container admin-container py-6 flex-1">
-
-    <!-- Metrics Cards Row -->
-    <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
-      <div class="card p-4">
-        <div class="flex items-center justify-between text-xs text-muted mb-1">
-          <span>📦 软件总数</span>
-          <span id="statActiveSoftwareSub" class="badge badge-primary" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">前台: -</span>
+        <div class="mobile-actions">
+          <button type="button" class="util-btn" onclick="toggleTheme()" title="切换外观">🌓</button>
+          <a href="/" class="util-btn" title="返回前台商店">🏠</a>
+          <button type="button" class="util-btn" onclick="openChangePasswordModal()" title="修改密码">🔑</button>
+          <button type="button" class="util-btn util-btn-danger" onclick="handleLogout()" title="退出登录">🚪</button>
         </div>
-        <div class="text-2xl font-bold text-primary" id="statSoftwareCount">-</div>
       </div>
-      <div class="card p-4">
-        <div class="flex items-center justify-between text-xs text-muted mb-1">
-          <span>💾 版本包总数</span>
-          <span id="statNormalPackageSub" class="badge badge-success" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">正常: -</span>
-        </div>
-        <div class="text-2xl font-bold text-success" id="statPackageCount">-</div>
-      </div>
-      <div class="card p-4">
-        <div class="text-xs text-muted mb-1">🗂️ 启用分类</div>
-        <div class="text-2xl font-bold" id="statCategoryCount">-</div>
-      </div>
-      <div class="card p-4">
-        <div class="text-xs text-muted mb-1">📥 累计下载量</div>
-        <div class="text-2xl font-bold text-warning" id="statTotalDownloads">-</div>
-      </div>
-      <div class="card p-4">
-        <div class="text-xs text-muted mb-1">📊 正常文件总容量</div>
-        <div class="text-2xl font-bold" id="statTotalSize">-</div>
-      </div>
-    </div>
 
-    <!-- Main Vertical Sidebar Workspace -->
-    <div class="card admin-workspace">
-      <aside class="admin-sidebar" id="adminTabs" aria-label="控制台菜单栏">
-        <div class="admin-sidebar-sticky">
-          <div class="admin-nav-group">
-            <div class="admin-nav-group-label">资产与内容</div>
-            <button class="tab-btn active" data-tab="software" onclick="switchTab('software', this)"><span class="tab-icon">📦</span><span>软件管理</span></button>
-            <button class="tab-btn" data-tab="packages" onclick="switchTab('packages', this)"><span class="tab-icon">🚀</span><span>版本包上传与管理</span></button>
-            <button class="tab-btn" data-tab="health" onclick="switchTab('health', this)"><span class="tab-icon">🔍</span><span>本地文件健康体检</span></button>
-            <button class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)"><span class="tab-icon">🗂️</span><span>分类管理</span></button>
-            <button class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)"><span class="tab-icon">📢</span><span>公告管理</span></button>
+      <div class="sidebar-nav-scroll">
+        <div class="admin-nav-group">
+          <div class="admin-nav-group-label">资产与内容</div>
+          <button type="button" class="tab-btn active" data-tab="software" onclick="switchTab('software', this)"><span class="tab-icon">📦</span><span>软件管理</span></button>
+          <button type="button" class="tab-btn" data-tab="packages" onclick="switchTab('packages', this)"><span class="tab-icon">🚀</span><span>版本包上传与管理</span></button>
+          <button type="button" class="tab-btn" data-tab="health" onclick="switchTab('health', this)"><span class="tab-icon">🔍</span><span>本地文件健康体检</span></button>
+          <button type="button" class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)"><span class="tab-icon">🗂️</span><span>分类管理</span></button>
+          <button type="button" class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)"><span class="tab-icon">📢</span><span>公告管理</span></button>
+        </div>
+        <div class="admin-nav-group">
+          <div class="admin-nav-group-label">自动化与系统</div>
+          <button type="button" class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)"><span class="tab-icon">🔄</span><span>自动化同步大盘</span></button>
+          <button type="button" class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)"><span class="tab-icon">📜</span><span>日志与审计中心</span></button>
+          <button type="button" class="tab-btn" data-tab="config" onclick="switchTab('config', this)"><span class="tab-icon">⚙️</span><span>系统配置中心</span></button>
+          <div id="configSidebarSubmenu" class="admin-subnav" aria-label="系统配置子分类">
+            <button type="button" class="config-sub-btn" data-config-sub="sync" onclick="switchConfigSubTab('sync')"><span>⏰</span><span>同步与调度</span></button>
+            <button type="button" class="config-sub-btn" data-config-sub="sources" onclick="switchConfigSubTab('sources')"><span>🌐</span><span>官方数据源</span></button>
+            <button type="button" class="config-sub-btn" data-config-sub="portal" onclick="switchConfigSubTab('portal')"><span>🖥️</span><span>前台展示策略</span></button>
+            <button type="button" class="config-sub-btn" data-config-sub="notify" onclick="switchConfigSubTab('notify')"><span>🔔</span><span>告警通知</span></button>
           </div>
-          <div class="admin-nav-group">
-            <div class="admin-nav-group-label">自动化与系统</div>
-            <button class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)"><span class="tab-icon">🔄</span><span>自动化同步大盘</span></button>
-            <button class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)"><span class="tab-icon">📜</span><span>日志与审计中心</span></button>
-            <button class="tab-btn" data-tab="config" onclick="switchTab('config', this)"><span class="tab-icon">⚙️</span><span>系统配置中心</span></button>
-            <div id="configSidebarSubmenu" class="admin-subnav" aria-label="系统配置子分类">
-              <button type="button" class="config-sub-btn" data-config-sub="sync" onclick="switchConfigSubTab('sync')"><span>⏰</span><span>同步与调度</span></button>
-              <button type="button" class="config-sub-btn" data-config-sub="sources" onclick="switchConfigSubTab('sources')"><span>🌐</span><span>官方数据源</span></button>
-              <button type="button" class="config-sub-btn" data-config-sub="portal" onclick="switchConfigSubTab('portal')"><span>🖥️</span><span>前台展示策略</span></button>
-              <button type="button" class="config-sub-btn" data-config-sub="notify" onclick="switchConfigSubTab('notify')"><span>🔔</span><span>告警通知</span></button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-footer-row">
+          <button type="button" class="util-btn" onclick="toggleTheme()" title="切换亮色 / 暗黑模式">
+            <span>🌓</span> <span>外观</span>
+          </button>
+          <a href="/" class="util-btn" title="切换回局域网软件商店前台">
+            <span>🌐</span> <span>软件商店</span>
+          </a>
+        </div>
+        <div class="sidebar-footer-row">
+          <button type="button" class="util-btn" onclick="openChangePasswordModal()" title="修改管理员登录密码">
+            <span>🔑</span> <span>改密</span>
+          </button>
+          <button type="button" class="util-btn util-btn-danger" onclick="handleLogout()" title="退出控制台登录">
+            <span>🚪</span> <span>退出</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Main Stage -->
+    <main class="appstore-main">
+      <div class="admin-stage-container">
+
+        <!-- Metrics Cards Row -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5 mb-5">
+          <div class="card p-4">
+            <div class="flex items-center justify-between text-xs text-muted mb-1">
+              <span>📦 软件总数</span>
+              <span id="statActiveSoftwareSub" class="badge badge-primary" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">前台: -</span>
             </div>
+            <div class="text-2xl font-bold text-primary" id="statSoftwareCount">-</div>
+          </div>
+          <div class="card p-4">
+            <div class="flex items-center justify-between text-xs text-muted mb-1">
+              <span>💾 版本包总数</span>
+              <span id="statNormalPackageSub" class="badge badge-success" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">正常: -</span>
+            </div>
+            <div class="text-2xl font-bold text-success" id="statPackageCount">-</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs text-muted mb-1">🗂️ 启用分类</div>
+            <div class="text-2xl font-bold" id="statCategoryCount">-</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs text-muted mb-1">📥 累计下载量</div>
+            <div class="text-2xl font-bold text-warning" id="statTotalDownloads">-</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs text-muted mb-1">📊 正常文件总容量</div>
+            <div class="text-2xl font-bold" id="statTotalSize">-</div>
           </div>
         </div>
-      </aside>
 
-      <section class="admin-content-panel">
-
+        <section class="admin-content-panel">
 
       <!-- Tab 1: 软件管理 -->
       <div id="tab-software" class="tab-content">
@@ -1368,11 +1518,12 @@
         </div>
       </div>
 
-      </section>
-    </div>
+        </section>
 
+      </div>
+    </main>
 
-  </main>
+  </div>
 
   <!-- Software Edit/Create Modal -->
   <div id="softwareModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100010;">

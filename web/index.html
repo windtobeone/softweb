@@ -1694,7 +1694,7 @@
               <span>${dlText}</span>
             </div>
           </div>
-          <a href="/?id=${sw.id}" class="get-pill-btn" onclick="if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey){event.preventDefault();openSoftwareDetail(${sw.id});}">获取</a>
+          <a href="/?id=${sw.id}" class="get-pill-btn" onclick="if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey){event.preventDefault();openSoftwareDetail(${sw.id});}">下载</a>
         `;
         grid.appendChild(row);
       });
@@ -1837,7 +1837,7 @@
           document.getElementById('detailInfoSize').innerText = latestPkg.size || '-';
           quickDl.innerHTML = `
             <a href="/api/v1/package/local-download?package_id=${latestPkg.id}" class="apple-btn-primary">
-              <span>获取最新版本</span> <span style="opacity: 0.85; font-size: 0.78rem;">(${escapeHtml(latestPkg.version)})</span>
+              <span>下载最新版本</span> <span style="opacity: 0.85; font-size: 0.78rem;">(${escapeHtml(latestPkg.version)})</span>
             </a>
           `;
           renderDetailOSSummary(sw);
