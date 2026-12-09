@@ -243,6 +243,135 @@
       0%, 100% { box-shadow: 0 0 0 rgba(16, 185, 129, 0); }
       50% { box-shadow: 0 0 14px rgba(16, 185, 129, 0.35); }
     }
+
+    /* 管理后台宽幅双栏竖向菜单栏布局 */
+    .admin-container {
+      max-width: 1460px;
+    }
+    .admin-workspace {
+      display: flex;
+      align-items: stretch;
+      padding: 0 !important;
+      overflow: hidden;
+      min-height: 640px;
+    }
+    .admin-sidebar {
+      width: 232px;
+      flex-shrink: 0;
+      background: var(--bg-subtle);
+      border-right: 1px solid var(--border-color);
+      padding: 1.15rem 0.75rem;
+    }
+    .admin-sidebar-sticky {
+      position: sticky;
+      top: 5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+    .admin-nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .admin-nav-group-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      padding: 0.2rem 0.75rem 0.35rem;
+      text-transform: uppercase;
+      user-select: none;
+    }
+    .admin-sidebar .tab-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.68rem 0.85rem;
+      border-radius: 0.65rem;
+      border: 1px solid transparent;
+      border-bottom: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.875rem;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      position: relative;
+      white-space: nowrap;
+    }
+    .admin-sidebar .tab-btn:hover {
+      background: var(--bg-card);
+      color: var(--color-primary);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+    }
+    .admin-sidebar .tab-btn.active {
+      background: var(--color-primary-light);
+      color: var(--color-primary);
+      border-color: rgba(37, 99, 235, 0.18);
+      font-weight: 600;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.1);
+    }
+    .admin-sidebar .tab-btn.active::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 22%;
+      bottom: 22%;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--color-primary);
+    }
+    .admin-sidebar .tab-icon {
+      font-size: 1rem;
+      line-height: 1;
+      width: 1.25rem;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .admin-content-panel {
+      flex: 1 1 0%;
+      min-width: 0;
+      padding: 1.5rem 1.75rem;
+      background: var(--bg-card);
+    }
+    @media (max-width: 900px) {
+      .admin-workspace {
+        flex-direction: column;
+        overflow: visible;
+      }
+      .admin-sidebar {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid var(--border-color);
+        padding: 0.75rem;
+      }
+      .admin-sidebar-sticky {
+        position: static;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+      }
+      .admin-nav-group {
+        display: contents;
+      }
+      .admin-nav-group-label {
+        display: none;
+      }
+      .admin-sidebar .tab-btn {
+        width: auto;
+        padding: 0.5rem 0.75rem;
+        font-size: 0.82rem;
+      }
+      .admin-sidebar .tab-btn.active::before {
+        display: none;
+      }
+      .admin-content-panel {
+        padding: 1rem;
+      }
+    }
   </style>
 
 </head>
@@ -251,7 +380,7 @@
 
   <!-- Top Fixed Navbar -->
   <header class="navbar">
-    <div class="container py-3 flex items-center justify-between">
+    <div class="container admin-container py-3 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <a href="/admin.html" class="flex items-center gap-2.5" style="text-decoration: none; color: inherit;">
           <div style="background: linear-gradient(135deg, #2563eb, #3b82f6); color: white; width: 2.35rem; height: 2.35rem; border-radius: 0.65rem; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.15rem; box-shadow: 0 4px 10px rgba(37, 99, 235, 0.3);">
@@ -281,7 +410,7 @@
     </div>
   </header>
 
-  <main class="container py-6 flex-1">
+  <main class="container admin-container py-6 flex-1">
 
     <!-- Metrics Cards Row -->
     <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
@@ -313,18 +442,28 @@
       </div>
     </div>
 
-    <!-- Main Navigation Tabs -->
-    <div class="card p-6">
-      <div class="tabs mb-6" id="adminTabs">
-        <button class="tab-btn active" data-tab="software" onclick="switchTab('software', this)">📦 软件管理</button>
-        <button class="tab-btn" data-tab="packages" onclick="switchTab('packages', this)">🚀 版本包上传与管理</button>
-        <button class="tab-btn" data-tab="health" onclick="switchTab('health', this)">🔍 本地文件健康体检</button>
-        <button class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)">🗂️ 分类管理</button>
-        <button class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)">📢 公告管理</button>
-        <button class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)">🔄 自动化同步大盘</button>
-        <button class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)">📜 日志与审计中心</button>
-        <button class="tab-btn" data-tab="config" onclick="switchTab('config', this)">⚙️ 系统配置中心</button>
-      </div>
+    <!-- Main Vertical Sidebar Workspace -->
+    <div class="card admin-workspace">
+      <aside class="admin-sidebar" id="adminTabs" aria-label="控制台菜单栏">
+        <div class="admin-sidebar-sticky">
+          <div class="admin-nav-group">
+            <div class="admin-nav-group-label">资产与内容</div>
+            <button class="tab-btn active" data-tab="software" onclick="switchTab('software', this)"><span class="tab-icon">📦</span><span>软件管理</span></button>
+            <button class="tab-btn" data-tab="packages" onclick="switchTab('packages', this)"><span class="tab-icon">🚀</span><span>版本包上传与管理</span></button>
+            <button class="tab-btn" data-tab="health" onclick="switchTab('health', this)"><span class="tab-icon">🔍</span><span>本地文件健康体检</span></button>
+            <button class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)"><span class="tab-icon">🗂️</span><span>分类管理</span></button>
+            <button class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)"><span class="tab-icon">📢</span><span>公告管理</span></button>
+          </div>
+          <div class="admin-nav-group">
+            <div class="admin-nav-group-label">自动化与系统</div>
+            <button class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)"><span class="tab-icon">🔄</span><span>自动化同步大盘</span></button>
+            <button class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)"><span class="tab-icon">📜</span><span>日志与审计中心</span></button>
+            <button class="tab-btn" data-tab="config" onclick="switchTab('config', this)"><span class="tab-icon">⚙️</span><span>系统配置中心</span></button>
+          </div>
+        </div>
+      </aside>
+
+      <section class="admin-content-panel">
 
 
       <!-- Tab 1: 软件管理 -->
@@ -1114,6 +1253,7 @@
         </form>
       </div>
 
+      </section>
     </div>
 
 
