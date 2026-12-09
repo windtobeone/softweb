@@ -43,6 +43,135 @@
     .pill-tab {
       transition: all 0.15s ease;
     }
+    /* Two-Column Portal Layout (Left Categories + Right Software Grid) */
+    .catalog-layout {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      align-items: stretch;
+    }
+    .category-sidebar {
+      width: 100%;
+      padding: 0.9rem;
+      border-radius: 0.95rem;
+    }
+    .category-sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 0.25rem 0.65rem 0.25rem;
+      margin-bottom: 0.6rem;
+      border-bottom: 1px solid var(--border-color);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .category-list {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+    .cat-nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.52rem 0.78rem;
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--text-main);
+      background: transparent;
+      border: 1px solid var(--border-color);
+      border-radius: 0.65rem;
+      cursor: pointer;
+      transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+      text-align: left;
+      user-select: none;
+    }
+    .cat-nav-item:hover {
+      background: var(--bg-subtle);
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+    }
+    .cat-nav-item.active {
+      background: var(--color-primary);
+      color: #ffffff;
+      border-color: var(--color-primary);
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+    }
+    .cat-nav-item .cat-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .cat-nav-item .badge-count {
+      font-size: 0.72rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      padding: 0.08rem 0.45rem;
+      border-radius: 9999px;
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .cat-nav-item.active .badge-count {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+    }
+    .software-main {
+      flex: 1 1 0%;
+      min-width: 0;
+    }
+    .software-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.65rem;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .software-grid {
+      display: grid;
+      grid-template-columns: repeat(1, minmax(0, 1fr));
+      gap: 1.15rem;
+    }
+    @media (min-width: 640px) {
+      .software-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media (min-width: 768px) {
+      .catalog-layout {
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 1.5rem;
+      }
+      .category-sidebar {
+        width: 230px;
+        flex-shrink: 0;
+        position: sticky;
+        top: 4.85rem;
+      }
+      .category-list {
+        flex-direction: column;
+        flex-wrap: nowrap;
+        gap: 0.35rem;
+      }
+      .cat-nav-item {
+        width: 100%;
+        border-color: transparent;
+      }
+      .cat-nav-item:hover {
+        border-color: transparent;
+      }
+    }
+    @media (min-width: 1024px) {
+      .software-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
   </style>
 </head>
 <body>
@@ -92,37 +221,55 @@
   <main class="container flex-1" style="padding-top: 0.75rem; padding-bottom: 2rem;">
 
     <!-- Notice Banner -->
-    <div id="noticeBanner" class="card px-4 py-2.5 mb-7 flex items-center gap-3" style="display: none; background: var(--color-primary-light); border-color: rgba(37, 99, 235, 0.25); border-radius: 0.75rem;">
+    <div id="noticeBanner" class="card px-4 py-2.5 mb-5 flex items-center gap-3" style="display: none; background: var(--color-primary-light); border-color: rgba(37, 99, 235, 0.25); border-radius: 0.75rem;">
       <span style="font-size: 1.15rem; flex-shrink: 0;">📢</span>
       <div id="noticeContent" class="text-xs sm:text-sm font-medium flex-1 text-primary"></div>
     </div>
 
-    <!-- Category Filter Tabs (Pill Capsule Style) -->
-    <div class="mb-6 flex items-center justify-between flex-wrap gap-3">
-      <div class="flex items-center gap-2 flex-wrap" id="categoryTabs">
-        <button class="pill-tab active" data-id="0" onclick="selectCategory(0, this)">
-          <span>全部软件</span>
-          <span class="badge-count" id="count-all">0</span>
-        </button>
-      </div>
-      <div class="text-xs text-muted font-mono" id="totalResultSummary">
-        共加载 0 款可用软件
-      </div>
-    </div>
+    <!-- Two-Column Catalog Workspace: Left Categories + Right Software -->
+    <div class="catalog-layout">
 
-    <!-- Software Grid -->
-    <div id="softwareGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-      <!-- Skeleton Loaders or Dynamic Cards -->
-    </div>
+      <!-- Left Sidebar: Software Categories -->
+      <aside class="category-sidebar card" aria-label="软件分类">
+        <div class="category-sidebar-header">
+          <span>软件分类</span>
+          <span style="font-size: 0.72rem; opacity: 0.75;">目录筛选</span>
+        </div>
+        <nav class="category-list" id="categoryTabs">
+          <button type="button" class="cat-nav-item active" data-id="0" data-name="全部软件" onclick="selectCategory(0, this)">
+            <span class="cat-name">全部软件</span>
+            <span class="badge-count" id="count-all">0</span>
+          </button>
+        </nav>
+      </aside>
 
-    <!-- Empty State -->
-    <div id="emptyState" class="card p-10 text-center" style="display: none; margin-top: 1.5rem; border-radius: 1rem;">
-      <div style="font-size: 3.5rem; margin-bottom: 0.8rem;">🔍</div>
-      <div class="text-lg font-bold mb-1">未找到匹配的软件资源</div>
-      <div class="text-sm text-muted mb-4" id="emptyStateDesc">请尝试更换搜索关键字或切换分类筛选</div>
-      <button type="button" class="btn btn-secondary btn-sm" onclick="clearSearch()" style="border-radius: 0.5rem; padding: 0.45rem 1.2rem;">
-        🔄 重置搜索筛选
-      </button>
+      <!-- Right Main Content: Software Toolbar, Grid & Empty State -->
+      <section class="software-main">
+        <div class="software-toolbar">
+          <div class="flex items-center gap-2">
+            <h2 id="currentCategoryTitle" class="text-base font-bold">全部软件</h2>
+          </div>
+          <div class="text-xs text-muted font-mono" id="totalResultSummary">
+            共加载 0 款可用软件
+          </div>
+        </div>
+
+        <!-- Software Grid -->
+        <div id="softwareGrid" class="software-grid">
+          <!-- Skeleton Loaders or Dynamic Cards -->
+        </div>
+
+        <!-- Empty State -->
+        <div id="emptyState" class="card p-10 text-center" style="display: none; margin-top: 0.5rem; border-radius: 1rem;">
+          <div style="font-size: 3.5rem; margin-bottom: 0.8rem;">🔍</div>
+          <div class="text-lg font-bold mb-1">未找到匹配的软件资源</div>
+          <div class="text-sm text-muted mb-4" id="emptyStateDesc">请尝试更换搜索关键字或切换分类筛选</div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="clearSearch()" style="border-radius: 0.5rem; padding: 0.45rem 1.2rem;">
+            🔄 重置搜索筛选
+          </button>
+        </div>
+      </section>
+
     </div>
 
   </main>
@@ -140,11 +287,11 @@
     let currentCategoryId = 0;
     let searchKeyword = '';
 
-    // Render 8 Skeleton Loading Cards
+    // Render 6 Skeleton Loading Cards
     function renderSkeletons() {
       const grid = document.getElementById('softwareGrid');
       let html = '';
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 6; i++) {
         html += `
           <div class="card p-5 flex flex-col justify-between" style="min-height: 180px;">
             <div>
@@ -207,9 +354,11 @@
       const clearBtn = document.getElementById('clearSearchBtn');
       if (clearBtn) clearBtn.style.display = 'none';
 
-      document.querySelectorAll('#categoryTabs .pill-tab').forEach(b => {
+      document.querySelectorAll('#categoryTabs .cat-nav-item').forEach(b => {
         b.classList.toggle('active', b.dataset.id === '0');
       });
+      const titleEl = document.getElementById('currentCategoryTitle');
+      if (titleEl) titleEl.innerText = '全部软件';
       renderSoftwares();
     }
 
@@ -238,9 +387,11 @@
           const tabs = document.getElementById('categoryTabs');
           res.data.forEach(cat => {
             const btn = document.createElement('button');
-            btn.className = 'pill-tab';
+            btn.type = 'button';
+            btn.className = 'cat-nav-item';
             btn.dataset.id = cat.id;
-            btn.innerHTML = `<span>${escapeHtml(cat.name)}</span><span class="badge-count" id="count-cat-${cat.id}">0</span>`;
+            btn.dataset.name = cat.name;
+            btn.innerHTML = `<span class="cat-name">${escapeHtml(cat.name)}</span><span class="badge-count" id="count-cat-${cat.id}">0</span>`;
             btn.onclick = () => selectCategory(cat.id, btn);
             tabs.appendChild(btn);
           });
@@ -252,8 +403,12 @@
 
     function selectCategory(id, btn) {
       currentCategoryId = id;
-      document.querySelectorAll('#categoryTabs .pill-tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('#categoryTabs .cat-nav-item').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      const titleEl = document.getElementById('currentCategoryTitle');
+      if (titleEl) {
+        titleEl.innerText = btn.dataset.name || '全部软件';
+      }
       renderSoftwares();
     }
 
@@ -277,7 +432,7 @@
         catCounts[sw.category_id] = (catCounts[sw.category_id] || 0) + 1;
       });
 
-      document.querySelectorAll('#categoryTabs .pill-tab').forEach(tab => {
+      document.querySelectorAll('#categoryTabs .cat-nav-item').forEach(tab => {
         const id = parseInt(tab.dataset.id, 10);
         if (id === 0) return;
         const count = catCounts[id] || 0;
@@ -287,7 +442,7 @@
         if (count === 0 && currentCategoryId !== id) {
           tab.style.display = 'none';
         } else {
-          tab.style.display = 'inline-flex';
+          tab.style.display = 'flex';
         }
       });
     }
