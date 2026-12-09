@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -184,12 +185,26 @@ func (h *PackageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	softwareIDStr := r.FormValue("software_id")
-	softwareID, err := strconv.ParseInt(softwareIDStr, 10, 64)
-	if err != nil || softwareID <= 0 {
-		BadRequest(w, "软件ID不能为空且必须为正整数")
+	softwareIDStr := strings.TrimSpace(r.FormValue("software_id"))
+	var softwareID int64
+	if softwareIDStr != "" && softwareIDStr != "0" {
+		parsedID, err := strconv.ParseInt(softwareIDStr, 10, 64)
+		if err != nil || parsedID <= 0 {
+			BadRequest(w, "软件ID格式无效")
+			return
+		}
+		softwareID = parsedID
+	}
+
+	softwareName := strings.TrimSpace(r.FormValue("software_name"))
+	if softwareID <= 0 && softwareName == "" {
+		BadRequest(w, "请选择已有软件或填写新软件名称")
 		return
 	}
+	categoryID, _ := strconv.ParseInt(strings.TrimSpace(r.FormValue("category_id")), 10, 64)
+	softwareIcon := strings.TrimSpace(r.FormValue("software_icon"))
+	softwareDesc := strings.TrimSpace(r.FormValue("software_desc"))
+	softwareRemark := strings.TrimSpace(r.FormValue("software_remark"))
 
 	version := strings.TrimSpace(r.FormValue("version"))
 	if version == "" {
@@ -223,12 +238,28 @@ func (h *PackageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = file.Close()
 
-	createdPkg, err := h.packageService.UploadAndCreate(
-		header, softwareID, version, osName, arch, tagType, changelog, publishTime,
-	)
+	createdPkg, err := h.packageService.UploadAndCreate(service.UploadPackageInput{
+		FileHeader:     header,
+		SoftwareID:     softwareID,
+		SoftwareName:   softwareName,
+		CategoryID:     categoryID,
+		SoftwareIcon:   softwareIcon,
+		SoftwareDesc:   softwareDesc,
+		SoftwareRemark: softwareRemark,
+		Version:        version,
+		OS:             osName,
+		Arch:           arch,
+		TagType:        tagType,
+		Changelog:      changelog,
+		PublishTime:    publishTime,
+	})
 	if err != nil {
 		ServerError(w, err.Error())
 		return
+	}
+
+	if h.softwareService != nil && createdPkg != nil && createdPkg.SoftwareID > 0 {
+		go h.softwareService.EnsureSoftwareIcon(context.Background(), createdPkg.SoftwareID)
 	}
 
 	SuccessMsg(w, "安装包上传并入库成功", createdPkg)
@@ -465,6 +496,7 @@ func (h *PackageHandler) ImportLocal(w http.ResponseWriter, r *http.Request) {
 
 	successList := make([]*model.Package, 0)
 	errorsList := make([]string, 0)
+	seenSoftIDs := make(map[int64]bool)
 
 	for _, item := range req.Items {
 		pkg, err := h.packageService.ImportLocalFile(item)
@@ -472,7 +504,22 @@ func (h *PackageHandler) ImportLocal(w http.ResponseWriter, r *http.Request) {
 			errorsList = append(errorsList, fmt.Sprintf("[%s]: %v", item.AbsolutePath, err))
 		} else {
 			successList = append(successList, pkg)
+			if pkg != nil && pkg.SoftwareID > 0 {
+				seenSoftIDs[pkg.SoftwareID] = true
+			}
 		}
+	}
+
+	if h.softwareService != nil && len(seenSoftIDs) > 0 {
+		ids := make([]int64, 0, len(seenSoftIDs))
+		for swID := range seenSoftIDs {
+			ids = append(ids, swID)
+		}
+		go func(targetIDs []int64) {
+			for _, swID := range targetIDs {
+				h.softwareService.EnsureSoftwareIcon(context.Background(), swID)
+			}
+		}(ids)
 	}
 
 	SuccessMsg(w, fmt.Sprintf("批量导入完成：成功 %d 个，失败 %d 个", len(successList), len(errorsList)), map[string]interface{}{

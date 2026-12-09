@@ -403,6 +403,49 @@ func (s *SoftwareService) cleanupUnusedLocalIcon(iconPath string, excludeSoftwar
 	}
 }
 
+func (s *SoftwareService) resolveAndPersistIconForRow(ctx context.Context, id int64, name, curIcon, source, srcSoftID string) bool {
+	if s == nil || s.db == nil || s.iconResolver == nil {
+		return false
+	}
+	var osName string
+	_ = s.db.QueryRow(`SELECT COALESCE(os, '') FROM tool_package WHERE software_id = ? LIMIT 1`, id).Scan(&osName)
+
+	resolved := s.iconResolver.ResolveAndCacheIcon(ctx, IconLookupInput{
+		DirectIconURL:    curIcon,
+		SoftwareName:     name,
+		Source:           source,
+		SourceSoftwareID: srcSoftID,
+		OS:               osName,
+	})
+	if resolved != "" && resolved != curIcon {
+		if _, err := s.db.Exec(`UPDATE tool_software SET icon = ? WHERE id = ?`, resolved, id); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// EnsureSoftwareIcon 对单个软件执行图标本地化或按名称自动补图（已有本地图标则直接跳过）。
+func (s *SoftwareService) EnsureSoftwareIcon(ctx context.Context, softwareID int64) {
+	if s == nil || s.db == nil || s.iconResolver == nil || softwareID <= 0 {
+		return
+	}
+	var name, icon, source, srcSoftID string
+	err := s.db.QueryRow(`
+		SELECT name, COALESCE(icon, ''), COALESCE(source, ''), COALESCE(source_software_id, '')
+		FROM tool_software WHERE id = ? LIMIT 1
+	`, softwareID).Scan(&name, &icon, &source, &srcSoftID)
+	if err != nil {
+		return
+	}
+	if strings.HasPrefix(icon, IconRoutePrefix) {
+		return
+	}
+	if s.resolveAndPersistIconForRow(ctx, softwareID, name, icon, source, srcSoftID) {
+		log.Printf("[IconEnsure] 🖼️ 已为软件 [%s] (ID=%d) 自动补全/本地化图标", name, softwareID)
+	}
+}
+
 // BackfillMissingIcons 扫描未本地化（空或仍为外网 http 链接）的软件记录，通过多级图标流水线补全并缓存到本地。
 func (s *SoftwareService) BackfillMissingIcons(ctx context.Context) (int, int) {
 	if s == nil || s.db == nil || s.iconResolver == nil {
@@ -437,23 +480,9 @@ func (s *SoftwareService) BackfillMissingIcons(ctx context.Context) (int, int) {
 		if ctx != nil && ctx.Err() != nil {
 			break
 		}
-		var osName string
-		_ = s.db.QueryRow(`SELECT COALESCE(os, '') FROM tool_package WHERE software_id = ? LIMIT 1`, item.id).Scan(&osName)
-
-		resolved := s.iconResolver.ResolveAndCacheIcon(ctx, IconLookupInput{
-			DirectIconURL:    item.icon,
-			SoftwareName:     item.name,
-			Source:           item.source,
-			SourceSoftwareID: item.srcSoftID,
-			OS:               osName,
-		})
-		if resolved != "" && resolved != item.icon {
-			if _, err := s.db.Exec(`UPDATE tool_software SET icon = ? WHERE id = ?`, resolved, item.id); err == nil {
-				updated++
-			} else {
-				failed++
-			}
-		} else if resolved == "" {
+		if s.resolveAndPersistIconForRow(ctx, item.id, item.name, item.icon, item.source, item.srcSoftID) {
+			updated++
+		} else {
 			failed++
 		}
 	}

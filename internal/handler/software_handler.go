@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"softweb/internal/model"
 	"softweb/internal/service"
@@ -99,6 +101,9 @@ func (h *SoftwareHandler) Create(w http.ResponseWriter, r *http.Request) {
 		ServerError(w, err.Error())
 		return
 	}
+	if created != nil && (strings.TrimSpace(created.Icon) == "" || strings.HasPrefix(strings.TrimSpace(created.Icon), "http://") || strings.HasPrefix(strings.TrimSpace(created.Icon), "https://")) {
+		go h.softwareService.EnsureSoftwareIcon(context.Background(), created.ID)
+	}
 	SuccessMsg(w, "软件创建成功", created)
 }
 
@@ -116,6 +121,9 @@ func (h *SoftwareHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err := h.softwareService.Update(&sw); err != nil {
 		ServerError(w, err.Error())
 		return
+	}
+	if strings.TrimSpace(sw.Icon) == "" || strings.HasPrefix(strings.TrimSpace(sw.Icon), "http://") || strings.HasPrefix(strings.TrimSpace(sw.Icon), "https://") {
+		go h.softwareService.EnsureSoftwareIcon(context.Background(), sw.ID)
 	}
 	SuccessMsg(w, "软件更新成功", nil)
 }

@@ -1409,7 +1409,7 @@
           </div>
           <div>
             <label class="form-label font-semibold text-xs mb-1.5 block">最新版本号</label>
-            <input type="text" id="swFormLatestVer" class="form-input w-full" placeholder="如：v1.85.0" style="padding: 0.55rem 0.75rem;">
+            <input type="text" id="swFormLatestVer" class="form-input w-full" placeholder="上传包后自动计算（可留空）" style="padding: 0.55rem 0.75rem;">
           </div>
         </div>
 
@@ -1449,27 +1449,64 @@
 
   <!-- Upload Package Modal -->
   <div id="uploadPackageModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100000;">
-    <div class="modal-content" style="max-width: 48rem; width: 94%; border-radius: 1.15rem; padding: 2rem; box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12);">
+    <div class="modal-content" style="max-width: 50rem; width: 94%; border-radius: 1.15rem; padding: 2rem; box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12);">
       <div class="flex items-center justify-between pb-3.5 mb-5 border-b" style="border-color: var(--border-color);">
-        <h3 class="text-lg font-bold">本地上传软件包</h3>
+        <h3 class="text-lg font-bold" id="uploadPackageModalTitle">本地上传软件包</h3>
         <button class="btn btn-secondary btn-sm" style="border-radius: 0.5rem; padding: 0.25rem 0.6rem;" onclick="closeModal('uploadPackageModal')">✕</button>
       </div>
 
-      <form id="pkgUploadForm" onsubmit="handlePackageUpload(event)" class="flex flex-col gap-4" style="gap: 1.15rem;">
-        <!-- Row 1: 关联软件 * | 选择物理文件 * -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <form id="pkgUploadForm" onsubmit="handlePackageUpload(event)" class="flex flex-col gap-4" style="gap: 1.05rem;">
+        <!-- Mode Switcher & File Picker -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
           <div>
-            <label class="form-label font-semibold text-xs mb-1.5 block">关联软件 *</label>
+            <label class="form-label font-semibold text-xs mb-1.5 block">归属方式 *</label>
             <div class="flex items-center gap-2">
-              <select id="pkgFormSoftware" class="form-select flex-1" required style="padding: 0.55rem 0.75rem;"></select>
-              <button type="button" class="btn btn-secondary btn-sm flex items-center gap-1" style="white-space: nowrap; border-radius: 0.6rem; padding: 0.55rem 0.95rem; font-size: 0.85rem;" onclick="quickOpenSoftwareModalFromUpload()">
-                <span>➕</span> 新建软件
-              </button>
+              <button type="button" id="pkgModeExistingBtn" class="btn btn-primary btn-sm flex-1" style="padding: 0.52rem 0.75rem; border-radius: 0.6rem;" onclick="setUploadPackageMode('existing')">选择已有软件</button>
+              <button type="button" id="pkgModeNewBtn" class="btn btn-secondary btn-sm flex-1" style="padding: 0.52rem 0.75rem; border-radius: 0.6rem;" onclick="setUploadPackageMode('new')">➕ 新建软件并上传</button>
             </div>
           </div>
           <div>
             <label class="form-label font-semibold text-xs mb-1.5 block">选择软件包物理文件 * (单文件4GB)</label>
             <input type="file" id="pkgFormFile" class="form-input w-full" required style="padding: 0.42rem 0.6rem;" onchange="handleFileSelectionForPackage(this)">
+          </div>
+        </div>
+
+        <!-- Existing Software Select -->
+        <div id="pkgExistingSoftwareWrap">
+          <label class="form-label font-semibold text-xs mb-1.5 block">关联已有软件 *</label>
+          <select id="pkgFormSoftware" class="form-select w-full" required style="padding: 0.55rem 0.75rem;"></select>
+        </div>
+
+        <!-- Inline New Software Fields -->
+        <div id="pkgNewSoftwareWrap" style="display: none; padding: 1rem; border-radius: 0.85rem; background: var(--bg-subtle, rgba(59,130,246,0.04)); border: 1px solid var(--border-color);" class="flex flex-col gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label class="form-label font-semibold text-xs mb-1 block">新软件名称 *</label>
+              <input type="text" id="pkgNewSoftwareName" class="form-input w-full" placeholder="选文件自动识别，或手动输入" style="padding: 0.5rem 0.75rem;">
+            </div>
+            <div>
+              <label class="form-label font-semibold text-xs mb-1 block">所属分类 *</label>
+              <div class="flex items-center gap-2">
+                <select id="pkgNewSoftwareCategory" class="form-select flex-1" style="padding: 0.5rem 0.75rem;"></select>
+                <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap; border-radius: 0.55rem; padding: 0.5rem 0.75rem;" onclick="quickCreateCategoryInline('pkgNewSoftwareCategory')" title="快速新建分类">➕</button>
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label class="form-label font-semibold text-xs mb-1 block">软件图标（留空将自动按名补全）</label>
+              <div class="flex items-center gap-2">
+                <input type="text" id="pkgNewSoftwareIcon" class="form-input flex-1" placeholder="/api/v1/icons/... 或留空自动匹配" style="padding: 0.5rem 0.75rem;">
+                <label class="btn btn-secondary btn-sm flex items-center gap-1" style="cursor: pointer; white-space: nowrap; border-radius: 0.55rem; padding: 0.5rem 0.8rem;">
+                  <span>📁</span> 上传
+                  <input type="file" id="pkgNewSoftwareIconFile" accept="image/*" style="display: none;" onchange="uploadSoftwareIcon(this, 'pkgNewSoftwareIcon')">
+                </label>
+              </div>
+            </div>
+            <div>
+              <label class="form-label font-semibold text-xs mb-1 block">一句话简介（可选）</label>
+              <input type="text" id="pkgNewSoftwareDesc" class="form-input w-full" placeholder="软件用途说明..." style="padding: 0.5rem 0.75rem;">
+            </div>
           </div>
         </div>
 
@@ -2064,19 +2101,9 @@
     }
 
 
-    let isSoftwareModalFromUpload = false;
-
     function closeModal(id) {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
-
-      if (id === 'softwareModal' && isSoftwareModalFromUpload) {
-        isSoftwareModalFromUpload = false;
-        const pkgModal = document.getElementById('uploadPackageModal');
-        if (pkgModal) {
-          pkgModal.style.display = 'flex';
-        }
-      }
     }
 
     // --- Stats ---
@@ -2140,8 +2167,9 @@
           <td>${sw.download_count}</td>
           <td>${sw.status === 1 ? '<span class="badge badge-success">正常展示</span>' : '<span class="badge badge-danger">已隐藏</span>'}</td>
           <td class="text-xs text-muted">${ut}</td>
-          <td style="text-align: right;">
+          <td style="text-align: right; white-space: nowrap;">
             <div class="flex items-center justify-end gap-2">
+              <button class="btn btn-primary btn-sm" onclick="openUploadPackageModal(${sw.id})" title="为该软件上传新版本安装包">📤 传新版</button>
               <button class="btn btn-secondary btn-sm" onclick="editSoftware(${sw.id})">编辑</button>
               <button class="btn btn-danger btn-sm" onclick="deleteSoftware(${sw.id})">删除</button>
             </div>
@@ -2175,21 +2203,23 @@
       if (formSelect && currentFormVal) formSelect.value = currentFormVal;
     }
 
-    function populateCategorySelects(selectedId = null) {
-      const catSelect = document.getElementById('swFormCategory');
-      if (!catSelect) return;
-      const currentVal = selectedId ? String(selectedId) : catSelect.value;
-      catSelect.innerHTML = '';
-      adminCategories.forEach(c => {
-        catSelect.innerHTML += `<option value="${c.id}" ${String(c.id) === currentVal ? 'selected' : ''}>${escapeHtml(c.name)}</option>`;
+    function populateCategorySelects(selectedId = null, targetSelectId = null) {
+      const targets = targetSelectId ? [targetSelectId] : ['swFormCategory', 'pkgNewSoftwareCategory'];
+      targets.forEach(domId => {
+        const catSelect = document.getElementById(domId);
+        if (!catSelect) return;
+        const currentVal = selectedId ? String(selectedId) : catSelect.value;
+        catSelect.innerHTML = '';
+        adminCategories.forEach(c => {
+          catSelect.innerHTML += `<option value="${c.id}" ${String(c.id) === currentVal ? 'selected' : ''}>${escapeHtml(c.name)}</option>`;
+        });
+        if (currentVal && Array.from(catSelect.options).some(o => o.value === currentVal)) {
+          catSelect.value = currentVal;
+        }
       });
-      if (currentVal) catSelect.value = currentVal;
     }
 
     function openSoftwareModal(sw = null) {
-      if (sw) {
-        isSoftwareModalFromUpload = false;
-      }
       document.getElementById('softwareModalTitle').innerText = sw ? '编辑软件' : '新建软件';
       document.getElementById('swFormId').value = sw ? sw.id : '';
       document.getElementById('swFormName').value = sw ? sw.name : '';
@@ -2205,7 +2235,7 @@
       document.getElementById('softwareModal').style.display = 'flex';
     }
 
-    async function quickCreateCategoryInline() {
+    async function quickCreateCategoryInline(targetSelectId = 'swFormCategory') {
       const catName = await showPrompt({
         title: '新建软件分类',
         placeholder: '如：办公软件、数据库工具、设计作图...',
@@ -2226,18 +2256,11 @@
         
         const newCatId = res && res.data && res.data.id ? res.data.id : null;
         populateCategorySelects(newCatId);
+        const targetEl = document.getElementById(targetSelectId);
+        if (targetEl && newCatId) targetEl.value = String(newCatId);
       } catch (err) {
         showToast('创建分类失败: ' + err.message, 'error');
       }
-    }
-
-    function quickOpenSoftwareModalFromUpload() {
-      isSoftwareModalFromUpload = true;
-      const pkgModal = document.getElementById('uploadPackageModal');
-      if (pkgModal) {
-        pkgModal.style.display = 'none';
-      }
-      openSoftwareModal();
     }
 
     function editSoftware(id) {
@@ -2245,7 +2268,7 @@
       if (sw) openSoftwareModal(sw);
     }
 
-    async function uploadSoftwareIcon(input) {
+    async function uploadSoftwareIcon(input, targetInputId = 'swFormIcon') {
       if (!input.files || !input.files[0]) return;
       const formData = new FormData();
       formData.append('icon', input.files[0]);
@@ -2255,7 +2278,8 @@
           method: 'POST',
           body: formData
         });
-        document.getElementById('swFormIcon').value = res.data.url;
+        const targetInput = document.getElementById(targetInputId);
+        if (targetInput) targetInput.value = res.data.url;
         showToast('图标上传成功', 'success');
       } catch (err) {
         showToast('图标上传失败: ' + err.message, 'error');
@@ -2321,13 +2345,9 @@
         await loadAdminSoftwares();
         await loadStats();
 
-        // If a new software was created, auto-select it in pkgFormSoftware
+        // If a new software was created, update software select options
         if (createdSoftwareId) {
           populateSoftwareSelects(createdSoftwareId);
-          const pkgModal = document.getElementById('uploadPackageModal');
-          if (pkgModal && pkgModal.style.display !== 'none') {
-            showToast(`已自动为您选中新软件「${data.name}」`, 'info');
-          }
         }
       } catch (err) {
         showToast(err.message, 'error');
@@ -2632,11 +2652,22 @@
         detectedArch = 'x86';
       }
 
-      // 3. Extract Version
+      // 3. Extract Version & Suggested Name (when creating new software inline)
       const versionInput = document.getElementById('pkgFormVersion');
       const detectedVer = extractVersionFromFilename(filename);
       if (versionInput && (!versionInput.value || versionInput.value.trim() === '') && detectedVer) {
         versionInput.value = detectedVer;
+      }
+
+      if (uploadPackageMode === 'new') {
+        const newNameInput = document.getElementById('pkgNewSoftwareName');
+        if (newNameInput && !newNameInput.value.trim()) {
+          const base = filename.substring(0, filename.lastIndexOf('.')) || filename;
+          let cleaned = base.replace(/[-_\s.]*[vV]?\d+\.\d+(?:\.\d+)*.*$/, '');
+          cleaned = cleaned.replace(/[-_\s.]*(?:win(?:32|64)?|mac(?:os)?|darwin|linux|x86_64|amd64|x64|x86|arm64|aarch64|universal|setup|installer)+$/ig, '');
+          cleaned = cleaned.replace(/[._-]+/g, ' ').trim();
+          if (cleaned) newNameInput.value = cleaned;
+        }
       }
 
       // Apply OS and cascade Arch
@@ -2654,12 +2685,55 @@
       }
     }
 
-    function openUploadPackageModal() {
+    let uploadPackageMode = 'existing'; // 'existing' | 'new'
+
+    function setUploadPackageMode(mode) {
+      uploadPackageMode = (mode === 'new') ? 'new' : 'existing';
+      const existingBtn = document.getElementById('pkgModeExistingBtn');
+      const newBtn = document.getElementById('pkgModeNewBtn');
+      const existingWrap = document.getElementById('pkgExistingSoftwareWrap');
+      const newWrap = document.getElementById('pkgNewSoftwareWrap');
+      const existingSel = document.getElementById('pkgFormSoftware');
+      const newNameInp = document.getElementById('pkgNewSoftwareName');
+
+      if (uploadPackageMode === 'new') {
+        if (existingBtn) existingBtn.className = 'btn btn-secondary btn-sm flex-1';
+        if (newBtn) newBtn.className = 'btn btn-primary btn-sm flex-1';
+        if (existingWrap) existingWrap.style.display = 'none';
+        if (newWrap) newWrap.style.display = 'flex';
+        if (existingSel) existingSel.required = false;
+        if (newNameInp) newNameInp.required = true;
+        populateCategorySelects(null, 'pkgNewSoftwareCategory');
+      } else {
+        if (existingBtn) existingBtn.className = 'btn btn-primary btn-sm flex-1';
+        if (newBtn) newBtn.className = 'btn btn-secondary btn-sm flex-1';
+        if (existingWrap) existingWrap.style.display = 'block';
+        if (newWrap) newWrap.style.display = 'none';
+        if (existingSel) existingSel.required = true;
+        if (newNameInp) newNameInp.required = false;
+      }
+    }
+
+    function openUploadPackageModal(presetSoftwareId = null) {
+      document.getElementById('pkgUploadForm').reset();
+      populateSoftwareSelects(presetSoftwareId);
+      populateCategorySelects(null, 'pkgNewSoftwareCategory');
+
       document.getElementById('pkgFormPublishTime').value = new Date().toISOString().substring(0, 10);
       document.getElementById('uploadProgressContainer').style.display = 'none';
       document.getElementById('uploadProgressBar').style.width = '0%';
       document.getElementById('uploadPercent').innerText = '0%';
       document.getElementById('submitPkgBtn').disabled = false;
+
+      const titleEl = document.getElementById('uploadPackageModalTitle');
+      if (presetSoftwareId) {
+        setUploadPackageMode('existing');
+        const sw = adminSoftwares.find(s => s.id === presetSoftwareId);
+        if (titleEl) titleEl.innerText = sw ? `为「${sw.name}」上传新版本` : '上传新版本安装包';
+      } else {
+        if (titleEl) titleEl.innerText = '本地上传软件包';
+        setUploadPackageMode(adminSoftwares.length === 0 ? 'new' : 'existing');
+      }
 
       const osSelect = document.getElementById('pkgFormOS');
       const initialOS = osSelect ? osSelect.value || 'Windows' : 'Windows';
@@ -2678,7 +2752,28 @@
 
       const file = fileInput.files[0];
       const formData = new FormData();
-      formData.append('software_id', document.getElementById('pkgFormSoftware').value);
+
+      if (uploadPackageMode === 'new') {
+        const swName = (document.getElementById('pkgNewSoftwareName')?.value || '').trim();
+        if (!swName) {
+          showToast('请填写新软件名称', 'warning');
+          document.getElementById('pkgNewSoftwareName')?.focus();
+          return;
+        }
+        formData.append('software_id', '0');
+        formData.append('software_name', swName);
+        formData.append('category_id', document.getElementById('pkgNewSoftwareCategory')?.value || '0');
+        formData.append('software_icon', (document.getElementById('pkgNewSoftwareIcon')?.value || '').trim());
+        formData.append('software_desc', (document.getElementById('pkgNewSoftwareDesc')?.value || '').trim());
+      } else {
+        const swId = document.getElementById('pkgFormSoftware').value;
+        if (!swId) {
+          showToast('请选择要关联的已有软件，或切换为「新建软件并上传」', 'warning');
+          return;
+        }
+        formData.append('software_id', swId);
+      }
+
       formData.append('file', file);
       formData.append('version', document.getElementById('pkgFormVersion').value.trim());
       formData.append('os', document.getElementById('pkgFormOS').value);

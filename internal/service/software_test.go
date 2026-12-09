@@ -1,6 +1,9 @@
 package service
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -285,6 +288,80 @@ func TestSoftwareService_PublicDetailVisibilityManifestCleanupAndSubscriptionCat
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Storage.IconsDir, "dead.png")); !os.IsNotExist(err) {
 		t.Fatalf("expected orphan icon of cleaned software to be removed")
+	}
+}
+
+func TestPackageService_UploadAndCreate_InlineNewSoftwareAndEnsureIcon(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	tmpBase := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Storage.RootDir = filepath.Join(tmpBase, "root")
+	cfg.Storage.IncomingDir = filepath.Join(tmpBase, "incoming")
+	cfg.Storage.IconsDir = filepath.Join(tmpBase, "icons")
+	_ = os.MkdirAll(cfg.Storage.RootDir, 0755)
+	_ = os.MkdirAll(cfg.Storage.IncomingDir, 0755)
+	_ = os.MkdirAll(cfg.Storage.IconsDir, 0755)
+
+	storageSvc := NewStorageService(cfg)
+	softwareSvc := NewSoftwareService(db, storageSvc, cfg)
+	pkgSvc := NewPackageService(db, storageSvc, softwareSvc)
+
+	_, _ = db.Exec(`INSERT INTO tool_category (id, name, sort, status) VALUES (10, '开发工具', 1, 1)`)
+
+	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+	iconServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBytes)
+	}))
+	defer iconServer.Close()
+
+	// 1. 随包新建软件（传入 software_id=0 + software_name + 外网图标 URL）
+	hdr := makeMultipartFileHeader(t, "file", "MyTool-2.1.0-x64.exe", []byte("FAKE-INSTALLER-PAYLOAD"))
+	pkg, err := pkgSvc.UploadAndCreate(UploadPackageInput{
+		FileHeader:   hdr,
+		SoftwareID:   0,
+		SoftwareName: "MyTool",
+		CategoryID:   10,
+		SoftwareIcon: iconServer.URL + "/mytool.png",
+		SoftwareDesc: "内网自研工具",
+		Version:      "2.1.0",
+		OS:           "Windows",
+		Arch:         "x64",
+		TagType:      1,
+	})
+	if err != nil {
+		t.Fatalf("UploadAndCreate with new software failed: %v", err)
+	}
+	if pkg.SoftwareID <= 0 || pkg.SoftwareName != "MyTool" {
+		t.Fatalf("unexpected created pkg metadata: %+v", pkg)
+	}
+
+	// 2. EnsureSoftwareIcon 应将外网图标本地化为 /api/v1/icons/...
+	softwareSvc.EnsureSoftwareIcon(context.Background(), pkg.SoftwareID)
+	var storedIcon string
+	_ = db.QueryRow(`SELECT icon FROM tool_software WHERE id = ?`, pkg.SoftwareID).Scan(&storedIcon)
+	if len(storedIcon) <= len(IconRoutePrefix) || storedIcon[:len(IconRoutePrefix)] != IconRoutePrefix {
+		t.Fatalf("expected localized icon path starting with %s, got %q", IconRoutePrefix, storedIcon)
+	}
+
+	// 3. 再次以同名新建模式上传另一架构包，应自动复用现有 software_id 而非新建重复软件
+	hdr2 := makeMultipartFileHeader(t, "file", "MyTool-2.1.0-arm64.exe", []byte("FAKE-ARM64-PAYLOAD"))
+	pkg2, err := pkgSvc.UploadAndCreate(UploadPackageInput{
+		FileHeader:   hdr2,
+		SoftwareID:   0,
+		SoftwareName: "mytool",
+		Version:      "2.1.0",
+		OS:           "Windows",
+		Arch:         "arm64",
+		TagType:      1,
+	})
+	if err != nil {
+		t.Fatalf("UploadAndCreate reuse existing software failed: %v", err)
+	}
+	if pkg2.SoftwareID != pkg.SoftwareID {
+		t.Fatalf("expected case-insensitive reuse of software_id=%d, got %d", pkg.SoftwareID, pkg2.SoftwareID)
 	}
 }
 

@@ -114,31 +114,99 @@ func (s *PackageService) List(softwareID int64) ([]*model.Package, error) {
 	return list, nil
 }
 
-func (s *PackageService) UploadAndCreate(
-	fileHeader *multipart.FileHeader,
-	softwareID int64,
-	version string,
-	osName string,
-	arch string,
-	tagType int,
-	changelog string,
-	publishTime string,
-) (*model.Package, error) {
-	// Verify software exists and fetch name
-	var swName string
-	err := s.db.QueryRow("SELECT name FROM tool_software WHERE id = ?", softwareID).Scan(&swName)
-	if err != nil {
-		return nil, fmt.Errorf("指定的软件不存在 (ID: %d)", softwareID)
+type UploadPackageInput struct {
+	FileHeader     *multipart.FileHeader
+	SoftwareID     int64
+	SoftwareName   string
+	CategoryID     int64
+	SoftwareIcon   string
+	SoftwareDesc   string
+	SoftwareRemark string
+	Version        string
+	OS             string
+	Arch           string
+	TagType        int
+	Changelog      string
+	PublishTime    string
+}
+
+func (s *PackageService) UploadAndCreate(in UploadPackageInput) (*model.Package, error) {
+	if in.FileHeader == nil {
+		return nil, fmt.Errorf("缺少上传的安装包文件")
 	}
 
+	softwareID := in.SoftwareID
+	var swName string
+	createdNewSoftware := false
+
+	if softwareID > 0 {
+		if err := s.db.QueryRow("SELECT name FROM tool_software WHERE id = ?", softwareID).Scan(&swName); err != nil {
+			return nil, fmt.Errorf("指定的软件不存在 (ID: %d)", softwareID)
+		}
+	} else {
+		swName = strings.TrimSpace(in.SoftwareName)
+		if swName == "" {
+			return nil, fmt.Errorf("请选择已有软件或填写新软件名称")
+		}
+		// 若同名软件已存在则自动关联复用，避免重复建壳
+		var existingID int64
+		var existingName string
+		if err := s.db.QueryRow("SELECT id, name FROM tool_software WHERE LOWER(name) = LOWER(?) LIMIT 1", swName).Scan(&existingID, &existingName); err == nil && existingID > 0 {
+			softwareID = existingID
+			swName = existingName
+		} else {
+			catID := in.CategoryID
+			if catID <= 0 {
+				_ = s.db.QueryRow("SELECT id FROM tool_category WHERE status = 1 ORDER BY sort ASC, id ASC LIMIT 1").Scan(&catID)
+				if catID <= 0 {
+					catID = 1
+				}
+			}
+			newSw, err := s.software.Create(&model.Software{
+				CategoryID: catID,
+				Name:       swName,
+				Icon:       strings.TrimSpace(in.SoftwareIcon),
+				Desc:       strings.TrimSpace(in.SoftwareDesc),
+				LatestVer:  in.Version,
+				Remark:     strings.TrimSpace(in.SoftwareRemark),
+				Status:     1,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("创建新软件 [%s] 失败: %w", swName, err)
+			}
+			softwareID = newSw.ID
+			createdNewSoftware = true
+		}
+	}
+
+	rollbackNewSoftware := func() {
+		if createdNewSoftware && softwareID > 0 {
+			_ = s.software.Delete(softwareID, false)
+		}
+	}
+
+	publishTime := strings.TrimSpace(in.PublishTime)
 	if publishTime == "" {
 		publishTime = time.Now().Format("2006-01-02")
 	}
+	osName := strings.TrimSpace(in.OS)
+	if osName == "" {
+		osName = "Windows"
+	}
+	arch := strings.TrimSpace(in.Arch)
+	if arch == "" {
+		arch = "x64"
+	}
+	tagType := in.TagType
+	if tagType <= 0 {
+		tagType = 1
+	}
 
 	sizeBytes, sha256Val, relPath, localFileName, err := s.storage.SaveUploadedPackage(
-		fileHeader, softwareID, swName, osName, version, arch,
+		in.FileHeader, softwareID, swName, osName, in.Version, arch,
 	)
 	if err != nil {
+		rollbackNewSoftware()
 		return nil, fmt.Errorf("保存文件失败: %w", err)
 	}
 
@@ -151,7 +219,7 @@ func (s *PackageService) UploadAndCreate(
 		FROM tool_package
 		WHERE software_id = ? AND version = ? AND os = ? AND arch = ?
 		LIMIT 1
-	`, softwareID, version, osName, arch).Scan(&id, &oldLocalPath)
+	`, softwareID, in.Version, osName, arch).Scan(&id, &oldLocalPath)
 
 	if existErr == nil && id > 0 {
 		// 同 (software_id, version, os, arch) 重复上传时原地覆盖，避免产生重复行并回收旧物理文件
@@ -161,9 +229,10 @@ func (s *PackageService) UploadAndCreate(
 				local_file_path = ?, local_file_name = ?, file_status = 1,
 				tag_type = ?, changelog = ?, publish_time = ?
 			WHERE id = ?
-		`, formattedSize, sizeBytes, sha256Val, relPath, localFileName, tagType, changelog, publishTime, id)
+		`, formattedSize, sizeBytes, sha256Val, relPath, localFileName, tagType, in.Changelog, publishTime, id)
 		if err != nil {
 			_ = s.storage.DeleteFile(relPath)
+			rollbackNewSoftware()
 			return nil, fmt.Errorf("数据库记录更新失败: %w", err)
 		}
 		if oldLocalPath != "" && oldLocalPath != relPath {
@@ -179,15 +248,17 @@ func (s *PackageService) UploadAndCreate(
 				local_file_path, local_file_name, file_status, tag_type,
 				changelog, publish_time, download_count
 			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)
-		`, softwareID, version, osName, arch, formattedSize, sizeBytes, sha256Val, relPath, localFileName, tagType, changelog, publishTime)
+		`, softwareID, in.Version, osName, arch, formattedSize, sizeBytes, sha256Val, relPath, localFileName, tagType, in.Changelog, publishTime)
 		if err != nil {
-			// Clean up file on failure
+			// Clean up file and newly created empty software on failure
 			_ = s.storage.DeleteFile(relPath)
+			rollbackNewSoftware()
 			return nil, fmt.Errorf("数据库记录创建失败: %w", err)
 		}
 
 		id, err = res.LastInsertId()
 		if err != nil {
+			rollbackNewSoftware()
 			return nil, err
 		}
 	}
@@ -199,7 +270,8 @@ func (s *PackageService) UploadAndCreate(
 	return &model.Package{
 		ID:            id,
 		SoftwareID:    softwareID,
-		Version:       version,
+		SoftwareName:  swName,
+		Version:       in.Version,
 		OS:            osName,
 		Arch:          arch,
 		Size:          formattedSize,
@@ -209,7 +281,7 @@ func (s *PackageService) UploadAndCreate(
 		LocalFileName: localFileName,
 		FileStatus:    1,
 		TagType:       tagType,
-		Changelog:     changelog,
+		Changelog:     in.Changelog,
 		PublishTime:   publishTime,
 		DownloadCount: 0,
 	}, nil
