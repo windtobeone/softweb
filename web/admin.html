@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>控制台 - SoftWeb 局域网本地软件分发站</title>
-  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=2.3">
-  <script src="/static/js/app.js?v=2.3"></script>
+  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=3.0">
+  <script src="/static/js/app.js?v=3.0"></script>
 
   <style>
     html {
-      overflow-y: scroll !important;
-      scrollbar-gutter: stable both-edges;
+      overflow-y: scroll;
+      scrollbar-gutter: stable;
     }
     body {
       overflow-x: hidden;
@@ -256,6 +256,15 @@
       --apple-text: #1d1d1f;
       --apple-text-secondary: #6e6e73;
       --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.05);
+      --color-primary: var(--apple-blue);
+      --color-primary-hover: var(--apple-blue-hover);
+      --color-primary-light: rgba(0, 122, 255, 0.12);
+      --bg-page: var(--apple-bg);
+      --bg-card: var(--apple-card);
+      --bg-subtle: var(--apple-surface);
+      --text-main: var(--apple-text);
+      --text-muted: var(--apple-text-secondary);
+      --border-color: var(--apple-hairline);
     }
     html.dark {
       --apple-bg: #141416;
@@ -269,6 +278,15 @@
       --apple-text: #f5f5f7;
       --apple-text-secondary: #98989d;
       --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
+      --color-primary: var(--apple-blue);
+      --color-primary-hover: var(--apple-blue-hover);
+      --color-primary-light: rgba(10, 132, 255, 0.2);
+      --bg-page: var(--apple-bg);
+      --bg-card: var(--apple-card);
+      --bg-subtle: var(--apple-surface);
+      --text-main: var(--apple-text);
+      --text-muted: var(--apple-text-secondary);
+      --border-color: var(--apple-hairline);
     }
     body {
       background-color: var(--apple-bg);
@@ -276,6 +294,56 @@
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       margin: 0;
       min-height: 100vh;
+    }
+
+    /* Apple Style Control Alignment */
+    .card {
+      background-color: var(--apple-card);
+      border: 1px solid var(--apple-hairline);
+      border-radius: 0.95rem;
+      box-shadow: var(--apple-shadow-sm);
+    }
+    .card:hover {
+      border-color: rgba(0, 122, 255, 0.28);
+    }
+    .btn {
+      border-radius: 0.58rem;
+      font-weight: 500;
+    }
+    .btn-sm {
+      border-radius: 0.48rem;
+    }
+    .btn-secondary {
+      background-color: var(--apple-surface);
+      border-color: var(--apple-hairline);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--apple-surface-hover);
+    }
+    .form-input, .form-select, .form-textarea {
+      background-color: var(--apple-surface);
+      border-color: var(--apple-hairline);
+      border-radius: 0.58rem;
+    }
+    .form-input:focus, .form-select:focus, .form-textarea:focus {
+      background-color: var(--apple-card);
+      border-color: var(--apple-blue);
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16);
+    }
+    .table-container {
+      border-radius: 0.85rem;
+      border-color: var(--apple-hairline);
+    }
+    th {
+      background-color: var(--apple-surface);
+      color: var(--apple-text-secondary);
+      border-bottom-color: var(--apple-hairline);
+    }
+    td {
+      border-bottom-color: var(--apple-hairline);
+    }
+    tbody tr:hover {
+      background-color: var(--apple-surface);
     }
 
     /* 前后台一致的全高磨砂左侧边栏 + 右侧主舞台布局 */
@@ -358,7 +426,7 @@
     }
     .admin-nav-group-label {
       display: none;
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       font-weight: 600;
       color: var(--apple-text-secondary);
       letter-spacing: 0.02em;
@@ -369,7 +437,7 @@
       display: inline-flex;
       align-items: center;
       gap: 0.52rem;
-      padding: 0.46rem 0.72rem;
+      padding: 0.44rem 0.72rem;
       border-radius: 0.58rem;
       border: none;
       background: transparent;
@@ -456,13 +524,13 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 0.35rem;
-      padding: 0.42rem 0.65rem;
+      gap: 0.4rem;
+      padding: 0.42rem 0.72rem;
       border-radius: 0.55rem;
       border: 1px solid var(--apple-hairline);
       background: var(--apple-card);
       color: var(--apple-text);
-      font-size: 0.76rem;
+      font-size: 0.78rem;
       font-weight: 500;
       text-decoration: none;
       cursor: pointer;
@@ -472,9 +540,54 @@
     .util-btn:hover {
       background: var(--apple-surface-hover);
     }
-    .util-btn-danger:hover {
+    .util-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.85rem;
+      height: 1.85rem;
+      border-radius: 0.52rem;
+      border: 1px solid var(--apple-hairline);
+      background: var(--apple-card);
+      color: var(--apple-text-secondary);
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      flex-shrink: 0;
+    }
+    .util-icon-btn:hover {
+      background: var(--apple-surface-hover);
+      color: var(--apple-text);
+    }
+    .util-icon-btn.danger:hover {
       color: #ef4444;
       border-color: rgba(239, 68, 68, 0.45);
+    }
+    .desktop-account-actions {
+      display: none;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .stage-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 1rem;
+      margin-bottom: 1.25rem;
+      border-bottom: 1px solid var(--apple-hairline);
+    }
+    .large-title {
+      font-size: 1.85rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+    .stage-subtitle {
+      font-size: 0.82rem;
+      color: var(--apple-text-secondary);
+      margin-top: 0.25rem;
     }
     .appstore-main {
       flex: 1 1 0%;
@@ -557,6 +670,9 @@
       .mobile-actions {
         display: none;
       }
+      .desktop-account-actions {
+        display: flex;
+      }
       .sidebar-nav-scroll {
         flex: 1;
         flex-direction: column;
@@ -583,21 +699,16 @@
       }
       .sidebar-footer {
         display: flex;
-        flex-direction: column;
-        gap: 0.45rem;
+        align-items: center;
+        gap: 0.5rem;
         padding-top: 0.85rem;
         border-top: 1px solid var(--apple-hairline);
       }
-      .sidebar-footer-row {
-        display: flex;
-        align-items: center;
-        gap: 0.45rem;
-      }
-      .sidebar-footer-row .util-btn {
+      .sidebar-footer .util-btn {
         flex: 1;
       }
       .admin-stage-container {
-        padding: 1.75rem 2.25rem 2.75rem;
+        padding: 2rem 2.5rem 2.75rem;
       }
     }
   </style>
@@ -625,11 +736,16 @@
           </div>
         </a>
 
+        <div class="desktop-account-actions">
+          <button type="button" class="util-icon-btn" onclick="openChangePasswordModal()" title="修改管理员登录密码">🔑</button>
+          <button type="button" class="util-icon-btn danger" onclick="handleLogout()" title="退出控制台登录">🚪</button>
+        </div>
+
         <div class="mobile-actions">
           <button type="button" class="util-btn" onclick="toggleTheme()" title="切换外观">🌓</button>
           <a href="/" class="util-btn" title="返回前台商店">🏠</a>
           <button type="button" class="util-btn" onclick="openChangePasswordModal()" title="修改密码">🔑</button>
-          <button type="button" class="util-btn util-btn-danger" onclick="handleLogout()" title="退出登录">🚪</button>
+          <button type="button" class="util-btn" onclick="handleLogout()" title="退出登录">🚪</button>
         </div>
       </div>
 
@@ -657,28 +773,25 @@
       </div>
 
       <div class="sidebar-footer">
-        <div class="sidebar-footer-row">
-          <button type="button" class="util-btn" onclick="toggleTheme()" title="切换亮色 / 暗黑模式">
-            <span>🌓</span> <span>外观</span>
-          </button>
-          <a href="/" class="util-btn" title="切换回局域网软件商店前台">
-            <span>🌐</span> <span>软件商店</span>
-          </a>
-        </div>
-        <div class="sidebar-footer-row">
-          <button type="button" class="util-btn" onclick="openChangePasswordModal()" title="修改管理员登录密码">
-            <span>🔑</span> <span>改密</span>
-          </button>
-          <button type="button" class="util-btn util-btn-danger" onclick="handleLogout()" title="退出控制台登录">
-            <span>🚪</span> <span>退出</span>
-          </button>
-        </div>
+        <button type="button" class="util-btn" onclick="toggleTheme()" title="切换亮色 / 暗黑模式">
+          <span>🌓</span> <span>外观</span>
+        </button>
+        <a href="/" class="util-btn" title="切换回局域网软件商店前台">
+          <span>🌐</span> <span>软件商店</span>
+        </a>
       </div>
     </aside>
 
     <!-- Right Main Stage -->
     <main class="appstore-main">
       <div class="admin-stage-container">
+
+        <div class="stage-header">
+          <div>
+            <h1 id="adminStageTitle" class="large-title">软件管理</h1>
+            <div id="adminStageSubtitle" class="stage-subtitle">管理局域网软件主体、本地图标与跨源合并策略</div>
+          </div>
+        </div>
 
         <!-- Metrics Cards Row -->
         <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5 mb-5">
@@ -2305,6 +2418,22 @@
 
       const targetContent = document.getElementById(`tab-${tabName}`);
       if (targetContent) targetContent.style.display = 'block';
+
+      const ADMIN_STAGE_META = {
+        software: ['软件管理', '管理局域网软件主体、平台归属与跨源合并策略'],
+        packages: ['版本包上传与管理', '本地上传新建软件、维护历史版本包与 SHA256 校验'],
+        health: ['本地文件健康体检', '扫描物理存储目录校验文件完整性并修复孤立记录'],
+        categories: ['分类管理', '维护门户侧边栏软件分类与排序权重'],
+        notices: ['公告管理', '配置门户首页顶部提示公告内容与发布状态'],
+        sync: ['自动化同步大盘', '浏览各外部官方源目录、配置订阅及实时监控抓取进度'],
+        logs: ['日志与审计中心', '查看局域网下载记录、自动同步任务与官方目录采集日志'],
+        config: ['系统配置中心', '可视化修改自动调度频率、官方数据源开关、前台展示与通知策略']
+      };
+      const meta = ADMIN_STAGE_META[tabName] || ADMIN_STAGE_META.software;
+      const stageTitleEl = document.getElementById('adminStageTitle');
+      const stageSubEl = document.getElementById('adminStageSubtitle');
+      if (stageTitleEl) stageTitleEl.innerText = meta[0];
+      if (stageSubEl) stageSubEl.innerText = meta[1];
 
       if (tabName === 'packages') loadAdminPackages();
       if (tabName === 'categories') loadAdminCategories();
