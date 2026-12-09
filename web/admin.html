@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>控制台 - SoftWeb 局域网本地软件分发站</title>
   <link rel="stylesheet" href="/static/css/tailwind.min.css?v=3.0">
-  <script src="/static/js/app.js?v=3.0"></script>
+  <script src="/static/js/app.js?v=3.1"></script>
 
   <style>
     html {
@@ -4234,6 +4234,30 @@
     }
 
     const optimisticLocks = new Map(); // softwareId -> { stage, expiresAt }
+    const completedRefreshSeen = new Set(); // 已触发过完成态无感刷新的软件 ID
+    let hasCompletedInitialSyncPoll = false;
+    let quietPostSyncRefreshTimer = null;
+
+    function scheduleQuietPostSyncRefresh() {
+      lastCatalogCacheKey = '';
+      lastCatalogCacheData = null;
+      if (quietPostSyncRefreshTimer) {
+        clearTimeout(quietPostSyncRefreshTimer);
+      }
+      quietPostSyncRefreshTimer = setTimeout(async () => {
+        quietPostSyncRefreshTimer = null;
+        try {
+          refreshSyncDashboardHeaderAndBadges();
+          if (syncFilterMode === 'all') {
+            await loadSyncCatalog(syncCurrentPage, true);
+          }
+          await Promise.all([
+            loadAdminSoftwares(),
+            loadAdminPackages()
+          ]);
+        } catch (_) {}
+      }, 800);
+    }
 
     function startProgressPolling(forceHighSpeed = true) {
       if (forceHighSpeed && syncProgressPollTimer) {
@@ -4253,6 +4277,7 @@
 
         const activeIds = new Set();
         let hasActiveTasks = false;
+        let newlyCompletedDetected = false;
 
         tasks.forEach(t => {
           activeIds.add(t.software_id);
@@ -4280,9 +4305,21 @@
           syncProgressMap.set(t.software_id, t);
           if (t.stage === 'prepare' || t.stage === 'downloading' || t.stage === 'verifying' || t.stage === 'connecting' || t.stage === 'queued') {
             hasActiveTasks = true;
+            completedRefreshSeen.delete(t.software_id);
+          } else if (t.stage === 'success') {
+            if (!completedRefreshSeen.has(t.software_id)) {
+              completedRefreshSeen.add(t.software_id);
+              if (hasCompletedInitialSyncPoll) {
+                newlyCompletedDetected = true;
+              }
+            }
           }
           renderRowActionOrProgress(t.software_id, t);
         });
+        hasCompletedInitialSyncPoll = true;
+        if (newlyCompletedDetected) {
+          scheduleQuietPostSyncRefresh();
+        }
 
         // 若某个软件已不在服务端的 tasks 中（已被 Cancel / Clear），且未处于乐观锁定中，从本地清理并还原按钮
         syncProgressMap.forEach((val, id) => {
@@ -4365,12 +4402,20 @@
       if (task.stage === 'success') {
         container.dataset.downloaded = 'true';
 
-        // 动态更新同行的安装包体积徽章（若有真实下载大小）
+        // 动态更新同行的真实版本号与安装包体积徽章（无感秒变）
         const tr = container.closest('tr');
-        if (tr && task.downloaded_bytes > 0) {
-          const sizeDiv = tr.querySelector('td:nth-child(4) div:last-child');
-          if (sizeDiv) {
-            sizeDiv.innerHTML = `<span class="badge badge-success" title="局域网本地已缓存物理安装包">💾 ${formatBytes(task.downloaded_bytes)}</span>`;
+        if (tr) {
+          if (task.version) {
+            const verDiv = tr.querySelector('td:nth-child(4) div:first-child');
+            if (verDiv) {
+              verDiv.innerHTML = `<span class="badge badge-secondary font-mono">${escapeHtml(task.version)}</span>`;
+            }
+          }
+          if (task.downloaded_bytes > 0) {
+            const sizeDiv = tr.querySelector('td:nth-child(4) div:last-child');
+            if (sizeDiv) {
+              sizeDiv.innerHTML = `<span class="badge badge-success" title="局域网本地已缓存物理安装包">💾 ${formatBytes(task.downloaded_bytes)}</span>`;
+            }
           }
         }
 
@@ -4527,7 +4572,6 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ software_id: softwareId })
         });
-        showToast(`已成功暂停软件 [${softwareId}] 的同步任务`, 'info');
       } catch (err) {
         showToast('暂停失败: ' + err.message, 'error');
         optimisticLocks.delete(softwareId);
@@ -4553,7 +4597,6 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ software_id: softwareId })
         });
-        showToast(`已恢复软件 [${softwareId}] 的断点续传任务！`, 'success');
       } catch (err) {
         showToast('恢复失败: ' + err.message, 'error');
         optimisticLocks.delete(softwareId);
@@ -4574,7 +4617,6 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ software_id: softwareId })
         });
-        showToast(`已取消软件 [${softwareId}] 的同步任务并清理临时分片`, 'info');
       } catch (err) {
         showToast('取消失败: ' + err.message, 'error');
         optimisticLocks.delete(softwareId);
@@ -4837,7 +4879,6 @@
     async function pauseAllActiveTasks() {
       const tasks = Array.from(syncProgressMap.values()).filter(t => t && (t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'connecting' || t.stage === 'queued'));
       if (tasks.length === 0) return;
-      showToast(`正在批量暂停 ${tasks.length} 个进行中的同步任务...`, 'info');
       for (const t of tasks) {
         await pauseSyncTask(t.software_id);
       }
@@ -4846,7 +4887,6 @@
     async function resumeAllActiveTasks() {
       const tasks = Array.from(syncProgressMap.values()).filter(t => t && t.stage === 'paused');
       if (tasks.length === 0) return;
-      showToast(`正在批量恢复 ${tasks.length} 个断点续传任务...`, 'success');
       for (const t of tasks) {
         await resumeSyncTask(t.software_id);
       }
@@ -4990,7 +5030,7 @@
     let lastCatalogCacheData = null;
     let lastCatalogCacheKey = '';
 
-    async function loadSyncCatalog(page = 1) {
+    async function loadSyncCatalog(page = 1, silent = false) {
       syncCurrentPage = page;
       const tbody = document.getElementById('adminSyncCatalogTableBody');
       const keyword = document.getElementById('syncSearchKeyword')?.value.trim().toLowerCase() || '';
@@ -5179,11 +5219,11 @@
         return;
       }
 
-      // 🌟 分支 2：常规全量大盘加载模式 (支持 SWR 0ms 瞬间秒切快照体验)
+      // 🌟 分支 2：常规全量大盘加载模式 (支持 SWR 0ms 瞬间秒切快照体验与 silent 后台静默更新)
       const cacheKey = `${keyword}_${os}_${source}_${page}_${syncPageSize}`;
       const hasValidCache = lastCatalogCacheData && lastCatalogCacheKey === cacheKey;
 
-      if (hasValidCache) {
+      if (!silent && hasValidCache) {
         // 🚀 0ms 瞬间秒渲染上一次的缓存快照！零等待、零暗淡！
         const list = lastCatalogCacheData.list || [];
         syncTotalCount = lastCatalogCacheData.total || 0;
@@ -5215,7 +5255,7 @@
           }
         }
         updateSelectedSyncCount();
-      } else {
+      } else if (!silent) {
         if (tbody) {
           if (tbody.children.length === 0) {
             tbody.innerHTML = getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">⏳ 正在载入大盘数据...</td></tr>';
@@ -5259,9 +5299,17 @@
         list.forEach(item => {
           renderSyncCatalogRow(tbody, item);
         });
+        // 静默重载后保留仍在进行/暂停/失败任务的行内实时进度条与状态覆盖
+        syncProgressMap.forEach((task, swId) => {
+          if (task && task.stage !== 'canceled') {
+            renderRowActionOrProgress(swId, task);
+          }
+        });
         updateSelectedSyncCount();
       } catch (err) {
-        if (tbody) tbody.innerHTML = getSyncTableAnchorRowHtml() + `<tr><td colspan="6" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
+        if (!silent && tbody) {
+          tbody.innerHTML = getSyncTableAnchorRowHtml() + `<tr><td colspan="6" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
+        }
       }
     }
 
@@ -5328,7 +5376,6 @@
     async function batchPauseSelectedSync() {
       const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) return;
-      showToast(`正在批量暂停选中的 ${ids.length} 款软件任务...`, 'info');
       for (const id of ids) {
         await pauseSyncTask(id);
       }
@@ -5337,7 +5384,6 @@
     async function batchResumeSelectedSync() {
       const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) return;
-      showToast(`正在批量恢复选中的 ${ids.length} 款软件任务...`, 'success');
       for (const id of ids) {
         await resumeSyncTask(id);
       }
@@ -5346,7 +5392,6 @@
     async function batchCancelSelectedSync() {
       const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) return;
-      showToast(`正在批量取消选中的 ${ids.length} 款软件任务...`, 'warning');
       ids.forEach(id => {
         syncProgressMap.delete(id);
         optimisticLocks.set(id, { stage: null, expiresAt: Date.now() + 3000 });
@@ -5368,14 +5413,12 @@
         return;
       }
       const ids = allFailed.map(t => t.software_id);
-      showToast(`正在重新提交 ${ids.length} 款失败任务...`, 'info');
       try {
         await fetchAPI('/api/v1/admin/sync/trigger', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ target_software_ids: ids })
         });
-        showToast(`已成功重新提交 ${ids.length} 款任务！`, 'success');
         syncFilterMode = 'active';
         loadSyncCatalog(1);
       } catch (err) {
@@ -5402,14 +5445,12 @@
     async function batchRetrySelectedFailed() {
       const ids = Array.from(selectedSyncSoftwareIds);
       if (ids.length === 0) return;
-      showToast(`正在重试选中的 ${ids.length} 款失败软件...`, 'info');
       try {
         await fetchAPI('/api/v1/admin/sync/trigger', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ target_software_ids: ids })
         });
-        showToast(`已成功重新提交 ${ids.length} 款软件！`, 'success');
         clearAllSyncSelections();
         syncFilterMode = 'active';
         loadSyncCatalog(1);
@@ -5455,12 +5496,11 @@
       startProgressPolling();
 
       try {
-        const res = await fetchAPI('/api/v1/admin/sync/trigger', {
+        await fetchAPI('/api/v1/admin/sync/trigger', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ target_software_ids: ids })
         });
-        showToast(`已成功启动 ${ids.length} 款软件的批量并发同步！`, 'success');
       } catch (err) {
         showToast(err.message, 'warning');
       }
@@ -5514,18 +5554,16 @@
               keep_versions: 0
             })
           });
-          showToast(`已成功订阅软件 [${softwareId}]`, 'success');
         } else {
           await fetchAPI('/api/v1/admin/sync/unsubscribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ software_id: softwareId })
           });
-          showToast(`已取消订阅软件 [${softwareId}]`, 'info');
         }
 
         await loadSyncStatus();
-        await loadSyncCatalog(syncCurrentPage);
+        await loadSyncCatalog(syncCurrentPage, true);
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -5555,7 +5593,9 @@
           body: JSON.stringify(body)
         });
 
-        showToast(res.msg || '同步任务已成功触发并在后台执行！', 'success');
+        if (!targetId) {
+          showToast(res.msg || '同步任务已成功触发并在后台执行！', 'success');
+        }
       } catch (err) {
         if (targetId) {
           optimisticLocks.delete(targetId);

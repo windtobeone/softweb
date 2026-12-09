@@ -28,6 +28,13 @@ function showToast(message, type = 'info') {
 
   container.style.cssText = 'position: fixed !important; top: 1.5rem !important; left: 50% !important; transform: translateX(-50%) !important; z-index: 99999 !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 0.6rem !important; pointer-events: none !important; width: auto !important; max-width: 90vw !important;';
 
+  // 单条替换模式：新提示立即顶掉旧提示，避免屏幕正中垂直排队堆叠
+  if (window.__softwebToastTimer) {
+    clearTimeout(window.__softwebToastTimer);
+    window.__softwebToastTimer = null;
+  }
+  container.querySelectorAll('.toast').forEach(el => el.remove());
+
   const toast = document.createElement('div');
   toast.className = 'toast';
   
@@ -71,11 +78,12 @@ function showToast(message, type = 'info') {
     toast.style.opacity = '1';
   });
 
-  setTimeout(() => {
+  window.__softwebToastTimer = setTimeout(() => {
     toast.style.opacity = '0';
     toast.style.transform = 'translateY(-16px) scale(0.95)';
     toast.style.transition = 'all 0.22s cubic-bezier(0.4, 0, 1, 1)';
     setTimeout(() => toast.remove(), 220);
+    window.__softwebToastTimer = null;
   }, 2600);
 }
 
