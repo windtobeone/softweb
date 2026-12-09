@@ -758,6 +758,7 @@
         <div class="admin-nav-group">
           <div class="admin-nav-group-label">自动化与系统</div>
           <button type="button" class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)"><span class="tab-icon">🔄</span><span>自动化同步大盘</span></button>
+          <button type="button" class="tab-btn" data-tab="stats" onclick="switchTab('stats', this)"><span class="tab-icon">📊</span><span>数据统计</span></button>
           <button type="button" class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)"><span class="tab-icon">📜</span><span>日志与审计中心</span></button>
           <button type="button" class="tab-btn" data-tab="config" onclick="switchTab('config', this)"><span class="tab-icon">⚙️</span><span>系统配置中心</span></button>
           <div id="configSidebarSubmenu" class="admin-subnav" aria-label="系统配置子分类">
@@ -790,37 +791,43 @@
           </div>
         </div>
 
-        <!-- Metrics Cards Row -->
-        <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5 mb-5">
-          <div class="card p-4">
-            <div class="flex items-center justify-between text-xs text-muted mb-1">
+        <section class="admin-content-panel">
+
+      <!-- Tab: 数据统计 (简约运行概览) -->
+      <div id="tab-stats" class="tab-content" style="display: none;">
+        <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <div class="text-sm text-muted">实时汇总局域网软件库资产数量、累计分发下载量与物理磁盘占用。</div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="loadStats()">🔄 刷新统计</button>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+          <div class="card p-5">
+            <div class="flex items-center justify-between text-xs text-muted mb-1.5">
               <span>📦 软件总数</span>
               <span id="statActiveSoftwareSub" class="badge badge-primary" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">前台: -</span>
             </div>
             <div class="text-2xl font-bold text-primary" id="statSoftwareCount">-</div>
           </div>
-          <div class="card p-4">
-            <div class="flex items-center justify-between text-xs text-muted mb-1">
+          <div class="card p-5">
+            <div class="flex items-center justify-between text-xs text-muted mb-1.5">
               <span>💾 版本包总数</span>
               <span id="statNormalPackageSub" class="badge badge-success" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">正常: -</span>
             </div>
             <div class="text-2xl font-bold text-success" id="statPackageCount">-</div>
           </div>
-          <div class="card p-4">
-            <div class="text-xs text-muted mb-1">🗂️ 启用分类</div>
+          <div class="card p-5">
+            <div class="text-xs text-muted mb-1.5">🗂️ 启用分类</div>
             <div class="text-2xl font-bold" id="statCategoryCount">-</div>
           </div>
-          <div class="card p-4">
-            <div class="text-xs text-muted mb-1">📥 累计下载量</div>
+          <div class="card p-5">
+            <div class="text-xs text-muted mb-1.5">📥 累计下载量</div>
             <div class="text-2xl font-bold text-warning" id="statTotalDownloads">-</div>
           </div>
-          <div class="card p-4">
-            <div class="text-xs text-muted mb-1">📊 正常文件总容量</div>
+          <div class="card p-5">
+            <div class="text-xs text-muted mb-1.5">📊 正常文件总容量</div>
             <div class="text-2xl font-bold" id="statTotalSize">-</div>
           </div>
         </div>
-
-        <section class="admin-content-panel">
+      </div>
 
       <!-- Tab 1: 软件管理 -->
       <div id="tab-software" class="tab-content">
@@ -2263,7 +2270,7 @@
         .replace(/'/g, '&#039;');
     }
 
-    const VALID_ADMIN_TABS = ['software', 'packages', 'health', 'categories', 'notices', 'sync', 'logs', 'config'];
+    const VALID_ADMIN_TABS = ['software', 'packages', 'health', 'categories', 'notices', 'sync', 'stats', 'logs', 'config'];
     let currentActiveTab = 'software';
 
     document.addEventListener('DOMContentLoaded', async () => {
@@ -2296,7 +2303,6 @@
 
       // Load all admin modules
       await Promise.all([
-        loadStats(),
         loadAdminRetentionConfig(),
         loadSyncStatus(),
         loadAdminCategories(),
@@ -2305,8 +2311,10 @@
         initialTab !== 'notices' ? loadAdminNotices() : Promise.resolve()
       ]);
 
-      // Auto poll stats every 10 seconds for real-time downloads/storage updates
-      setInterval(loadStats, 10000);
+      // 仅当停留在「数据统计」页面时每 10 秒轮询刷新统计数字
+      setInterval(() => {
+        if (currentActiveTab === 'stats') loadStats();
+      }, 10000);
     });
 
     // 响应浏览器前进/后退 (hashchange 事件)
@@ -2423,6 +2431,7 @@
         categories: ['分类管理', '维护门户侧边栏软件分类与排序权重'],
         notices: ['公告管理', '配置门户首页顶部提示公告内容与发布状态'],
         sync: ['自动化同步大盘', '浏览各外部官方源目录、配置订阅及实时监控抓取进度'],
+        stats: ['数据统计', '查看局域网软件资产规模、累计分发次数与本地物理存储占用'],
         logs: ['日志与审计中心', '查看局域网下载记录、自动同步任务与官方目录采集日志'],
         config: ['系统配置中心', '可视化修改自动调度频率、官方数据源开关、前台展示与通知策略']
       };
@@ -2437,6 +2446,7 @@
       if (tabName === 'notices') loadAdminNotices();
       if (tabName === 'software') loadAdminSoftwares();
       if (tabName === 'sync') loadSyncTab();
+      if (tabName === 'stats') loadStats();
       if (tabName === 'logs') loadLogsTab();
       if (tabName === 'config') {
         switchConfigSubTab(currentConfigSubTab || 'sync', false);
