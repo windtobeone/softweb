@@ -376,7 +376,7 @@
       font-weight: 600;
     }
     .config-shell {
-      max-width: 58rem;
+      max-width: 48rem;
     }
     .form-input-compact {
       width: 7.5rem !important;
@@ -390,7 +390,7 @@
       display: flex;
       flex-direction: column;
       gap: 0.65rem;
-      max-width: 34rem;
+      max-width: 100%;
     }
     .vertical-check-item {
       display: flex;
@@ -1146,7 +1146,7 @@
         <form id="systemConfigForm" onsubmit="saveSystemConfig(event)" novalidate class="flex flex-col gap-5">
           
           <!-- 1. 自动化同步与调度设置 -->
-          <div id="cfg-sub-sync" class="config-subpane">
+          <div id="cfg-sub-sync" class="card p-5 config-subpane" style="max-width: 48rem; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
             <h4 class="text-base font-bold mb-3 flex items-center gap-2">
               <span>⏰</span> 自动化同步与调度设置
             </h4>
@@ -1248,7 +1248,7 @@
           </div>
 
           <!-- 2. 多平台官方数据源开关 -->
-          <div id="cfg-sub-sources" class="config-subpane" style="display: none;">
+          <div id="cfg-sub-sources" class="card p-5 config-subpane" style="display: none; max-width: 40rem; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
             <h4 class="text-base font-bold mb-3 flex items-center gap-2">
               <span>🌐</span> 多平台官方数据源启闭开关
             </h4>
@@ -1288,7 +1288,7 @@
           </div>
 
           <!-- 2.5 前台展示平台控制 -->
-          <div id="cfg-sub-portal" class="config-subpane" style="display: none;">
+          <div id="cfg-sub-portal" class="card p-5 config-subpane" style="display: none; max-width: 40rem; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
             <h4 class="text-base font-bold mb-1 flex items-center gap-2">
               <span>🖥️</span> 前台展示平台控制 (App Store 门户)
             </h4>
@@ -1332,7 +1332,7 @@
           </div>
 
           <!-- 3. 告警通知 Webhook 配置 -->
-          <div id="cfg-sub-notify" class="config-subpane" style="display: none;">
+          <div id="cfg-sub-notify" class="card p-5 config-subpane" style="display: none; max-width: 40rem; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
             <h4 class="text-base font-bold mb-3 flex items-center gap-2">
               <span>🔔</span> 异常告警与自动化推送 Webhook
             </h4>
