@@ -181,6 +181,14 @@ func main() {
 	}
 
 	// 8. 常驻 Daemon 模式
+	sch.Start(context.Background(), func(ctx context.Context) {
+		if cfg.Sources.Winget.Enabled {
+			_ = wingetFetcher.SyncCatalog(ctx)
+		}
+		if cfg.Sources.BrewCask.Enabled {
+			_ = brewCaskFetcher.SyncCatalog(ctx)
+		}
+	})
 	log.Printf("[Main] soft-sync daemon started (Cron schedule: %s)", cfg.Sync.Cron)
 	stopChan := make(chan os.Signal, 1)
 	signal.Notify(stopChan, os.Interrupt, syscall.SIGTERM)

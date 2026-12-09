@@ -143,8 +143,9 @@ func (s *PackageService) UploadAndCreate(
 		return nil, err
 	}
 
-	// Update software latest version and update_time
+	// Update software latest version and enforce retention policy
 	s.software.RefreshLatestVersion(softwareID)
+	s.software.PruneSupersededPackages(softwareID)
 
 	return &model.Package{
 		ID:            id,
@@ -270,8 +271,9 @@ func (s *PackageService) ImportLocalFile(item LocalImportItem) (*model.Package, 
 		return nil, err
 	}
 
-	// Update software latest version
+	// Update software latest version and enforce retention policy
 	s.software.RefreshLatestVersion(item.SoftwareID)
+	s.software.PruneSupersededPackages(item.SoftwareID)
 
 	return &model.Package{
 		ID:            id,

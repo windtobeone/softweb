@@ -125,7 +125,7 @@ func (p *program) run() {
 	// 3. Initialize Core Services
 	storageSvc := svc.NewStorageService(cfg)
 	categorySvc := svc.NewCategoryService(db)
-	softwareSvc := svc.NewSoftwareService(db, storageSvc)
+	softwareSvc := svc.NewSoftwareService(db, storageSvc, cfg)
 	packageSvc := svc.NewPackageService(db, storageSvc, softwareSvc)
 	noticeSvc := svc.NewNoticeService(db)
 	statsSvc := svc.NewStatsService(db, storageSvc)
@@ -158,9 +158,17 @@ func (p *program) run() {
 	coordinator.NewCoordinator(eb)
 	notifier := notify.NewNotifier(eb, cfg)
 
-	// Scheduler
+	// Scheduler (内置 Cron 定时自动巡检刷新与新版下载)
 	sch := scheduler.NewScheduler(eb, cfg, db)
 	p.sch = sch
+	sch.Start(context.Background(), func(ctx context.Context) {
+		if cfg.Sources.Winget.Enabled {
+			_ = wingetFetcher.SyncCatalog(ctx)
+		}
+		if cfg.Sources.BrewCask.Enabled {
+			_ = brewCaskFetcher.SyncCatalog(ctx)
+		}
+	})
 
 	// 5. Initialize Middlewares & Handlers
 	ipFilter := middleware.NewIPFilter(cfg)

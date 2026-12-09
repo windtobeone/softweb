@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -80,10 +78,17 @@ func (p *WingetParser) handleRawMetaReady(ctx context.Context, event bus.Event) 
 	}
 
 	for _, task := range tasks {
-		// 幂等性检查：查询数据库是否已存在相同版本且物理文件真实存在
-		if p.isAlreadyDownloaded(task.SoftwareID, task.Version, task.Arch, task.SHA256) {
-			log.Printf("[WingetParser] Idempotency: [%s %s %s] already exists on disk and in database, skipping download.",
-				task.SoftwareName, task.Version, task.Arch)
+		// 幂等性与防降级检查
+		if skip, reason := checkPackageUpToDate(p.db, versionCheckParams{
+			SourceSoftwareID: task.SoftwareID,
+			SoftwareName:     task.SoftwareName,
+			Version:          task.Version,
+			OS:               task.OS,
+			Arch:             task.Arch,
+			SHA256:           task.SHA256,
+			DownloadURL:      task.DownloadURL,
+		}); skip {
+			log.Printf("[WingetParser] Skip (%s): [%s %s %s].", reason, task.SoftwareName, task.Version, task.Arch)
 			downloader.GlobalProgress.Update(task.SoftwareID, &downloader.TaskProgress{
 				SoftwareID:   task.SoftwareID,
 				SoftwareName: task.SoftwareName,
@@ -223,31 +228,13 @@ func (p *WingetParser) ParseRawBytes(raw *bus.RawMetaPayload) ([]*bus.DownloadTa
 	return tasks, nil
 }
 
-// isAlreadyDownloaded 检查数据库中是否已存在该版本且物理文件真实存在的成功包
 func (p *WingetParser) isAlreadyDownloaded(softwareID, version, arch, sha256 string) bool {
-	if p.db == nil {
-		return false
-	}
-
-	var localFilePath string
-	var fileStatus int
-	err := p.db.QueryRow(`
-		SELECT p.local_file_path, p.file_status FROM tool_package p
-		JOIN tool_software s ON p.software_id = s.id
-		WHERE (s.name = ? OR s.name LIKE ? OR s.desc LIKE ?) 
-		  AND p.version = ? AND LOWER(p.sha256) = ? AND p.file_status = 1
-		LIMIT 1
-	`, softwareID, "%"+softwareID+"%", "%"+softwareID+"%", version, strings.ToLower(sha256)).Scan(&localFilePath, &fileStatus)
-
-	if err != nil || fileStatus != 1 || localFilePath == "" {
-		return false
-	}
-
-	// 进一步校验物理磁盘文件真实存在且大小大于 0
-	absPath := localFilePath
-	if !filepath.IsAbs(absPath) {
-		absPath = filepath.Join("./storage/local-software-files", localFilePath)
-	}
-	fi, err := os.Stat(absPath)
-	return err == nil && !fi.IsDir() && fi.Size() > 0
+	skip, _ := checkPackageUpToDate(p.db, versionCheckParams{
+		SourceSoftwareID: softwareID,
+		SoftwareName:     softwareID,
+		Version:          version,
+		Arch:             arch,
+		SHA256:           sha256,
+	})
+	return skip
 }

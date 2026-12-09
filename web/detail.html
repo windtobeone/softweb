@@ -434,6 +434,42 @@
       border: 1px solid var(--apple-hairline);
     }
 
+    .version-filter-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 1rem;
+    }
+
+    .version-chip-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.34rem 0.85rem;
+      border-radius: 9999px;
+      border: 1px solid var(--apple-hairline);
+      background: var(--apple-surface);
+      color: var(--apple-text-secondary);
+      font-size: 0.78rem;
+      font-weight: 500;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .version-chip-btn:hover {
+      color: var(--apple-text);
+      border-color: var(--apple-blue);
+    }
+
+    .version-chip-btn.active {
+      background: var(--apple-blue);
+      color: #ffffff;
+      border-color: var(--apple-blue);
+      font-weight: 600;
+    }
+
     .apple-footer {
       border-top: 1px solid var(--apple-hairline);
       padding: 1.25rem 0;
@@ -554,8 +590,13 @@
 
       <!-- Packages Table Section -->
       <section class="detail-section">
-        <h2 class="section-title">可用安装包版本</h2>
-        <div class="section-subtitle">所有安装包均由 SoftWeb 服务端直接流式直传，支持多线程断点续传与 SHA256 完整性校验</div>
+        <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+          <h2 class="section-title" style="margin-bottom: 0;">可用安装包版本</h2>
+          <span id="versionSummaryBadge" class="apple-tag-pill" style="display: none;"></span>
+        </div>
+        <div class="section-subtitle" style="margin-top: 0;">按版本号从新到旧排序，支持自选版本下载、多线程断点续传与 SHA256 完整性校验</div>
+
+        <div id="versionSelectorBar" class="version-filter-bar" style="display: none;"></div>
 
         <div class="apple-table-wrap">
           <table>
@@ -597,6 +638,9 @@
   </footer>
 
   <script>
+    let currentSoftwareDetail = null;
+    let selectedVersionFilter = 'all';
+
     document.addEventListener('DOMContentLoaded', () => {
       const urlParams = new URLSearchParams(window.location.search);
       const softwareId = urlParams.get('id');
@@ -682,49 +726,20 @@
         }
 
         noPkgs.style.display = 'none';
+        currentSoftwareDetail = sw;
+        selectedVersionFilter = 'all';
 
         const latestPkg = sw.packages[0];
         document.getElementById('infoSize').innerText = latestPkg.size || '-';
         document.getElementById('quickDownloadBtnContainer').innerHTML = `
           <a href="/api/v1/package/local-download?package_id=${latestPkg.id}" class="apple-btn-primary">
-            <span>获取</span> <span style="opacity: 0.85; font-size: 0.78rem;">(${escapeHtml(latestPkg.version)})</span>
+            <span>获取最新版本</span> <span style="opacity: 0.85; font-size: 0.78rem;">(${escapeHtml(latestPkg.version)})</span>
           </a>
         `;
 
-        const logs = [];
-        sw.packages.forEach(pkg => {
-          const tr = document.createElement('tr');
-          if (pkg.changelog) {
-            logs.push({
-              version: pkg.version,
-              publish_time: pkg.publish_time,
-              changelog: pkg.changelog,
-              tag_type: pkg.tag_type
-            });
-          }
-
-          const shortSHA = pkg.sha256 ? `${pkg.sha256.substring(0, 8)}...${pkg.sha256.substring(pkg.sha256.length - 8)}` : '-';
-          tr.innerHTML = `
-            <td>${getTagBadge(pkg.tag_type)}</td>
-            <td><b class="font-mono" style="color: var(--apple-blue);">${escapeHtml(pkg.version)}</b></td>
-            <td>${getOSBadge(pkg.os)}</td>
-            <td>${getArchBadge(pkg.arch)}</td>
-            <td class="font-mono text-xs font-medium">${escapeHtml(pkg.size || '-')}</td>
-            <td>
-              <button type="button" class="sha-pill-btn" onclick="copySHA256('${escapeHtml(pkg.sha256)}', this)" title="点击复制完整校验码: ${escapeHtml(pkg.sha256)}">
-                <span>📋</span> <span>${escapeHtml(shortSHA)}</span>
-              </button>
-            </td>
-            <td class="text-xs font-mono" style="color: var(--apple-text-secondary);">${escapeHtml((pkg.publish_time || '-').substring(0, 10))}</td>
-            <td style="text-align: center; white-space: nowrap;">
-              <div class="flex items-center justify-center gap-1.5">
-                <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="row-get-btn" title="高速下载安装包">获取</a>
-                <button type="button" class="row-icon-btn" onclick="copyPackageDownloadLink(event, '${pkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(pkg.version)}')" title="复制文件下载直链">🔗</button>
-              </div>
-            </td>
-          `;
-          tbody.appendChild(tr);
-        });
+        renderVersionSelectorAndSummary(sw);
+        renderPackagesTable(sw);
+        renderChangelogs(sw);
 
         if (logs.length > 0) {
           const changelogCard = document.getElementById('changelogCard');
@@ -748,6 +763,121 @@
         }
       } catch (err) {
         showToast('加载软件详情失败: ' + err.message, 'error');
+      }
+    }
+
+    function getDistinctVersions(packages) {
+      const seen = new Set();
+      const ordered = [];
+      (packages || []).forEach(p => {
+        const v = (p.version || '').trim();
+        if (v && !seen.has(v)) {
+          seen.add(v);
+          ordered.push(v);
+        }
+      });
+      return ordered;
+    }
+
+    function renderVersionSelectorAndSummary(sw) {
+      const versions = getDistinctVersions(sw.packages);
+      const badge = document.getElementById('versionSummaryBadge');
+      const bar = document.getElementById('versionSelectorBar');
+
+      if (badge && versions.length > 0) {
+        const totalKept = sw.total_versions_count || versions.length;
+        badge.innerText = totalKept > versions.length
+          ? `展示最新 ${versions.length} 个版本（后台共保留 ${totalKept} 个历史版本）`
+          : `共 ${versions.length} 个可用版本`;
+        badge.style.display = 'inline-flex';
+      }
+
+      if (bar && versions.length > 1) {
+        const items = [{ key: 'all', label: `全部展示 (${versions.length})` }];
+        versions.forEach((v, idx) => {
+          items.push({ key: v, label: idx === 0 ? `${v} (最新)` : v });
+        });
+        bar.innerHTML = items.map(it => `
+          <button type="button" class="version-chip-btn ${selectedVersionFilter === it.key ? 'active' : ''}" onclick="selectVersionFilter('${escapeHtml(it.key)}')">${escapeHtml(it.label)}</button>
+        `).join('');
+        bar.style.display = 'flex';
+      } else if (bar) {
+        bar.style.display = 'none';
+      }
+    }
+
+    function selectVersionFilter(ver) {
+      selectedVersionFilter = ver;
+      if (!currentSoftwareDetail) return;
+      renderVersionSelectorAndSummary(currentSoftwareDetail);
+      renderPackagesTable(currentSoftwareDetail);
+    }
+
+    function renderPackagesTable(sw) {
+      const tbody = document.getElementById('packageTableBody');
+      tbody.innerHTML = '';
+
+      const pkgsToShow = selectedVersionFilter === 'all'
+        ? sw.packages
+        : sw.packages.filter(p => (p.version || '').trim() === selectedVersionFilter);
+
+      pkgsToShow.forEach(pkg => {
+        const tr = document.createElement('tr');
+        const shortSHA = pkg.sha256 ? `${pkg.sha256.substring(0, 8)}...${pkg.sha256.substring(pkg.sha256.length - 8)}` : '-';
+        tr.innerHTML = `
+          <td>${getTagBadge(pkg.tag_type)}</td>
+          <td><b class="font-mono" style="color: var(--apple-blue);">${escapeHtml(pkg.version)}</b></td>
+          <td>${getOSBadge(pkg.os)}</td>
+          <td>${getArchBadge(pkg.arch)}</td>
+          <td class="font-mono text-xs font-medium">${escapeHtml(pkg.size || '-')}</td>
+          <td>
+            <button type="button" class="sha-pill-btn" onclick="copySHA256('${escapeHtml(pkg.sha256)}', this)" title="点击复制完整校验码: ${escapeHtml(pkg.sha256)}">
+              <span>📋</span> <span>${escapeHtml(shortSHA)}</span>
+            </button>
+          </td>
+          <td class="text-xs font-mono" style="color: var(--apple-text-secondary);">${escapeHtml((pkg.publish_time || '-').substring(0, 10))}</td>
+          <td style="text-align: center; white-space: nowrap;">
+            <div class="flex items-center justify-center gap-1.5">
+              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="row-get-btn" title="高速下载安装包">获取</a>
+              <button type="button" class="row-icon-btn" onclick="copyPackageDownloadLink(event, '${pkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(pkg.version)}')" title="复制文件下载直链">🔗</button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderChangelogs(sw) {
+      const logs = [];
+      (sw.packages || []).forEach(pkg => {
+        if (pkg.changelog) {
+          logs.push({
+            version: pkg.version,
+            publish_time: pkg.publish_time,
+            changelog: pkg.changelog,
+            tag_type: pkg.tag_type
+          });
+        }
+      });
+      if (logs.length > 0) {
+        const changelogCard = document.getElementById('changelogCard');
+        const timeline = document.getElementById('changelogTimeline');
+        timeline.innerHTML = '';
+
+        logs.forEach(logItem => {
+          const itemDiv = document.createElement('div');
+          itemDiv.className = 'changelog-card';
+          itemDiv.innerHTML = `
+            <div class="flex items-center gap-2 mb-2">
+              <span class="font-bold text-sm">版本 ${escapeHtml(logItem.version)}</span>
+              ${getTagBadge(logItem.tag_type)}
+              <span class="text-xs font-mono" style="color: var(--apple-text-secondary); margin-left: auto;">${escapeHtml(logItem.publish_time || '')}</span>
+            </div>
+            <div class="text-xs leading-relaxed" style="white-space: pre-wrap; color: var(--apple-text-secondary);">${escapeHtml(logItem.changelog)}</div>
+          `;
+          timeline.appendChild(itemDiv);
+        });
+        changelogCard.style.display = 'block';
       }
     }
 

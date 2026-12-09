@@ -7,14 +7,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
 	"softweb/internal/database"
-	"softweb/internal/parser"
 	"softweb/internal/service"
 )
 
@@ -176,12 +174,7 @@ func (sa *StorageArchiver) handleDownloadSucceed(ctx context.Context, event bus.
 
 	log.Printf("[StorageArchiver] File successfully archived to: %s", destFilePath)
 
-	// 4. 清理旧版本 (KeepVersions 策略)
-	keepCount := sa.cfg.Sync.KeepVersionsDefault
-	if keepCount <= 0 {
-		keepCount = 2
-	}
-	sa.cleanOldVersions(filepath.Join(sa.cfg.Storage.RootDir, osFolder, softFolder), keepCount)
+	// 4. 历史版本淘汰统一由 SoftwareService.PruneSupersededPackages 在入库后协同磁盘与数据库清理
 
 	// 5. 记录状态到 SQLite 状态数据库
 	if sa.db != nil {
@@ -216,37 +209,6 @@ func (sa *StorageArchiver) handleDownloadSucceed(ctx context.Context, event bus.
 	}
 
 	return nil
-}
-
-// cleanOldVersions 清理超过保留数量的老版本物理目录
-func (sa *StorageArchiver) cleanOldVersions(appDir string, keepCount int) {
-	entries, err := os.ReadDir(appDir)
-	if err != nil || len(entries) <= keepCount {
-		return
-	}
-
-	var versionDirs []string
-	for _, entry := range entries {
-		if entry.IsDir() {
-			versionDirs = append(versionDirs, entry.Name())
-		}
-	}
-
-	if len(versionDirs) <= keepCount {
-		return
-	}
-
-	// 按照 SemVer 从大到小排序 (最新版本排在前面)
-	sort.Slice(versionDirs, func(i, j int) bool {
-		return parser.CompareVersions(versionDirs[i], versionDirs[j]) > 0
-	})
-
-	// 清理超出 keepCount 的老版本目录
-	for i := keepCount; i < len(versionDirs); i++ {
-		oldDir := filepath.Join(appDir, versionDirs[i])
-		log.Printf("[StorageArchiver] Retention cleanup: removing old version directory: %s", oldDir)
-		_ = os.RemoveAll(oldDir)
-	}
 }
 
 func copyAndRemove(src, dst string) error {

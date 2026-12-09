@@ -67,7 +67,8 @@ type ConfigDTO struct {
 		} `json:"custom"`
 	} `json:"sources"`
 	Portal struct {
-		VisiblePlatforms []string `json:"visible_platforms"`
+		VisiblePlatforms     []string `json:"visible_platforms"`
+		DisplayVersionsLimit int      `json:"display_versions_limit"`
 	} `json:"portal"`
 	Notify struct {
 		WeComWebhook    string `json:"wecom_webhook"`
@@ -84,6 +85,7 @@ func (h *ConfigHandler) GetPublicConfig(w http.ResponseWriter, r *http.Request) 
 
 	h.mu.Lock()
 	platforms := append([]string{}, h.cfg.Portal.VisiblePlatforms...)
+	displayLimit := h.cfg.Portal.DisplayVersionsLimit
 	h.mu.Unlock()
 
 	if platforms == nil {
@@ -91,7 +93,8 @@ func (h *ConfigHandler) GetPublicConfig(w http.ResponseWriter, r *http.Request) 
 	}
 
 	Success(w, map[string]interface{}{
-		"visible_platforms": platforms,
+		"visible_platforms":      platforms,
+		"display_versions_limit": displayLimit,
 	})
 }
 
@@ -131,6 +134,7 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	} else {
 		dto.Portal.VisiblePlatforms = []string{}
 	}
+	dto.Portal.DisplayVersionsLimit = h.cfg.Portal.DisplayVersionsLimit
 
 	dto.Notify.WeComWebhook = h.cfg.Notify.WeComWebhook
 	dto.Notify.DingTalkWebhook = h.cfg.Notify.DingTalkWebhook
@@ -161,8 +165,17 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	if req.Sync.KeepVersionsDefault <= 0 {
 		req.Sync.KeepVersionsDefault = 2
 	}
+	if req.Sync.KeepVersionsDefault > 100 {
+		req.Sync.KeepVersionsDefault = 100
+	}
 	if req.Sync.Cron == "" {
 		req.Sync.Cron = "0 2 * * *"
+	}
+	if req.Portal.DisplayVersionsLimit < 0 {
+		req.Portal.DisplayVersionsLimit = 0
+	}
+	if req.Portal.DisplayVersionsLimit > 100 {
+		req.Portal.DisplayVersionsLimit = 100
 	}
 
 	// 2. 更新内存对象
@@ -180,6 +193,7 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	if req.Portal.VisiblePlatforms != nil {
 		h.cfg.Portal.VisiblePlatforms = config.NormalizeVisiblePlatforms(req.Portal.VisiblePlatforms)
 	}
+	h.cfg.Portal.DisplayVersionsLimit = req.Portal.DisplayVersionsLimit
 
 	h.cfg.Notify.WeComWebhook = req.Notify.WeComWebhook
 	h.cfg.Notify.DingTalkWebhook = req.Notify.DingTalkWebhook
@@ -205,6 +219,10 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	if err := os.WriteFile(targetConfigPath, yamlBytes, 0644); err != nil {
 		ServerError(w, "failed to write config.yaml to disk: "+err.Error())
 		return
+	}
+
+	if h.scheduler != nil {
+		h.scheduler.ReloadCron()
 	}
 
 	log.Printf("[ConfigHandler] Configuration successfully updated and saved to %s", targetConfigPath)

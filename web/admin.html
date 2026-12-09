@@ -934,8 +934,8 @@
 
               <div>
                 <label class="form-label font-semibold">历史版本默认保留数</label>
-                <input type="number" id="cfgSyncKeepVersions" class="form-input" min="1" max="10" placeholder="2" required>
-                <span class="text-xs text-muted">每个软件本地保留的最大稳定版文件数，超出自动淘汰老旧包</span>
+                <input type="number" id="cfgSyncKeepVersions" class="form-input" min="1" max="100" placeholder="3" required>
+                <span class="text-xs text-muted">每个软件后端物理保留的最大独立版本号数（支持 1~100，如设为 10），超出自动淘汰老旧版本</span>
               </div>
 
               <div>
@@ -1015,6 +1015,16 @@
                   <div class="text-xs text-muted">展示 Linux 软件与筛选标签</div>
                 </div>
                 <input type="checkbox" id="cfgPortalLinux" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+            </div>
+
+            <div class="mt-4 pt-4" style="border-top: 1px solid var(--border-color);">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                <div>
+                  <label class="form-label font-semibold" for="cfgPortalDisplayVersions">前台详情页展示版本数</label>
+                  <input type="number" id="cfgPortalDisplayVersions" class="form-input" min="0" max="100" placeholder="3" required>
+                  <span class="text-xs text-muted">按版本号从新到旧依次展示最新 N 个版本供用户选择下载（例如后台保留 10 个、前台展示最新 3 个；填 0 表示展示全部）</span>
+                </div>
               </div>
             </div>
           </div>
@@ -2988,11 +2998,13 @@
         ]);
 
         const isRunning = statusRes?.data?.is_running;
+        const nextSyncTime = statusRes?.data?.next_sync_time;
         const statusBadge = document.getElementById('syncEngineStatusBadge');
         if (statusBadge) {
-          statusBadge.innerHTML = isRunning 
+          const nextHtml = nextSyncTime ? `<span class="badge badge-info font-mono ml-1.5" title="下次自动巡检更新版本时间">⏰ 下次巡检: ${escapeHtml(nextSyncTime)}</span>` : '';
+          statusBadge.innerHTML = (isRunning 
             ? '<span class="badge badge-warning">🔄 同步进行中 (Running)</span>' 
-            : '<span class="badge badge-success">运行就绪 (Idle)</span>';
+            : '<span class="badge badge-success">运行就绪 (Idle)</span>') + nextHtml;
         }
 
         subscribedMap.clear();
@@ -5284,6 +5296,10 @@
         if (document.getElementById('cfgPortalWin')) document.getElementById('cfgPortalWin').checked = visiblePlats.includes('Windows');
         if (document.getElementById('cfgPortalMac')) document.getElementById('cfgPortalMac').checked = visiblePlats.includes('macOS');
         if (document.getElementById('cfgPortalLinux')) document.getElementById('cfgPortalLinux').checked = visiblePlats.includes('Linux');
+        if (document.getElementById('cfgPortalDisplayVersions')) {
+          const limitVal = c.portal?.display_versions_limit;
+          document.getElementById('cfgPortalDisplayVersions').value = (limitVal !== undefined && limitVal !== null) ? limitVal : 3;
+        }
 
         if (document.getElementById('cfgNotifyWeCom')) document.getElementById('cfgNotifyWeCom').value = c.notify?.wecom_webhook || '';
         if (document.getElementById('cfgNotifyDingTalk')) document.getElementById('cfgNotifyDingTalk').value = c.notify?.dingtalk_webhook || '';
@@ -5318,6 +5334,9 @@
       if (document.getElementById('cfgPortalMac')?.checked) visiblePlatforms.push('macOS');
       if (document.getElementById('cfgPortalLinux')?.checked) visiblePlatforms.push('Linux');
 
+      const displayLimitRaw = parseInt(document.getElementById('cfgPortalDisplayVersions')?.value, 10);
+      const displayVersionsLimit = Number.isNaN(displayLimitRaw) ? 3 : Math.max(0, Math.min(100, displayLimitRaw));
+
       const wecom = document.getElementById('cfgNotifyWeCom')?.value.trim() || '';
       const dingtalk = document.getElementById('cfgNotifyDingTalk')?.value.trim() || '';
 
@@ -5336,7 +5355,8 @@
           custom: { enabled: true }
         },
         portal: {
-          visible_platforms: visiblePlatforms
+          visible_platforms: visiblePlatforms,
+          display_versions_limit: displayVersionsLimit
         },
         notify: {
           wecom_webhook: wecom,

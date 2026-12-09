@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS tool_software (
     download_count INTEGER NOT NULL DEFAULT 0,
     remark VARCHAR(500) DEFAULT '',
     status TINYINT NOT NULL DEFAULT 1,
+    source VARCHAR(32) DEFAULT '',
+    source_software_id VARCHAR(120) DEFAULT '',
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(category_id) REFERENCES tool_category(id) ON DELETE RESTRICT
 );

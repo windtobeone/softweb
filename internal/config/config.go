@@ -120,7 +120,8 @@ type NotifyConfig struct {
 
 
 type PortalConfig struct {
-	VisiblePlatforms []string `yaml:"visible_platforms"`
+	VisiblePlatforms     []string `yaml:"visible_platforms"`
+	DisplayVersionsLimit int      `yaml:"display_versions_limit"`
 }
 
 type Config struct {
@@ -210,7 +211,8 @@ func DefaultConfig() *Config {
 			},
 		},
 		Portal: PortalConfig{
-			VisiblePlatforms: []string{"Windows", "macOS"},
+			VisiblePlatforms:     []string{"Windows", "macOS"},
+			DisplayVersionsLimit: 3,
 		},
 		Webhook: WebhookConfig{
 			SoftWebIngestURL: "http://127.0.0.1:8080/api/v1/internal/package/ingest",
@@ -280,6 +282,11 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if wingetAPI := os.Getenv("SOFTWEB_WINGET_API_URL"); wingetAPI != "" {
 		cfg.Sources.Winget.APIURL = strings.TrimSpace(wingetAPI)
+	}
+	if limitStr := os.Getenv("SOFTWEB_DISPLAY_VERSIONS_LIMIT"); limitStr != "" {
+		if n, err := strconv.Atoi(limitStr); err == nil && n >= 0 {
+			cfg.Portal.DisplayVersionsLimit = n
+		}
 	}
 	if user := os.Getenv("SOFTWEB_ADMIN_USER"); user != "" {
 		cfg.Auth.AdminUser = user

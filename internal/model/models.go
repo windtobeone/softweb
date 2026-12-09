@@ -21,12 +21,15 @@ type Software struct {
 	Desc          string     `json:"desc"`
 	LatestVer     string     `json:"latest_ver"`
 	DownloadCount int64      `json:"download_count"`
-	Remark        string     `json:"remark"`
-	Status        int        `json:"status"` // 1: 前台展示, 0: 前台隐藏
-	UpdateTime    time.Time  `json:"update_time"`
-	Platforms     []string   `json:"platforms,omitempty"`
-	LatestSize    string     `json:"latest_size,omitempty"`
-	Packages      []*Package `json:"packages,omitempty"`
+	Remark             string     `json:"remark"`
+	Status             int        `json:"status"` // 1: 前台展示, 0: 前台隐藏
+	Source             string     `json:"source,omitempty"`
+	SourceSoftwareID   string     `json:"source_software_id,omitempty"`
+	UpdateTime         time.Time  `json:"update_time"`
+	Platforms          []string   `json:"platforms,omitempty"`
+	LatestSize         string     `json:"latest_size,omitempty"`
+	TotalVersionsCount int        `json:"total_versions_count,omitempty"`
+	Packages           []*Package `json:"packages,omitempty"`
 }
 
 // Package 软件版本包模型

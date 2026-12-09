@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"log"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -38,20 +36,22 @@ func NewSyncService(db *database.DB, storageSvc *StorageService, softwareSvc *So
 
 // IngestPackageRequest Webhook 传入的单包元数据
 type IngestPackageRequest struct {
-	SoftwareName  string `json:"software_name"`
-	CategoryName  string `json:"category_name"`
-	CategoryID    int64  `json:"category_id"`
-	Version       string `json:"version"`
-	OS            string `json:"os"`
-	Arch          string `json:"arch"`
-	IconURL       string `json:"icon_url"`
-	SHA256        string `json:"sha256"`
-	SizeBytes     int64  `json:"size_bytes"`
-	LocalFilePath string `json:"local_file_path"`
-	LocalFileName string `json:"local_file_name"`
-	Changelog     string `json:"changelog"`
-	PublishTime   string `json:"publish_time"`
-	TagType       int    `json:"tag_type"` // 1: 稳定版, 2: 测试版
+	SoftwareName     string `json:"software_name"`
+	Source           string `json:"source"`
+	SourceSoftwareID string `json:"source_software_id"`
+	CategoryName     string `json:"category_name"`
+	CategoryID       int64  `json:"category_id"`
+	Version          string `json:"version"`
+	OS               string `json:"os"`
+	Arch             string `json:"arch"`
+	IconURL          string `json:"icon_url"`
+	SHA256           string `json:"sha256"`
+	SizeBytes        int64  `json:"size_bytes"`
+	LocalFilePath    string `json:"local_file_path"`
+	LocalFileName    string `json:"local_file_name"`
+	Changelog        string `json:"changelog"`
+	PublishTime      string `json:"publish_time"`
+	TagType          int    `json:"tag_type"` // 1: 稳定版, 2: 测试版
 }
 
 // IngestPackage 接收 soft-sync 的 Webhook 推送，原子性入库
@@ -117,15 +117,24 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 		`, req.SoftwareName, req.SoftwareName).Scan(&finalIcon)
 	}
 
-	// 3. 查找或创建软件主表记录
+	// 3. 查找或创建软件主表记录 (优先按 source_software_id 精确匹配，再按名称回退)
 	var softwareID int64
-	var currentLatestVer, currentIcon string
-	err = tx.QueryRow("SELECT id, latest_ver, COALESCE(icon, '') FROM tool_software WHERE name = ?", req.SoftwareName).Scan(&softwareID, &currentLatestVer, &currentIcon)
+	var currentLatestVer, currentIcon, currentSrc, currentSrcID string
+	err = sql.ErrNoRows
+	if strings.TrimSpace(req.SourceSoftwareID) != "" {
+		err = tx.QueryRow("SELECT id, latest_ver, COALESCE(icon, ''), COALESCE(source, ''), COALESCE(source_software_id, '') FROM tool_software WHERE source_software_id = ? LIMIT 1", req.SourceSoftwareID).
+			Scan(&softwareID, &currentLatestVer, &currentIcon, &currentSrc, &currentSrcID)
+	}
+	if err == sql.ErrNoRows {
+		err = tx.QueryRow("SELECT id, latest_ver, COALESCE(icon, ''), COALESCE(source, ''), COALESCE(source_software_id, '') FROM tool_software WHERE name = ? LIMIT 1", req.SoftwareName).
+			Scan(&softwareID, &currentLatestVer, &currentIcon, &currentSrc, &currentSrcID)
+	}
+
 	if err == sql.ErrNoRows {
 		res, err := tx.Exec(`
-			INSERT INTO tool_software (category_id, name, icon, desc, latest_ver, status, update_time)
-			VALUES (?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
-		`, categoryID, req.SoftwareName, finalIcon, req.Changelog, req.Version)
+			INSERT INTO tool_software (category_id, name, icon, desc, latest_ver, status, source, source_software_id, update_time)
+			VALUES (?, ?, ?, ?, ?, 1, ?, ?, CURRENT_TIMESTAMP)
+		`, categoryID, req.SoftwareName, finalIcon, req.Changelog, req.Version, req.Source, req.SourceSoftwareID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create software %s: %w", req.SoftwareName, err)
 		}
@@ -133,12 +142,20 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 	} else if err != nil {
 		return nil, fmt.Errorf("failed to query software: %w", err)
 	} else {
-		// 更新最新版本号、更新时间，若已有软件缺图标则补齐图标
 		updateIcon := currentIcon
 		if updateIcon == "" && finalIcon != "" {
 			updateIcon = finalIcon
 		}
-		_, _ = tx.Exec("UPDATE tool_software SET latest_ver = ?, icon = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?", req.Version, updateIcon, softwareID)
+		updateSrc := currentSrc
+		if updateSrc == "" && req.Source != "" {
+			updateSrc = req.Source
+		}
+		updateSrcID := currentSrcID
+		if updateSrcID == "" && req.SourceSoftwareID != "" {
+			updateSrcID = req.SourceSoftwareID
+		}
+		_, _ = tx.Exec("UPDATE tool_software SET icon = ?, source = ?, source_software_id = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?",
+			updateIcon, updateSrc, updateSrcID, softwareID)
 	}
 
 	// 4. 检查当前软件包版本是否已存在
@@ -184,8 +201,11 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
-	// 5. 异步触发历史版本淘汰与物理磁盘垃圾回收 (Storage GC)
-	go s.PruneSupersededPackages(softwareID)
+	// 5. 同步刷新真实最高版本号并执行历史版本保留淘汰 (Storage GC)
+	if s.softwareSvc != nil {
+		s.softwareSvc.RefreshLatestVersion(softwareID)
+		s.softwareSvc.PruneSupersededPackages(softwareID)
+	}
 
 	return &model.Package{
 		ID:            pkgID,
@@ -208,88 +228,8 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 
 // PruneSupersededPackages 自动清理软件超期历史版本，释放物理磁盘空间 (Storage GC)
 func (s *SyncService) PruneSupersededPackages(softwareID int64) {
-	if softwareID <= 0 {
-		return
-	}
-
-	// 1. 获取该软件的 keep_versions 设置 (优先读取订阅表，否则使用配置默认值)
-	keepVersions := 2
-	if s.cfg != nil && s.cfg.Sync.KeepVersionsDefault > 0 {
-		keepVersions = s.cfg.Sync.KeepVersionsDefault
-	}
-
-	var subKeepVersions int
-	err := s.db.QueryRow(`
-		SELECT sub.keep_versions 
-		FROM tool_sync_subscription sub
-		JOIN tool_software sw ON sw.unique_identifier = sub.software_id
-		WHERE sw.id = ?
-	`, softwareID).Scan(&subKeepVersions)
-	if err == nil && subKeepVersions > 0 {
-		keepVersions = subKeepVersions
-	}
-
-	// 2. 查询当前软件所有已入库的版本包 (按 ID 降序排列)
-	rows, err := s.db.Query(`
-		SELECT id, version, os, arch, size_bytes, local_file_path
-		FROM tool_package
-		WHERE software_id = ?
-		ORDER BY id DESC
-	`, softwareID)
-	if err != nil {
-		log.Printf("[Storage GC] Query packages failed for software %d: %v", softwareID, err)
-		return
-	}
-	defer rows.Close()
-
-	type pkgItem struct {
-		id        int64
-		version   string
-		os        string
-		arch      string
-		sizeBytes int64
-		filePath  string
-	}
-	var allPkgs []pkgItem
-	for rows.Next() {
-		var p pkgItem
-		if err := rows.Scan(&p.id, &p.version, &p.os, &p.arch, &p.sizeBytes, &p.filePath); err == nil {
-			allPkgs = append(allPkgs, p)
-		}
-	}
-
-	// 3. 如果版本总数超出保留上限，按先进先出 (FIFO) 淘汰最老版本
-	if len(allPkgs) <= keepVersions {
-		return
-	}
-
-	toPrune := allPkgs[keepVersions:]
-	for _, p := range toPrune {
-		// 物理删除本地文件
-		if p.filePath != "" {
-			absPath := p.filePath
-			if s.cfg != nil && !filepath.IsAbs(absPath) {
-				absPath = filepath.Join(s.cfg.Storage.RootDir, p.filePath)
-			}
-
-			if fi, err := os.Stat(absPath); err == nil && !fi.IsDir() {
-				if err := os.Remove(absPath); err == nil {
-					log.Printf("[Storage GC] 🗑️ 成功淘汰软件 [%d] 超期历史版本 [%s %s %s]，物理释放磁盘空间 %s (%s)",
-						softwareID, p.version, p.os, p.arch, FormatFileSize(p.sizeBytes), absPath)
-				} else {
-					log.Printf("[Storage GC] ⚠️ 删除超期历史文件失败 [%s]: %v", absPath, err)
-				}
-
-				// 尝试清理可能遗留的空父目录 (如 data/packages/windows/7-Zip/24.01)
-				parentDir := filepath.Dir(absPath)
-				if entries, err := os.ReadDir(parentDir); err == nil && len(entries) == 0 {
-					_ = os.Remove(parentDir)
-				}
-			}
-		}
-
-		// 从数据库删除淘汰版本的记录
-		_, _ = s.db.Exec("DELETE FROM tool_package WHERE id = ?", p.id)
+	if s.softwareSvc != nil {
+		s.softwareSvc.PruneSupersededPackages(softwareID)
 	}
 }
 

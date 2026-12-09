@@ -47,8 +47,10 @@ func (c *IngesterClient) handleDownloadSucceed(ctx context.Context, event bus.Ev
 	}
 
 	reqBody := service.IngestPackageRequest{
-		SoftwareName:  payload.SoftwareName,
-		CategoryName:  payload.CategoryName,
+		SoftwareName:     payload.SoftwareName,
+		Source:           payload.Source,
+		SourceSoftwareID: payload.SoftwareID,
+		CategoryName:     payload.CategoryName,
 		CategoryID:    payload.CategoryID,
 		Version:       payload.Version,
 		OS:            payload.OS,

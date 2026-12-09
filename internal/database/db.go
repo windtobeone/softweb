@@ -61,7 +61,10 @@ func (d *DB) migrate() error {
 	if _, err := d.Exec(model.SchemaSQL); err != nil {
 		return err
 	}
-	// 动态迁移 tool_sync_catalog 索引与扩展列
+	// 动态迁移 tool_software 与 tool_sync_catalog 索引与扩展列
+	_, _ = d.Exec("ALTER TABLE tool_software ADD COLUMN source VARCHAR(32) DEFAULT ''")
+	_, _ = d.Exec("ALTER TABLE tool_software ADD COLUMN source_software_id VARCHAR(120) DEFAULT ''")
+	_, _ = d.Exec("CREATE INDEX IF NOT EXISTS idx_software_source_id ON tool_software(source_software_id)")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN moniker VARCHAR(100) DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN tags TEXT DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN norm_names TEXT DEFAULT ''")

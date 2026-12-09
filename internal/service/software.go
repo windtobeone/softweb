@@ -3,20 +3,33 @@ package service
 import (
 	"database/sql"
 	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
+	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/model"
+	"softweb/internal/parser"
 )
 
 type SoftwareService struct {
 	db      *database.DB
 	storage *StorageService
+	cfg     *config.Config
 }
 
-func NewSoftwareService(db *database.DB, storage *StorageService) *SoftwareService {
-	return &SoftwareService{db: db, storage: storage}
+func NewSoftwareService(db *database.DB, storage *StorageService, cfgs ...*config.Config) *SoftwareService {
+	var cfg *config.Config
+	if len(cfgs) > 0 && cfgs[0] != nil {
+		cfg = cfgs[0]
+	} else if storage != nil && storage.cfg != nil {
+		cfg = storage.cfg
+	}
+	return &SoftwareService{db: db, storage: storage, cfg: cfg}
 }
 
 // List retrieves softwares with optional keyword & category filters
@@ -156,11 +169,11 @@ func (s *SoftwareService) populatePackageSummaries(list []*model.Software, onlyA
 	return rows.Err()
 }
 
-// GetByID gets software detail with its packages
+// GetByID gets software detail with its packages sorted newest-first by SemVer.
 func (s *SoftwareService) GetByID(id int64, onlyActivePackages bool) (*model.Software, error) {
 	query := `
 		SELECT s.id, s.category_id, c.name as category_name, s.name, s.icon, s.desc, 
-		       s.latest_ver, s.download_count, s.remark, s.status, s.update_time
+		       s.latest_ver, s.download_count, s.remark, s.status, COALESCE(s.source, ''), COALESCE(s.source_software_id, ''), s.update_time
 		FROM tool_software s
 		LEFT JOIN tool_category c ON s.category_id = c.id
 		WHERE s.id = ?
@@ -171,7 +184,7 @@ func (s *SoftwareService) GetByID(id int64, onlyActivePackages bool) (*model.Sof
 
 	err := s.db.QueryRow(query, id).Scan(
 		&sw.ID, &sw.CategoryID, &catName, &sw.Name, &sw.Icon, &sw.Desc,
-		&sw.LatestVer, &sw.DownloadCount, &sw.Remark, &sw.Status, &updateTimeStr,
+		&sw.LatestVer, &sw.DownloadCount, &sw.Remark, &sw.Status, &sw.Source, &sw.SourceSoftwareID, &updateTimeStr,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -218,7 +231,57 @@ func (s *SoftwareService) GetByID(id int64, onlyActivePackages bool) (*model.Sof
 		sw.Packages = append(sw.Packages, &p)
 	}
 
+	sortPackagesByVersionDesc(sw.Packages)
+	sw.TotalVersionsCount = countDistinctVersions(sw.Packages)
+
+	if onlyActivePackages && s.cfg != nil && s.cfg.Portal.DisplayVersionsLimit > 0 {
+		sw.Packages = limitPackagesByVersionCount(sw.Packages, s.cfg.Portal.DisplayVersionsLimit)
+	}
+
 	return &sw, nil
+}
+
+func sortPackagesByVersionDesc(pkgs []*model.Package) {
+	sort.SliceStable(pkgs, func(i, j int) bool {
+		cmp := parser.CompareVersions(pkgs[i].Version, pkgs[j].Version)
+		if cmp != 0 {
+			return cmp > 0
+		}
+		if pkgs[i].TagType != pkgs[j].TagType {
+			return pkgs[i].TagType < pkgs[j].TagType
+		}
+		return pkgs[i].ID > pkgs[j].ID
+	})
+}
+
+func countDistinctVersions(pkgs []*model.Package) int {
+	seen := make(map[string]bool)
+	for _, p := range pkgs {
+		key := strings.TrimSpace(p.Version)
+		if key != "" {
+			seen[key] = true
+		}
+	}
+	return len(seen)
+}
+
+func limitPackagesByVersionCount(pkgs []*model.Package, limit int) []*model.Package {
+	if limit <= 0 || len(pkgs) == 0 {
+		return pkgs
+	}
+	keptVersions := make(map[string]bool)
+	result := make([]*model.Package, 0, len(pkgs))
+	for _, p := range pkgs {
+		verKey := strings.TrimSpace(p.Version)
+		if !keptVersions[verKey] {
+			if len(keptVersions) >= limit {
+				continue
+			}
+			keptVersions[verKey] = true
+		}
+		result = append(result, p)
+	}
+	return result
 }
 
 func (s *SoftwareService) Create(sw *model.Software) (*model.Software, error) {
@@ -272,14 +335,128 @@ func (s *SoftwareService) Delete(id int64, deletePhysicalFiles bool) error {
 }
 
 func (s *SoftwareService) RefreshLatestVersion(softwareID int64) {
-	var latestVer sql.NullString
-	err := s.db.QueryRow("SELECT version FROM tool_package WHERE software_id = ? AND file_status = 1 AND tag_type != 3 ORDER BY id DESC LIMIT 1", softwareID).Scan(&latestVer)
+	rows, err := s.db.Query(`
+		SELECT id, version, tag_type
+		FROM tool_package
+		WHERE software_id = ? AND file_status = 1 AND tag_type != 3
+	`, softwareID)
 	ver := ""
-	if err == nil && latestVer.Valid {
-		ver = latestVer.String
+	if err == nil {
+		defer rows.Close()
+		var candidates []*model.Package
+		for rows.Next() {
+			var p model.Package
+			if err := rows.Scan(&p.ID, &p.Version, &p.TagType); err == nil {
+				candidates = append(candidates, &p)
+			}
+		}
+		if len(candidates) > 0 {
+			sortPackagesByVersionDesc(candidates)
+			ver = candidates[0].Version
+			for _, c := range candidates {
+				if c.TagType == 1 {
+					ver = c.Version
+					break
+				}
+			}
+		}
 	}
 	now := time.Now().Format("2006-01-02 15:04:05")
 	_, _ = s.db.Exec("UPDATE tool_software SET latest_ver = ?, update_time = ? WHERE id = ?", ver, now, softwareID)
+}
+
+// PruneSupersededPackages enforces historical version retention by distinct version
+// (newest first via SemVer), deleting both physical files and database rows for older versions.
+func (s *SoftwareService) PruneSupersededPackages(softwareID int64) {
+	if softwareID <= 0 || s.db == nil {
+		return
+	}
+
+	keepVersions := 2
+	if s.cfg != nil && s.cfg.Sync.KeepVersionsDefault > 0 {
+		keepVersions = s.cfg.Sync.KeepVersionsDefault
+	}
+
+	var swName, srcSoftID string
+	_ = s.db.QueryRow(`SELECT name, COALESCE(source_software_id, '') FROM tool_software WHERE id = ?`, softwareID).Scan(&swName, &srcSoftID)
+
+	var subKeepVersions int
+	if srcSoftID != "" {
+		err := s.db.QueryRow(`SELECT keep_versions FROM tool_sync_subscription WHERE software_id = ? LIMIT 1`, srcSoftID).Scan(&subKeepVersions)
+		if err == nil && subKeepVersions > 0 {
+			keepVersions = subKeepVersions
+		}
+	}
+	if subKeepVersions <= 0 && swName != "" {
+		err := s.db.QueryRow(`
+			SELECT sub.keep_versions
+			FROM tool_sync_subscription sub
+			JOIN tool_sync_catalog cat ON cat.id = sub.software_id
+			WHERE LOWER(cat.name) = LOWER(?)
+			LIMIT 1
+		`, swName).Scan(&subKeepVersions)
+		if err == nil && subKeepVersions > 0 {
+			keepVersions = subKeepVersions
+		}
+	}
+
+	rows, err := s.db.Query(`
+		SELECT id, version, os, arch, size_bytes, local_file_path, tag_type
+		FROM tool_package
+		WHERE software_id = ?
+		ORDER BY id DESC
+	`, softwareID)
+	if err != nil {
+		log.Printf("[Storage GC] Query packages failed for software %d: %v", softwareID, err)
+		return
+	}
+	defer rows.Close()
+
+	var allPkgs []*model.Package
+	for rows.Next() {
+		var p model.Package
+		if err := rows.Scan(&p.ID, &p.Version, &p.OS, &p.Arch, &p.SizeBytes, &p.LocalFilePath, &p.TagType); err == nil {
+			allPkgs = append(allPkgs, &p)
+		}
+	}
+	rows.Close()
+
+	if countDistinctVersions(allPkgs) <= keepVersions {
+		return
+	}
+
+	sortPackagesByVersionDesc(allPkgs)
+	keptVersions := make(map[string]bool)
+	var toPrune []*model.Package
+	for _, p := range allPkgs {
+		verKey := strings.TrimSpace(p.Version)
+		if !keptVersions[verKey] {
+			if len(keptVersions) < keepVersions {
+				keptVersions[verKey] = true
+				continue
+			}
+			toPrune = append(toPrune, p)
+		}
+	}
+
+	for _, p := range toPrune {
+		if p.LocalFilePath != "" && s.storage != nil {
+			absPath := s.storage.ResolveAbsolutePath(p.LocalFilePath)
+			if err := s.storage.DeleteFile(p.LocalFilePath); err == nil {
+				log.Printf("[Storage GC] 🗑️ 淘汰软件 [%d] 超期版本 [%s %s %s]，释放空间 %s",
+					softwareID, p.Version, p.OS, p.Arch, FormatFileSize(p.SizeBytes))
+			} else {
+				log.Printf("[Storage GC] ⚠️ 删除超期历史文件失败 [%s]: %v", absPath, err)
+			}
+			parentDir := filepath.Dir(absPath)
+			if entries, err := os.ReadDir(parentDir); err == nil && len(entries) == 0 {
+				_ = os.Remove(parentDir)
+			}
+		}
+		_, _ = s.db.Exec("DELETE FROM tool_package WHERE id = ?", p.ID)
+	}
+
+	s.RefreshLatestVersion(softwareID)
 }
 
 // CleanupEmptyResult stores the stats of clean up operation

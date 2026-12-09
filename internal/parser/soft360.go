@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -68,10 +66,16 @@ func (p *Soft360Parser) handleRawMetaReady(ctx context.Context, event bus.Event)
 		return err
 	}
 
-	// 幂等性判断：如果数据库已存在该版本且物理文件真实存在，更新内存进度并跳过下载
-	if p.isAlreadyDownloaded(task.SoftwareName, task.Version, task.Arch) {
-		log.Printf("[Soft360Parser] Idempotency: [%s %s %s] already exists on disk and in database, skipping download.",
-			task.SoftwareName, task.Version, task.Arch)
+	// 幂等性与防降级判断
+	if skip, reason := checkPackageUpToDate(p.db, versionCheckParams{
+		SourceSoftwareID: task.SoftwareID,
+		SoftwareName:     task.SoftwareName,
+		Version:          task.Version,
+		OS:               task.OS,
+		Arch:             task.Arch,
+		DownloadURL:      task.DownloadURL,
+	}); skip {
+		log.Printf("[Soft360Parser] Skip (%s): [%s %s %s].", reason, task.SoftwareName, task.Version, task.Arch)
 		downloader.GlobalProgress.Update(task.SoftwareID, &downloader.TaskProgress{
 			SoftwareID:   task.SoftwareID,
 			SoftwareName: task.SoftwareName,
@@ -151,32 +155,4 @@ func (p *Soft360Parser) ParseSoft360Meta(raw *bus.RawMetaPayload) (*bus.Download
 		Changelog:    meta.Desc,
 		KeepVersions: 2,
 	}, nil
-}
-
-func (p *Soft360Parser) isAlreadyDownloaded(softwareName, version, arch string) bool {
-	if p.db == nil {
-		return false
-	}
-	var localFilePath string
-	var fileStatus int
-	cleanName := strings.TrimSpace(softwareName)
-	err := p.db.QueryRow(`
-		SELECT p.local_file_path, p.file_status 
-		FROM tool_package p
-		JOIN tool_software s ON p.software_id = s.id
-		WHERE (s.name = ? OR s.name = ? OR LOWER(s.name) = LOWER(?))
-		  AND p.version = ? AND p.arch = ? AND p.file_status = 1
-		LIMIT 1
-	`, softwareName, cleanName, cleanName, version, arch).Scan(&localFilePath, &fileStatus)
-
-	if err != nil || fileStatus != 1 || localFilePath == "" {
-		return false
-	}
-
-	absPath := localFilePath
-	if !filepath.IsAbs(absPath) {
-		absPath = filepath.Join("./storage/local-software-files", localFilePath)
-	}
-	fi, err := os.Stat(absPath)
-	return err == nil && !fi.IsDir() && fi.Size() > 0
 }
