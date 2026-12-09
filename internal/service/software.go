@@ -79,7 +79,81 @@ func (s *SoftwareService) List(keyword string, categoryID int64, onlyActive bool
 		list = append(list, &sw)
 	}
 
+	if err := s.populatePackageSummaries(list, onlyActive); err != nil {
+		return nil, fmt.Errorf("failed to populate package summaries: %w", err)
+	}
+
 	return list, nil
+}
+
+func displayPlatform(rawOS string) string {
+	switch NormalizeOS(rawOS) {
+	case "win":
+		return "Windows"
+	case "mac":
+		return "macOS"
+	case "linux":
+		return "Linux"
+	default:
+		return "All"
+	}
+}
+
+func (s *SoftwareService) populatePackageSummaries(list []*model.Software, onlyActive bool) error {
+	if len(list) == 0 {
+		return nil
+	}
+
+	swMap := make(map[int64]*model.Software, len(list))
+	placeholders := make([]string, 0, len(list))
+	args := make([]interface{}, 0, len(list))
+	for _, sw := range list {
+		swMap[sw.ID] = sw
+		placeholders = append(placeholders, "?")
+		args = append(args, sw.ID)
+	}
+
+	query := fmt.Sprintf(`
+		SELECT software_id, os, size
+		FROM tool_package
+		WHERE software_id IN (%s)
+	`, strings.Join(placeholders, ","))
+	if onlyActive {
+		query += ` AND file_status = 1 AND tag_type != 3`
+	}
+	query += ` ORDER BY id DESC`
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	seenPlatforms := make(map[int64]map[string]bool, len(list))
+	for rows.Next() {
+		var swID int64
+		var osVal, sizeVal string
+		if err := rows.Scan(&swID, &osVal, &sizeVal); err != nil {
+			return err
+		}
+		sw := swMap[swID]
+		if sw == nil {
+			continue
+		}
+		if sw.LatestSize == "" && strings.TrimSpace(sizeVal) != "" {
+			sw.LatestSize = strings.TrimSpace(sizeVal)
+		}
+		plat := displayPlatform(osVal)
+		if seenPlatforms[swID] == nil {
+			seenPlatforms[swID] = make(map[string]bool)
+		}
+		if !seenPlatforms[swID][plat] {
+			seenPlatforms[swID][plat] = true
+			sw.Platforms = append(sw.Platforms, plat)
+		}
+	}
+
+	return rows.Err()
 }
 
 // GetByID gets software detail with its packages

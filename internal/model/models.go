@@ -24,6 +24,8 @@ type Software struct {
 	Remark        string     `json:"remark"`
 	Status        int        `json:"status"` // 1: 前台展示, 0: 前台隐藏
 	UpdateTime    time.Time  `json:"update_time"`
+	Platforms     []string   `json:"platforms,omitempty"`
+	LatestSize    string     `json:"latest_size,omitempty"`
 	Packages      []*Package `json:"packages,omitempty"`
 }
 

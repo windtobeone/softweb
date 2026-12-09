@@ -3,312 +3,978 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>局域网本地软件下载中心 - SoftWeb</title>
-  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=2.3">
-  <script src="/static/js/app.js?v=2.3"></script>
+  <title>SoftWeb App Store - 局域网软件分发中心</title>
+  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=3.0">
+  <script src="/static/js/app.js?v=3.0"></script>
   <style>
+    :root {
+      --apple-bg: #ffffff;
+      --apple-sidebar: rgba(245, 245, 247, 0.86);
+      --apple-card: #ffffff;
+      --apple-surface: #f5f5f7;
+      --apple-surface-hover: #ebebf0;
+      --apple-hairline: rgba(0, 0, 0, 0.08);
+      --apple-blue: #007aff;
+      --apple-blue-hover: #0066d6;
+      --apple-pill-bg: #f2f2f7;
+      --apple-text: #1d1d1f;
+      --apple-text-secondary: #6e6e73;
+      --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.05);
+      --apple-shadow-lg: 0 18px 40px -12px rgba(0, 0, 0, 0.14);
+    }
+
+    html.dark {
+      --apple-bg: #141416;
+      --apple-sidebar: rgba(28, 28, 30, 0.86);
+      --apple-card: #1c1c1e;
+      --apple-surface: #252528;
+      --apple-surface-hover: #323236;
+      --apple-hairline: rgba(255, 255, 255, 0.1);
+      --apple-blue: #0a84ff;
+      --apple-blue-hover: #409cff;
+      --apple-pill-bg: #2c2c2e;
+      --apple-text: #f5f5f7;
+      --apple-text-secondary: #98989d;
+      --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
+      --apple-shadow-lg: 0 18px 40px -12px rgba(0, 0, 0, 0.45);
+    }
+
     html {
       scrollbar-gutter: stable;
       overflow-y: scroll;
     }
-    .hero-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      padding: 0.25rem 0.75rem;
-      border-radius: 9999px;
-      font-size: 0.75rem;
-      font-weight: 500;
-      background: var(--color-primary-light);
-      color: var(--color-primary);
-      border: 1px solid rgba(37, 99, 235, 0.2);
+
+    body {
+      background-color: var(--apple-bg);
+      color: var(--apple-text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      margin: 0;
+      min-height: 100vh;
     }
-    .sw-card-link {
-      cursor: pointer;
+
+    /* App Store Shell */
+    .appstore-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    /* Frosted Glass Sidebar (Mobile Top / Desktop Left) */
+    .appstore-sidebar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--apple-sidebar);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border-bottom: 1px solid var(--apple-hairline);
+      padding: 0.85rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .sidebar-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .brand-link {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
       text-decoration: none;
       color: inherit;
     }
-    .app-card {
-      cursor: pointer;
-      transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease;
-      border: 1px solid var(--border-color);
-      background: var(--bg-card);
-      border-radius: 0.95rem;
-    }
-    .app-card:hover {
-      transform: translateY(-3px);
-      box-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.09), 0 4px 10px -2px rgba(0, 0, 0, 0.04);
-      border-color: rgba(37, 99, 235, 0.38);
-    }
-    .pill-tab {
-      transition: all 0.15s ease;
-    }
-    /* Two-Column Portal Layout (Left Categories + Right Software Grid) */
-    .catalog-layout {
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-      align-items: stretch;
-    }
-    .category-sidebar {
-      width: 100%;
-      padding: 0.9rem;
-      border-radius: 0.95rem;
-    }
-    .category-sidebar-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 0.25rem 0.65rem 0.25rem;
-      margin-bottom: 0.6rem;
-      border-bottom: 1px solid var(--border-color);
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: var(--text-muted);
-    }
-    .category-list {
-      display: flex;
-      flex-direction: row;
-      flex-wrap: wrap;
-      gap: 0.45rem;
-    }
-    .cat-nav-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      padding: 0.52rem 0.78rem;
-      font-size: 0.84rem;
-      font-weight: 500;
-      color: var(--text-main);
-      background: transparent;
-      border: 1px solid var(--border-color);
-      border-radius: 0.65rem;
-      cursor: pointer;
-      transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
-      text-align: left;
-      user-select: none;
-    }
-    .cat-nav-item:hover {
-      background: var(--bg-subtle);
-      border-color: var(--color-primary);
-      color: var(--color-primary);
-    }
-    .cat-nav-item.active {
-      background: var(--color-primary);
+
+    .brand-mark {
+      width: 2.15rem;
+      height: 2.15rem;
+      border-radius: 0.58rem;
+      background: linear-gradient(155deg, #2196f3 0%, #007aff 55%, #0051d5 100%);
       color: #ffffff;
-      border-color: var(--color-primary);
-      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
-    }
-    .cat-nav-item .cat-name {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .cat-nav-item .badge-count {
-      font-size: 0.72rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      padding: 0.08rem 0.45rem;
-      border-radius: 9999px;
-      background: var(--bg-subtle);
-      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
       flex-shrink: 0;
     }
-    .cat-nav-item.active .badge-count {
-      background: rgba(255, 255, 255, 0.24);
-      color: #ffffff;
+
+    .brand-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
     }
-    .software-main {
+
+    .brand-sub {
+      font-size: 0.7rem;
+      color: var(--apple-text-secondary);
+      line-height: 1.2;
+    }
+
+    .mobile-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .sidebar-search-wrap {
+      position: relative;
+    }
+
+    .sidebar-search {
+      width: 100%;
+      height: 2.2rem;
+      padding: 0 3.2rem 0 2.05rem;
+      font-size: 0.82rem;
+      color: var(--apple-text);
+      background: rgba(120, 120, 128, 0.12);
+      border: 1px solid transparent;
+      border-radius: 0.58rem;
+      outline: none;
+      transition: all 0.18s ease;
+    }
+
+    html.dark .sidebar-search {
+      background: rgba(120, 120, 128, 0.22);
+    }
+
+    .sidebar-search:focus {
+      background: var(--apple-card);
+      border-color: var(--apple-blue);
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16);
+    }
+
+    .sidebar-search::placeholder {
+      color: var(--apple-text-secondary);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 0.65rem;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 0.92rem;
+      height: 0.92rem;
+      color: var(--apple-text-secondary);
+      pointer-events: none;
+    }
+
+    .search-shortcuts {
+      position: absolute;
+      right: 0.5rem;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+
+    .sidebar-nav-scroll {
+      display: flex;
+      flex-direction: row;
+      gap: 0.35rem;
+      overflow-x: auto;
+      padding-bottom: 0.15rem;
+      scrollbar-width: none;
+    }
+
+    .sidebar-nav-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .nav-section-group {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 0.35rem;
+      flex-shrink: 0;
+    }
+
+    .nav-section-label {
+      display: none;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--apple-text-secondary);
+      letter-spacing: 0.02em;
+      padding: 0.35rem 0.65rem 0.25rem;
+    }
+
+    .sidebar-item {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.55rem;
+      padding: 0.44rem 0.72rem;
+      border-radius: 0.58rem;
+      border: none;
+      background: transparent;
+      color: var(--apple-text);
+      font-size: 0.84rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+      text-align: left;
+      flex-shrink: 0;
+    }
+
+    .sidebar-item:hover {
+      background: rgba(120, 120, 128, 0.11);
+    }
+
+    .sidebar-item.active {
+      background: rgba(0, 122, 255, 0.13);
+      color: var(--apple-blue);
+      font-weight: 600;
+    }
+
+    html.dark .sidebar-item.active {
+      background: rgba(10, 132, 255, 0.22);
+    }
+
+    .sidebar-item-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.52rem;
+      min-width: 0;
+    }
+
+    .sidebar-item-icon {
+      width: 1rem;
+      height: 1rem;
+      color: var(--apple-blue);
+      flex-shrink: 0;
+      opacity: 0.9;
+    }
+
+    .sidebar-item-count {
+      font-size: 0.7rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: var(--apple-text-secondary);
+      background: rgba(120, 120, 128, 0.12);
+      padding: 0.06rem 0.42rem;
+      border-radius: 9999px;
+    }
+
+    .sidebar-item.active .sidebar-item-count {
+      background: rgba(0, 122, 255, 0.15);
+      color: var(--apple-blue);
+    }
+
+    .sidebar-footer {
+      display: none;
+    }
+
+    .util-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      padding: 0.42rem 0.72rem;
+      border-radius: 0.55rem;
+      border: 1px solid var(--apple-hairline);
+      background: var(--apple-card);
+      color: var(--apple-text);
+      font-size: 0.78rem;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .util-btn:hover {
+      background: var(--apple-surface-hover);
+    }
+
+    /* Main Stage */
+    .appstore-main {
+      flex: 1 1 0%;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .stage-container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 1.35rem 1.25rem 2.5rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Notice Pill */
+    .notice-capsule {
+      display: none;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.58rem 0.95rem;
+      margin-bottom: 1.25rem;
+      border-radius: 0.8rem;
+      background: rgba(0, 122, 255, 0.08);
+      border: 1px solid rgba(0, 122, 255, 0.18);
+      color: var(--apple-text);
+      font-size: 0.82rem;
+    }
+
+    html.dark .notice-capsule {
+      background: rgba(10, 132, 255, 0.14);
+      border-color: rgba(10, 132, 255, 0.25);
+    }
+
+    .notice-close {
+      background: none;
+      border: none;
+      color: var(--apple-text-secondary);
+      cursor: pointer;
+      padding: 0.15rem 0.35rem;
+      border-radius: 0.35rem;
+      font-size: 0.8rem;
+    }
+
+    .notice-close:hover {
+      background: rgba(120, 120, 128, 0.14);
+      color: var(--apple-text);
+    }
+
+    /* Large Title Header & Segmented Control */
+    .stage-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+      padding-bottom: 1rem;
+      margin-bottom: 1.35rem;
+      border-bottom: 1px solid var(--apple-hairline);
+    }
+
+    .large-title {
+      font-size: 1.95rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      color: var(--apple-text);
+    }
+
+    .stage-subtitle {
+      font-size: 0.82rem;
+      color: var(--apple-text-secondary);
+      margin-top: 0.25rem;
+    }
+
+    .segmented-control {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.2rem;
+      background: var(--apple-surface);
+      border-radius: 0.62rem;
+      border: 1px solid var(--apple-hairline);
+      gap: 0.15rem;
+    }
+
+    .segment-btn {
+      padding: 0.34rem 0.85rem;
+      border-radius: 0.46rem;
+      border: none;
+      background: transparent;
+      color: var(--apple-text-secondary);
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .segment-btn:hover {
+      color: var(--apple-text);
+    }
+
+    .segment-btn.active {
+      background: var(--apple-card);
+      color: var(--apple-text);
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    /* Spotlight Hero Section */
+    .spotlight-section {
+      margin-bottom: 2rem;
+    }
+
+    .spotlight-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.15rem;
+    }
+
+    .spotlight-grid.has-two {
+      grid-template-columns: 1fr;
+    }
+
+    .spotlight-card {
+      position: relative;
+      border-radius: 1.25rem;
+      padding: 1.6rem 1.75rem;
+      color: #ffffff;
+      cursor: pointer;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 210px;
+      box-shadow: var(--apple-shadow-lg);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+    }
+
+    .spotlight-card:hover {
+      transform: translateY(-3px);
+    }
+
+    .spotlight-primary {
+      background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 55%, #0284c7 100%);
+    }
+
+    .spotlight-secondary {
+      background: linear-gradient(135deg, #1e1b4b 0%, #6d28d9 60%, #9333ea 100%);
+    }
+
+    .spotlight-glow {
+      position: absolute;
+      right: -3.5rem;
+      top: -3.5rem;
+      width: 14rem;
+      height: 14rem;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 70%);
+      pointer-events: none;
+    }
+
+    .spotlight-eyebrow {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.78);
+      margin-bottom: 0.5rem;
+    }
+
+    .spotlight-body {
+      display: flex;
+      align-items: center;
+      gap: 1.2rem;
+      position: relative;
+      z-index: 1;
+    }
+
+    .spotlight-icon {
+      width: 4.5rem;
+      height: 4.5rem;
+      border-radius: 1.05rem;
+      flex-shrink: 0;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .spotlight-title {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      margin-bottom: 0.35rem;
+    }
+
+    .spotlight-desc {
+      font-size: 0.86rem;
+      color: rgba(255, 255, 255, 0.84);
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .spotlight-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-top: 1.35rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.16);
+      position: relative;
+      z-index: 1;
+    }
+
+    .spotlight-meta {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      font-size: 0.76rem;
+      color: rgba(255, 255, 255, 0.86);
+    }
+
+    .spotlight-tag {
+      background: rgba(255, 255, 255, 0.16);
+      padding: 0.18rem 0.55rem;
+      border-radius: 9999px;
+      backdrop-filter: blur(8px);
+    }
+
+    .spotlight-get-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.42rem 1.2rem;
+      border-radius: 9999px;
+      background: #ffffff;
+      color: #0066d6;
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-decoration: none;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .spotlight-get-btn:hover {
+      background: #f0f6ff;
+      transform: scale(1.03);
+    }
+
+    /* Section Title */
+    .section-heading-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 0.75rem;
+    }
+
+    .section-heading {
+      font-size: 1.18rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    /* App Store Row Grid */
+    .app-rows-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      column-gap: 2.25rem;
+    }
+
+    .app-row {
+      display: flex;
+      align-items: center;
+      gap: 0.95rem;
+      padding: 0.95rem 0.65rem;
+      margin: 0 -0.65rem;
+      border-bottom: 1px solid var(--apple-hairline);
+      border-radius: 0.85rem;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .app-row:hover {
+      background: var(--apple-surface);
+    }
+
+    .app-rank {
+      width: 1.35rem;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--apple-text-secondary);
+      text-align: center;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-rank.top-three {
+      color: var(--apple-blue);
+    }
+
+    .squircle-icon {
+      width: 3.85rem;
+      height: 3.85rem;
+      border-radius: 0.95rem;
+      flex-shrink: 0;
+      overflow: hidden;
+      border: 1px solid var(--apple-hairline);
+      box-shadow: var(--apple-shadow-sm);
+      background: var(--apple-surface);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .squircle-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      padding: 0.3rem;
+    }
+
+    .app-row-info {
       flex: 1 1 0%;
       min-width: 0;
     }
-    .software-toolbar {
+
+    .app-row-title-line {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin-bottom: 0.18rem;
+    }
+
+    .app-row-title {
+      font-size: 0.98rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--apple-text);
+      text-decoration: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .app-row:hover .app-row-title {
+      color: var(--apple-blue);
+    }
+
+    .app-ver-tag {
+      font-size: 0.68rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      padding: 0.08rem 0.42rem;
+      border-radius: 0.35rem;
+      background: var(--apple-surface);
+      color: var(--apple-text-secondary);
+      border: 1px solid var(--apple-hairline);
+      flex-shrink: 0;
+    }
+
+    .app-row-desc {
+      font-size: 0.8rem;
+      color: var(--apple-text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 0.28rem;
+    }
+
+    .app-row-meta {
+      display: flex;
+      align-items: center;
+      gap: 0.42rem;
+      flex-wrap: wrap;
+      font-size: 0.72rem;
+      color: var(--apple-text-secondary);
+    }
+
+    .platform-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.05rem 0.42rem;
+      border-radius: 0.32rem;
+      background: rgba(0, 122, 255, 0.09);
+      color: var(--apple-blue);
+      font-weight: 500;
+      font-size: 0.68rem;
+    }
+
+    html.dark .platform-chip {
+      background: rgba(10, 132, 255, 0.18);
+    }
+
+    .get-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 4.35rem;
+      padding: 0.38rem 0.95rem;
+      border-radius: 9999px;
+      background: var(--apple-pill-bg);
+      color: var(--apple-blue);
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-decoration: none;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .get-pill-btn:hover {
+      background: var(--apple-blue);
+      color: #ffffff;
+    }
+
+    /* Empty State & Skeleton */
+    .apple-empty {
+      margin-top: 1.5rem;
+      padding: 3.5rem 1.5rem;
+      border-radius: 1.25rem;
+      background: var(--apple-surface);
+      border: 1px solid var(--apple-hairline);
+      text-align: center;
+    }
+
+    .apple-footer {
+      margin-top: 3rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--apple-hairline);
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 0.75rem;
-      margin-bottom: 1rem;
-      padding-bottom: 0.65rem;
-      border-bottom: 1px solid var(--border-color);
+      font-size: 0.74rem;
+      color: var(--apple-text-secondary);
     }
-    .software-grid {
-      display: grid;
-      grid-template-columns: repeat(1, minmax(0, 1fr));
-      gap: 1.15rem;
-    }
-    @media (min-width: 640px) {
-      .software-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
+
+    /* Desktop Breakpoints */
     @media (min-width: 768px) {
-      .catalog-layout {
+      .appstore-shell {
         flex-direction: row;
-        align-items: flex-start;
-        gap: 1.5rem;
       }
-      .category-sidebar {
-        width: 230px;
+
+      .appstore-sidebar {
+        width: 256px;
         flex-shrink: 0;
+        height: 100vh;
         position: sticky;
-        top: 4.85rem;
+        top: 0;
+        border-bottom: none;
+        border-right: 1px solid var(--apple-hairline);
+        padding: 1.25rem 0.9rem 1rem;
+        gap: 1rem;
       }
-      .category-list {
+
+      .mobile-actions {
+        display: none;
+      }
+
+      .sidebar-nav-scroll {
+        flex: 1;
         flex-direction: column;
-        flex-wrap: nowrap;
-        gap: 0.35rem;
+        overflow-y: auto;
+        overflow-x: hidden;
+        gap: 1.1rem;
       }
-      .cat-nav-item {
+
+      .nav-section-group {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.18rem;
+      }
+
+      .nav-section-label {
+        display: block;
+      }
+
+      .sidebar-item {
         width: 100%;
-        border-color: transparent;
       }
-      .cat-nav-item:hover {
-        border-color: transparent;
+
+      .sidebar-footer {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding-top: 0.85rem;
+        border-top: 1px solid var(--apple-hairline);
+      }
+
+      .sidebar-footer .util-btn {
+        flex: 1;
+      }
+
+      .stage-container {
+        padding: 2rem 2.5rem 2.75rem;
+      }
+
+      .spotlight-grid.has-two {
+        grid-template-columns: 1.38fr 1fr;
       }
     }
+
     @media (min-width: 1024px) {
-      .software-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+      .app-rows-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
   </style>
 </head>
 <body>
+  <div class="appstore-shell">
 
-  <!-- Top Fixed Navbar -->
-  <header class="navbar">
-    <div class="container py-3 flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <a href="/" class="flex items-center gap-2.5" style="text-decoration: none; color: inherit;">
-          <div style="background: linear-gradient(135deg, #2563eb, #3b82f6); color: white; width: 2.35rem; height: 2.35rem; border-radius: 0.65rem; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.15rem; box-shadow: 0 4px 10px rgba(37, 99, 235, 0.3);">
-            SW
+    <!-- Left Frosted Sidebar -->
+    <aside class="appstore-sidebar" aria-label="应用商店导航">
+      <div class="sidebar-top-row">
+        <a href="/" class="brand-link">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/>
+              <path d="M12 12l8-4.5"/>
+              <path d="M12 12v9"/>
+              <path d="M12 12L4 7.5"/>
+            </svg>
           </div>
           <div>
-            <div class="font-bold text-lg leading-tight tracking-tight">SoftWeb</div>
-            <div class="text-xs text-muted" style="font-size: 0.72rem;">局域网软件直传中心</div>
+            <div class="brand-title">SoftWeb</div>
+            <div class="brand-sub">局域网软件商店</div>
           </div>
         </a>
-      </div>
 
-      <!-- Search Input with Keyboard Shortcut Hint -->
-      <div class="flex-1 max-w-md px-4" style="max-width: 30rem;">
-        <div style="position: relative;">
-          <input type="text" id="searchInput" class="form-input" placeholder="输入软件名、版本、分类或拼音首字母..." style="padding-left: 2.25rem; padding-right: 4.5rem; height: 2.4rem; font-size: 0.85rem; border-radius: 0.65rem;">
-          <svg style="position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); width: 1.05rem; height: 1.05rem; color: var(--text-muted);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-          </svg>
-          <div style="position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 0.3rem;">
-            <button id="clearSearchBtn" type="button" onclick="clearSearch()" style="display: none; background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.85rem; padding: 0.1rem 0.3rem;" title="清空搜索">✕</button>
-            <kbd title="按斜杠键快速聚焦搜索">/</kbd>
-          </div>
+        <div class="mobile-actions">
+          <button type="button" class="util-btn" onclick="toggleTheme()" title="切换外观">🌓</button>
+          <a href="/admin.html" class="util-btn">⚙️ 后台</a>
         </div>
       </div>
 
-      <!-- Actions -->
-      <div class="flex items-center gap-2.5">
-        <button class="btn btn-secondary btn-sm flex items-center gap-1.5" onclick="toggleTheme()" title="切换亮色/暗黑主题" style="border-radius: 0.55rem; padding: 0.4rem 0.8rem;">
-          <span>🌓</span> <span style="font-size: 0.8rem;">主题</span>
+      <!-- Sidebar Search -->
+      <div class="sidebar-search-wrap">
+        <svg class="search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+        </svg>
+        <input type="text" id="searchInput" class="sidebar-search" placeholder="搜索软件、版本或拼音...">
+        <div class="search-shortcuts">
+          <button id="clearSearchBtn" type="button" onclick="clearSearch()" style="display: none; background: none; border: none; color: var(--apple-text-secondary); cursor: pointer; font-size: 0.78rem; padding: 0.1rem 0.25rem;" title="清空搜索">✕</button>
+          <kbd title="按 / 或 Ctrl+K 快捷搜索">/</kbd>
+        </div>
+      </div>
+
+      <!-- Navigation Sections -->
+      <div class="sidebar-nav-scroll">
+        <div class="nav-section-group">
+          <div class="nav-section-label">发现</div>
+          <button type="button" class="sidebar-item active" data-view="discover" onclick="selectView('discover', this)">
+            <span class="sidebar-item-left">
+              <svg class="sidebar-item-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+              </svg>
+              <span>探索</span>
+            </span>
+            <span class="sidebar-item-count" id="count-all">0</span>
+          </button>
+          <button type="button" class="sidebar-item" data-view="charts" onclick="selectView('charts', this)">
+            <span class="sidebar-item-left">
+              <svg class="sidebar-item-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17 7h4v4"/>
+              </svg>
+              <span>热门排行</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="nav-section-group" id="categoryTabs">
+          <div class="nav-section-label">软件分类</div>
+          <!-- Dynamic Categories -->
+        </div>
+      </div>
+
+      <!-- Sidebar Footer Actions (Desktop) -->
+      <div class="sidebar-footer">
+        <button type="button" class="util-btn" onclick="toggleTheme()" title="切换亮色 / 暗黑模式">
+          <span>🌓</span> <span>外观</span>
         </button>
-        <a href="/admin.html" class="btn btn-secondary btn-sm flex items-center gap-1.5" style="border-radius: 0.55rem; padding: 0.4rem 0.85rem;">
-          <span>⚙️</span> <span style="font-size: 0.8rem;">管理后台</span>
+        <a href="/admin.html" class="util-btn">
+          <span>⚙️</span> <span>管理后台</span>
         </a>
       </div>
-    </div>
-  </header>
+    </aside>
 
-  <!-- Main Content Container -->
-  <main class="container flex-1" style="padding-top: 0.75rem; padding-bottom: 2rem;">
+    <!-- Right Main Stage -->
+    <main class="appstore-main">
+      <div class="stage-container">
 
-    <!-- Notice Banner -->
-    <div id="noticeBanner" class="card px-4 py-2.5 mb-5 flex items-center gap-3" style="display: none; background: var(--color-primary-light); border-color: rgba(37, 99, 235, 0.25); border-radius: 0.75rem;">
-      <span style="font-size: 1.15rem; flex-shrink: 0;">📢</span>
-      <div id="noticeContent" class="text-xs sm:text-sm font-medium flex-1 text-primary"></div>
-    </div>
-
-    <!-- Two-Column Catalog Workspace: Left Categories + Right Software -->
-    <div class="catalog-layout">
-
-      <!-- Left Sidebar: Software Categories -->
-      <aside class="category-sidebar card" aria-label="软件分类">
-        <div class="category-sidebar-header">
-          <span>软件分类</span>
-          <span style="font-size: 0.72rem; opacity: 0.75;">目录筛选</span>
+        <!-- Notice Capsule -->
+        <div id="noticeBanner" class="notice-capsule">
+          <span style="flex-shrink: 0;">📢</span>
+          <div id="noticeContent" style="flex: 1; font-weight: 500;"></div>
+          <button type="button" class="notice-close" onclick="dismissNotice()" title="关闭公告">✕</button>
         </div>
-        <nav class="category-list" id="categoryTabs">
-          <button type="button" class="cat-nav-item active" data-id="0" data-name="全部软件" onclick="selectCategory(0, this)">
-            <span class="cat-name">全部软件</span>
-            <span class="badge-count" id="count-all">0</span>
-          </button>
-        </nav>
-      </aside>
 
-      <!-- Right Main Content: Software Toolbar, Grid & Empty State -->
-      <section class="software-main">
-        <div class="software-toolbar">
-          <div class="flex items-center gap-2">
-            <h2 id="currentCategoryTitle" class="text-base font-bold">全部软件</h2>
+        <!-- Stage Header (Large Title + Segmented Platform Control) -->
+        <div class="stage-header">
+          <div>
+            <h1 id="currentViewTitle" class="large-title">探索</h1>
+            <div id="totalResultSummary" class="stage-subtitle">正在加载局域网软件库...</div>
           </div>
-          <div class="text-xs text-muted font-mono" id="totalResultSummary">
-            共加载 0 款可用软件
+
+          <div class="segmented-control" id="platformControl" role="tablist" aria-label="系统平台筛选">
+            <button type="button" class="segment-btn active" data-platform="all" onclick="selectPlatform('all', this)">全部</button>
+            <button type="button" class="segment-btn" data-platform="Windows" onclick="selectPlatform('Windows', this)">Windows</button>
+            <button type="button" class="segment-btn" data-platform="macOS" onclick="selectPlatform('macOS', this)">macOS</button>
+            <button type="button" class="segment-btn" data-platform="Linux" onclick="selectPlatform('Linux', this)">Linux</button>
           </div>
         </div>
 
-        <!-- Software Grid -->
-        <div id="softwareGrid" class="software-grid">
-          <!-- Skeleton Loaders or Dynamic Cards -->
-        </div>
+        <!-- Spotlight Editorial Showcase (Only in Discover default view) -->
+        <section id="spotlightSection" class="spotlight-section" style="display: none;">
+          <div class="spotlight-grid" id="spotlightGrid"></div>
+        </section>
 
-        <!-- Empty State -->
-        <div id="emptyState" class="card p-10 text-center" style="display: none; margin-top: 0.5rem; border-radius: 1rem;">
-          <div style="font-size: 3.5rem; margin-bottom: 0.8rem;">🔍</div>
-          <div class="text-lg font-bold mb-1">未找到匹配的软件资源</div>
-          <div class="text-sm text-muted mb-4" id="emptyStateDesc">请尝试更换搜索关键字或切换分类筛选</div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="clearSearch()" style="border-radius: 0.5rem; padding: 0.45rem 1.2rem;">
-            🔄 重置搜索筛选
-          </button>
-        </div>
-      </section>
+        <!-- Software List Section -->
+        <section>
+          <div class="section-heading-row" id="listHeadingRow">
+            <h2 class="section-heading" id="listSectionHeading">全部应用</h2>
+          </div>
 
-    </div>
+          <div id="softwareGrid" class="app-rows-grid">
+            <!-- Skeletons or App Store Rows -->
+          </div>
 
-  </main>
+          <!-- Empty State -->
+          <div id="emptyState" class="apple-empty" style="display: none;">
+            <div style="font-size: 3rem; margin-bottom: 0.7rem;">🔍</div>
+            <div style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.35rem;">未找到匹配的软件</div>
+            <div id="emptyStateDesc" style="font-size: 0.85rem; color: var(--apple-text-secondary); margin-bottom: 1.15rem;">请尝试更换搜索关键词或切换平台/分类筛选</div>
+            <button type="button" class="get-pill-btn" style="border: none; cursor: pointer; padding: 0.5rem 1.35rem;" onclick="clearSearch()">
+              重置全部筛选
+            </button>
+          </div>
+        </section>
 
-  <!-- Footer -->
-  <footer style="border-top: 1px solid var(--border-color); background: var(--bg-card);" class="py-5 mt-10">
-    <div class="container text-center text-xs text-muted flex flex-col items-center gap-1.5">
-      <div class="hero-badge mb-1">⚡ 局域网千兆/万兆内网极速直传 &bull; 零公网依赖</div>
-      <div>SoftWeb LAN Distribution System &bull; 采用 SHA256 实时防篡改完整性校验</div>
-    </div>
-  </footer>
+        <!-- Minimal Apple Footer -->
+        <footer class="apple-footer">
+          <div>SoftWeb LAN App Store &bull; 局域网千兆/万兆直传中心</div>
+          <div>SHA256 实时防篡改校验 &bull; 100% 零外网依赖</div>
+        </footer>
+
+      </div>
+    </main>
+
+  </div>
 
   <script>
     let allSoftwares = [];
+    let currentView = 'discover'; // 'discover' | 'charts' | 'category'
     let currentCategoryId = 0;
+    let currentCategoryName = '探索';
+    let currentPlatform = 'all';
     let searchKeyword = '';
 
-    // Render 6 Skeleton Loading Cards
     function renderSkeletons() {
       const grid = document.getElementById('softwareGrid');
       let html = '';
       for (let i = 0; i < 6; i++) {
         html += `
-          <div class="card p-5 flex flex-col justify-between" style="min-height: 180px;">
-            <div>
-              <div class="flex items-center gap-3 mb-3">
-                <div class="skeleton" style="width: 3rem; height: 3rem; border-radius: 0.65rem; flex-shrink: 0;"></div>
-                <div class="flex-1">
-                  <div class="skeleton mb-2" style="width: 70%; height: 1.1rem;"></div>
-                  <div class="skeleton" style="width: 45%; height: 0.75rem;"></div>
-                </div>
-              </div>
-              <div class="skeleton mb-2" style="width: 95%; height: 0.85rem;"></div>
-              <div class="skeleton" style="width: 60%; height: 0.85rem;"></div>
+          <div class="app-row" style="cursor: default;">
+            <div class="skeleton" style="width: 3.85rem; height: 3.85rem; border-radius: 0.95rem; flex-shrink: 0;"></div>
+            <div style="flex: 1; min-width: 0;">
+              <div class="skeleton mb-2" style="width: 52%; height: 1rem;"></div>
+              <div class="skeleton mb-2" style="width: 82%; height: 0.78rem;"></div>
+              <div class="skeleton" style="width: 38%; height: 0.68rem;"></div>
             </div>
-            <div class="flex items-center justify-between pt-3 mt-3" style="border-top: 1px solid var(--border-color);">
-              <div class="skeleton" style="width: 30%; height: 0.75rem;"></div>
-              <div class="skeleton" style="width: 35%; height: 1.6rem; border-radius: 0.45rem;"></div>
-            </div>
+            <div class="skeleton" style="width: 4.35rem; height: 2rem; border-radius: 9999px;"></div>
           </div>
         `;
       }
@@ -318,7 +984,6 @@
     document.addEventListener('DOMContentLoaded', async () => {
       renderSkeletons();
 
-      // Keyboard Shortcut: Press '/' or 'Ctrl+K' to focus search
       window.addEventListener('keydown', (e) => {
         if ((e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') ||
             ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
@@ -334,7 +999,6 @@
         }
       });
 
-      // Search input handler
       const searchInput = document.getElementById('searchInput');
       searchInput.addEventListener('input', (e) => {
         searchKeyword = e.target.value.trim().toLowerCase();
@@ -346,19 +1010,31 @@
       await Promise.all([loadNotices(), loadCategories(), loadSoftwares()]);
     });
 
+    function dismissNotice() {
+      const banner = document.getElementById('noticeBanner');
+      if (banner) banner.style.display = 'none';
+    }
+
     function clearSearch() {
       searchKeyword = '';
+      currentView = 'discover';
       currentCategoryId = 0;
+      currentCategoryName = '探索';
+      currentPlatform = 'all';
+
       const input = document.getElementById('searchInput');
       if (input) input.value = '';
       const clearBtn = document.getElementById('clearSearchBtn');
       if (clearBtn) clearBtn.style.display = 'none';
 
-      document.querySelectorAll('#categoryTabs .cat-nav-item').forEach(b => {
-        b.classList.toggle('active', b.dataset.id === '0');
+      document.querySelectorAll('.sidebar-item').forEach(b => {
+        b.classList.toggle('active', b.dataset.view === 'discover');
       });
-      const titleEl = document.getElementById('currentCategoryTitle');
-      if (titleEl) titleEl.innerText = '全部软件';
+      document.querySelectorAll('#platformControl .segment-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.platform === 'all');
+      });
+
+      updateCategoryCounts();
       renderSoftwares();
     }
 
@@ -367,7 +1043,6 @@
         const res = await fetchAPI('/api/v1/notice/list');
         if (res.data && res.data.length > 0) {
           const contentText = (res.data[0].content || '').trim();
-          // 仅在公告内容有效且不为无意义测试字符（如 66666）时展示
           if (contentText && contentText !== '66666' && contentText.length > 2) {
             const banner = document.getElementById('noticeBanner');
             const content = document.getElementById('noticeContent');
@@ -388,11 +1063,20 @@
           res.data.forEach(cat => {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'cat-nav-item';
+            btn.className = 'sidebar-item';
+            btn.dataset.view = 'category';
             btn.dataset.id = cat.id;
             btn.dataset.name = cat.name;
-            btn.innerHTML = `<span class="cat-name">${escapeHtml(cat.name)}</span><span class="badge-count" id="count-cat-${cat.id}">0</span>`;
-            btn.onclick = () => selectCategory(cat.id, btn);
+            btn.innerHTML = `
+              <span class="sidebar-item-left">
+                <svg class="sidebar-item-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+                </svg>
+                <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cat.name)}</span>
+              </span>
+              <span class="sidebar-item-count" id="count-cat-${cat.id}">0</span>
+            `;
+            btn.onclick = () => selectCategory(cat.id, cat.name, btn);
             tabs.appendChild(btn);
           });
         }
@@ -401,14 +1085,29 @@
       }
     }
 
-    function selectCategory(id, btn) {
-      currentCategoryId = id;
-      document.querySelectorAll('#categoryTabs .cat-nav-item').forEach(b => b.classList.remove('active'));
+    function selectView(view, btn) {
+      currentView = view;
+      currentCategoryId = 0;
+      currentCategoryName = view === 'charts' ? '热门排行' : '探索';
+      document.querySelectorAll('.sidebar-item').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      const titleEl = document.getElementById('currentCategoryTitle');
-      if (titleEl) {
-        titleEl.innerText = btn.dataset.name || '全部软件';
-      }
+      updateCategoryCounts();
+      renderSoftwares();
+    }
+
+    function selectCategory(id, name, btn) {
+      currentView = 'category';
+      currentCategoryId = id;
+      currentCategoryName = name;
+      document.querySelectorAll('.sidebar-item').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderSoftwares();
+    }
+
+    function selectPlatform(platform, btn) {
+      currentPlatform = platform;
+      document.querySelectorAll('#platformControl .segment-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
       renderSoftwares();
     }
 
@@ -432,18 +1131,13 @@
         catCounts[sw.category_id] = (catCounts[sw.category_id] || 0) + 1;
       });
 
-      document.querySelectorAll('#categoryTabs .cat-nav-item').forEach(tab => {
+      document.querySelectorAll('#categoryTabs .sidebar-item').forEach(tab => {
         const id = parseInt(tab.dataset.id, 10);
-        if (id === 0) return;
+        if (!id) return;
         const count = catCounts[id] || 0;
         const countEl = document.getElementById(`count-cat-${id}`);
         if (countEl) countEl.innerText = count;
-        // 智能隐藏软件数量为 0 的空分类标签，杜绝页面荒芜感
-        if (count === 0 && currentCategoryId !== id) {
-          tab.style.display = 'none';
-        } else {
-          tab.style.display = 'flex';
-        }
+        tab.style.display = (count === 0 && currentCategoryId !== id) ? 'none' : 'inline-flex';
       });
     }
 
@@ -456,106 +1150,175 @@
 
     function getAvatarGradient(name) {
       const gradients = [
-        'linear-gradient(135deg, #2563eb, #38bdf8)', // Deep Blue to Sky
-        'linear-gradient(135deg, #7c3aed, #a855f7)', // Violet
-        'linear-gradient(135deg, #059669, #34d399)', // Emerald
-        'linear-gradient(135deg, #d97706, #fbbf24)', // Amber
-        'linear-gradient(135deg, #dc2626, #f87171)', // Rose
-        'linear-gradient(135deg, #0284c7, #38bdf8)', // Ocean
-        'linear-gradient(135deg, #4f46e5, #818cf8)', // Indigo
+        'linear-gradient(145deg, #007aff, #38bdf8)',
+        'linear-gradient(145deg, #5856d6, #af52de)',
+        'linear-gradient(145deg, #34c759, #10b981)',
+        'linear-gradient(145deg, #ff9500, #ff5e3a)',
+        'linear-gradient(145deg, #ff2d55, #ff3b30)',
+        'linear-gradient(145deg, #0ea5e9, #2563eb)'
       ];
       let hash = 0;
       for (let i = 0; i < (name || '').length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
       return gradients[hash % gradients.length];
     }
 
+    function buildSquircleIcon(sw, sizeCss, radiusCss, fontSizeCss) {
+      const initials = getCleanInitials(sw.name);
+      const bgGrad = getAvatarGradient(sw.name);
+      if (sw.icon) {
+        return `<img src="${escapeHtml(sw.icon)}" alt="${escapeHtml(sw.name)}" onerror="this.onerror=null;this.outerHTML='<div style=\\'width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:${fontSizeCss};font-weight:700;\\'>${escapeHtml(initials)}</div>'">`;
+      }
+      return `<div style="width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:${fontSizeCss};font-weight:700;">${escapeHtml(initials)}</div>`;
+    }
+
+    function renderSpotlight(items) {
+      const section = document.getElementById('spotlightSection');
+      const grid = document.getElementById('spotlightGrid');
+      const shouldShow = currentView === 'discover' && currentCategoryId === 0 && currentPlatform === 'all' && !searchKeyword && items.length > 0;
+
+      if (!shouldShow) {
+        section.style.display = 'none';
+        grid.innerHTML = '';
+        return;
+      }
+
+      const featured = items.slice(0, 2);
+      grid.classList.toggle('has-two', featured.length > 1);
+      grid.innerHTML = featured.map((sw, idx) => {
+        const cardStyle = idx === 0 ? 'spotlight-primary' : 'spotlight-secondary';
+        const eyebrow = idx === 0 ? '编辑精选 · 最新发布' : '热门应用推荐';
+        const platforms = (sw.platforms && sw.platforms.length > 0) ? sw.platforms : [];
+        const platTags = platforms.map(p => `<span class="spotlight-tag">${escapeHtml(p === 'All' ? '全平台' : p)}</span>`).join('');
+        const sizeTag = sw.latest_size ? `<span class="spotlight-tag">${escapeHtml(sw.latest_size)}</span>` : '';
+
+        return `
+          <div class="spotlight-card ${cardStyle}" onclick="if(!event.target.closest('a')) window.location.href='/detail.html?id=${sw.id}'">
+            <div class="spotlight-glow"></div>
+            <div>
+              <div class="spotlight-eyebrow">${eyebrow} &bull; ${escapeHtml(sw.category_name || '精选工具')}</div>
+              <div class="spotlight-body">
+                <div class="spotlight-icon">${buildSquircleIcon(sw, '4.5rem', '1.05rem', '1.5rem')}</div>
+                <div style="flex: 1; min-width: 0;">
+                  <div class="spotlight-title">${escapeHtml(sw.name)}</div>
+                  <div class="spotlight-desc">${escapeHtml(sw.desc || '局域网高速分发，支持断点续传与 SHA256 完整性校验')}</div>
+                </div>
+              </div>
+            </div>
+            <div class="spotlight-footer">
+              <div class="spotlight-meta">
+                <span class="spotlight-tag">v${escapeHtml((sw.latest_ver || '1.0').replace(/^v/i, ''))}</span>
+                ${platTags}
+                ${sizeTag}
+              </div>
+              <a href="/detail.html?id=${sw.id}" class="spotlight-get-btn">获取</a>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      section.style.display = 'block';
+    }
+
     function renderSoftwares() {
       const grid = document.getElementById('softwareGrid');
       const emptyState = document.getElementById('emptyState');
+      const titleEl = document.getElementById('currentViewTitle');
       const summaryEl = document.getElementById('totalResultSummary');
-      grid.innerHTML = '';
+      const headingEl = document.getElementById('listSectionHeading');
+      const listHeadingRow = document.getElementById('listHeadingRow');
 
-      const filtered = allSoftwares.filter(sw => {
+      if (titleEl) titleEl.innerText = currentCategoryName;
+
+      let filtered = allSoftwares.filter(sw => {
         const matchCategory = currentCategoryId === 0 || sw.category_id === currentCategoryId;
-        const matchSearch = !searchKeyword || 
+        const matchPlatform = currentPlatform === 'all' ||
+          (Array.isArray(sw.platforms) && (sw.platforms.includes(currentPlatform) || sw.platforms.includes('All')));
+        const matchSearch = !searchKeyword ||
           PinyinUtil.match(sw.name, searchKeyword) ||
           PinyinUtil.match(sw.desc, searchKeyword) ||
           PinyinUtil.match(sw.category_name, searchKeyword) ||
           (sw.latest_ver && sw.latest_ver.toLowerCase().includes(searchKeyword)) ||
           (sw.remark && PinyinUtil.match(sw.remark, searchKeyword));
-        return matchCategory && matchSearch;
+        return matchCategory && matchPlatform && matchSearch;
       });
 
-      if (summaryEl) {
-        summaryEl.innerText = `显示 ${filtered.length} 款软件 (共 ${allSoftwares.length} 款)`;
+      if (currentView === 'charts') {
+        filtered = [...filtered].sort((a, b) => (b.download_count || 0) - (a.download_count || 0) || b.id - a.id);
       }
+
+      if (summaryEl) {
+        const platLabel = currentPlatform === 'all' ? '全平台' : currentPlatform;
+        summaryEl.innerText = `${platLabel} · 显示 ${filtered.length} 款软件（共 ${allSoftwares.length} 款）`;
+      }
+
+      if (headingEl) {
+        if (searchKeyword) headingEl.innerText = `搜索结果`;
+        else if (currentView === 'charts') headingEl.innerText = `下载排行榜`;
+        else if (currentView === 'category') headingEl.innerText = `${currentCategoryName}列表`;
+        else headingEl.innerText = `全部应用`;
+      }
+
+      renderSpotlight(filtered);
+      grid.innerHTML = '';
 
       if (filtered.length === 0) {
         grid.style.display = 'none';
+        listHeadingRow.style.display = 'none';
         emptyState.style.display = 'block';
         const descEl = document.getElementById('emptyStateDesc');
         if (descEl) {
-          descEl.innerText = searchKeyword ? `未找到与「${searchKeyword}」相关的软件，建议精简关键词` : '该分类下暂无可用软件';
+          descEl.innerText = searchKeyword
+            ? `未找到与「${searchKeyword}」相关的软件，请尝试精简关键词`
+            : '当前分类或系统平台下暂无可用安装包';
         }
         return;
       }
 
+      listHeadingRow.style.display = 'flex';
       grid.style.display = 'grid';
       emptyState.style.display = 'none';
 
-      filtered.forEach(sw => {
-        const card = document.createElement('div');
-        card.className = 'app-card p-5 flex flex-col justify-between';
-        card.onclick = (e) => {
-          // 点击卡片任意非交互元素均可进入详情页
+      filtered.forEach((sw, idx) => {
+        const row = document.createElement('div');
+        row.className = 'app-row';
+        row.onclick = (e) => {
           if (e.target.closest('a') || e.target.closest('button')) return;
           window.location.href = `/detail.html?id=${sw.id}`;
         };
 
         const nameHTML = PinyinUtil.highlight(sw.name, searchKeyword);
-        const descHTML = PinyinUtil.highlight(sw.desc || '暂无详细介绍，点击进入查看完整版本与下载', searchKeyword);
+        const descHTML = PinyinUtil.highlight(sw.desc || '暂无简介，点击查看详情与安装包校验信息', searchKeyword);
 
-        const initials = getCleanInitials(sw.name);
-        const bgGrad = getAvatarGradient(sw.name);
+        const rankHTML = currentView === 'charts'
+          ? `<div class="app-rank ${idx < 3 ? 'top-three' : ''}">${idx + 1}</div>`
+          : '';
 
-        const iconHTML = sw.icon ? 
-          `<img src="${sw.icon}" alt="${sw.name}" style="width: 3.25rem; height: 3.25rem; object-fit: contain; border-radius: 0.75rem; flex-shrink: 0; background: var(--bg-subtle); padding: 0.25rem; border: 1px solid var(--border-color);" onerror="this.onerror=null;this.outerHTML='<div style=\\'width: 3.25rem; height: 3.25rem; border-radius: 0.75rem; background: ${bgGrad}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; font-weight: 700; flex-shrink: 0; box-shadow: 0 4px 10px rgba(0,0,0,0.1);\\'>${initials}</div>'">` :
-          `<div style="width: 3.25rem; height: 3.25rem; border-radius: 0.75rem; background: ${bgGrad}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; font-weight: 700; flex-shrink: 0; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">${initials}</div>`;
+        const platforms = Array.isArray(sw.platforms) ? sw.platforms : [];
+        const platHTML = platforms.map(p => `<span class="platform-chip">${escapeHtml(p === 'All' ? '全平台' : p)}</span>`).join('');
+        const sizeHTML = sw.latest_size ? `<span>${escapeHtml(sw.latest_size)}</span><span>&bull;</span>` : '';
+        const dlText = (sw.download_count && sw.download_count > 0)
+          ? `${sw.download_count} 次下载`
+          : '本地已就绪';
 
-        const downloadCountHTML = (sw.download_count && sw.download_count > 0) ?
-          `<span class="text-xs text-muted flex items-center gap-1 font-mono" title="下载热度">
-            <span>📥</span> <span>${sw.download_count} 次下载</span>
-          </span>` :
-          `<span class="text-xs text-muted flex items-center gap-1.5" style="font-size: 0.75rem;">
-            <span style="color: #10b981; font-size: 0.6rem;">●</span> <span>本地已就绪</span>
-          </span>`;
-
-        card.innerHTML = `
-          <div>
-            <div class="flex items-start gap-3.5 mb-3">
-              ${iconHTML}
-              <div class="flex-1 min-w-0" style="overflow: hidden;">
-                <a href="/detail.html?id=${sw.id}" class="sw-card-link font-bold text-base leading-tight mb-1.5 block truncate hover:text-primary transition-all" title="${sw.name}">${nameHTML}</a>
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="badge badge-primary font-mono text-[11px]">${escapeHtml(sw.latest_ver || 'v1.0.0')}</span>
-                  <span class="badge badge-gray text-[11px]">${escapeHtml(sw.category_name || '常用工具')}</span>
-                </div>
-              </div>
+        row.innerHTML = `
+          ${rankHTML}
+          <div class="squircle-icon">${buildSquircleIcon(sw, '3.85rem', '0.95rem', '1.25rem')}</div>
+          <div class="app-row-info">
+            <div class="app-row-title-line">
+              <a href="/detail.html?id=${sw.id}" class="app-row-title" title="${escapeHtml(sw.name)}">${nameHTML}</a>
+              <span class="app-ver-tag">${escapeHtml(sw.latest_ver || '1.0')}</span>
             </div>
-            
-            <p class="text-xs text-muted mb-4 leading-relaxed" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 2.6rem; line-height: 1.3rem;" title="${escapeHtml(sw.desc || '暂无描述')}">
-              ${descHTML}
-            </p>
+            <div class="app-row-desc" title="${escapeHtml(sw.desc || '')}">${descHTML}</div>
+            <div class="app-row-meta">
+              <span>${escapeHtml(sw.category_name || '常用工具')}</span>
+              ${platHTML}
+              ${sizeHTML}
+              <span>${dlText}</span>
+            </div>
           </div>
-
-          <div style="border-top: 1px solid var(--border-color); padding-top: 0.75rem;" class="flex items-center justify-between mt-auto">
-            ${downloadCountHTML}
-            <a href="/detail.html?id=${sw.id}" class="btn btn-primary btn-sm flex items-center gap-1" style="padding: 0.35rem 0.85rem; font-size: 0.78rem; border-radius: 0.55rem; font-weight: 500; box-shadow: 0 2px 6px rgba(37,99,235,0.25);">
-              <span>获取 / 下载</span> <span style="font-size: 0.72rem;">➔</span>
-            </a>
-          </div>
+          <a href="/detail.html?id=${sw.id}" class="get-pill-btn">获取</a>
         `;
-        grid.appendChild(card);
+        grid.appendChild(row);
       });
     }
   </script>

@@ -47,10 +47,10 @@ func FormatFileSize(bytes int64) string {
 func NormalizeOS(osName string) string {
 	lower := strings.ToLower(strings.TrimSpace(osName))
 	switch {
-	case strings.Contains(lower, "win"):
-		return "win"
 	case strings.Contains(lower, "mac") || strings.Contains(lower, "darwin"):
 		return "mac"
+	case strings.Contains(lower, "win"):
+		return "win"
 	case strings.Contains(lower, "linux"):
 		return "linux"
 	default:
