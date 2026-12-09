@@ -29,6 +29,7 @@
     .sync-table-fixed {
       table-layout: fixed !important;
       width: 100% !important;
+      min-width: 960px !important;
     }
     .sync-table-fixed th,
     .sync-table-fixed td {
@@ -1031,16 +1032,16 @@
           </div>
         </div>
 
-        <div class="flex items-center justify-between mb-4 gap-3" style="flex-wrap: nowrap; overflow-x: auto;">
-          <!-- 左侧：搜索与下拉过滤区 (紧凑弹性，绝不折行) -->
-          <div class="flex items-center gap-3 flex-shrink-0" style="flex: 1; min-width: 0; max-width: 34rem;">
-            <input type="text" id="syncSearchKeyword" class="form-input" placeholder="搜索软件 ID、名称、发行商..." style="flex: 1; min-width: 140px;" oninput="debounceLoadSyncCatalog()">
-            <select id="syncOSFilter" class="form-select" style="width: 8rem; flex-shrink: 0;" onchange="loadSyncCatalog(1)">
+        <div class="flex items-center justify-between mb-4 gap-3 flex-wrap" style="padding: 3px 2px;">
+          <!-- 左侧：搜索与下拉过滤区（自适应弹性伸展，绝不裁切边框与文字） -->
+          <div class="flex items-center gap-3 flex-wrap" style="flex: 1 1 28rem; min-width: 0;">
+            <input type="text" id="syncSearchKeyword" class="form-input" placeholder="搜索软件 ID、名称、发行商..." style="flex: 1 1 15rem; min-width: 190px;" oninput="debounceLoadSyncCatalog()">
+            <select id="syncOSFilter" class="form-select" style="width: auto; min-width: 8.75rem; flex: 0 0 auto;" onchange="loadSyncCatalog(1)">
               <option value="">全部操作系统</option>
               <option value="Windows">Windows</option>
               <option value="macOS">macOS</option>
             </select>
-            <select id="syncSourceFilter" class="form-select" style="width: 9.5rem; flex-shrink: 0;" onchange="loadSyncCatalog(1)">
+            <select id="syncSourceFilter" class="form-select" style="width: auto; min-width: 11.25rem; flex: 0 0 auto;" onchange="loadSyncCatalog(1)">
               <option value="">全部元数据源</option>
               <option value="qq_soft">腾讯官方源 (QQSoft)</option>
               <option value="360_soft">360软件宝库 (360Soft)</option>
@@ -1049,10 +1050,10 @@
             </select>
           </div>
 
-          <!-- 右侧：操作区（默认操作组 vs 勾选批量操作组 平滑联动替换，高度与宽度恒定不变） -->
-          <div class="flex items-center gap-2 flex-shrink-0">
+          <!-- 右侧：操作区（常规刷新 vs 勾选批量操作组） -->
+          <div class="flex items-center gap-2 flex-wrap" style="flex: 0 0 auto;">
             <!-- 1. 默认常规操作组（未勾选时显示） -->
-            <div id="syncDefaultActionsGroup" class="flex items-center gap-2">
+            <div id="syncDefaultActionsGroup" class="flex items-center gap-2 flex-wrap">
               <!-- 进行中视图默认按钮 -->
               <div id="defaultActiveTasksButtons" class="flex items-center gap-2" style="display: none;">
                 <button class="btn btn-secondary btn-sm" onclick="pauseAllActiveTasks()" title="暂停所有进行中的下载任务">⏸️ 全部暂停</button>
@@ -1063,17 +1064,11 @@
                 <button class="btn btn-primary btn-sm" onclick="retryAllFailedSyncTasks()" title="一键全部重试当前失败任务">🔄 一键全部重试</button>
                 <button class="btn btn-secondary btn-sm" onclick="clearAllFailedSyncTasks()" title="清空所有失败记录">🗑️ 清空失败记录</button>
               </div>
-              <!-- 全量大盘视图抓取按钮 -->
-              <div id="defaultCatalogButtons" class="flex items-center gap-2">
-                <button class="btn btn-primary btn-sm flex items-center gap-1.5" onclick="openCatalogRefreshModal()" title="打开官方大盘元数据采集控制台">
-                  <span>📡</span> 抓取官方大盘元数据
-                </button>
-              </div>
               <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
             </div>
 
             <!-- 2. 勾选专属批量操作组（勾选 ≥1 款软件时联动替换显示，根据大盘/进行中/失败视图智能切换按钮） -->
-            <div id="syncBatchActionsGroup" class="flex items-center gap-2" style="display: none;">
+            <div id="syncBatchActionsGroup" class="flex items-center gap-2 flex-wrap" style="display: none;">
               <span class="badge badge-primary font-mono text-xs" style="padding: 0.35rem 0.6rem;">已选 <strong id="selectedSyncCount">0</strong> 款</span>
               <div id="batchCatalogButtons" class="flex items-center gap-2">
                 <button class="btn btn-primary btn-sm" onclick="batchTriggerSelectedSync()">📥 批量下载上架</button>
@@ -1559,6 +1554,16 @@
                 </div>
                 <input type="checkbox" id="cfgSourceBrewCask">
               </label>
+            </div>
+
+            <div class="mt-4 pt-4 flex items-center justify-between flex-wrap gap-3" style="border-top: 1px solid var(--border-color);">
+              <div>
+                <div class="font-bold text-sm flex items-center gap-1.5"><span>📡</span> 官方大盘元数据采集</div>
+                <div class="text-xs text-muted mt-0.5">启用并保存上方官方源后，可在此手动抓取各源最新软件目录索引（仅更新元数据，不直接下载安装包）</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm flex items-center gap-1.5" onclick="openCatalogRefreshModal()" title="打开官方大盘元数据采集控制台">
+                <span>📡</span> 抓取官方大盘元数据
+              </button>
             </div>
           </div>
 
@@ -4739,11 +4744,9 @@
       // 🚀 控制顶部默认操作组中的子按钮切换
       const defaultActiveGroup = document.getElementById('defaultActiveTasksButtons');
       const defaultFailedGroup = document.getElementById('defaultFailedTasksButtons');
-      const defaultCatalogGroup = document.getElementById('defaultCatalogButtons');
 
       if (defaultActiveGroup) defaultActiveGroup.style.display = syncFilterMode === 'active' ? 'flex' : 'none';
       if (defaultFailedGroup) defaultFailedGroup.style.display = syncFilterMode === 'failed' ? 'flex' : 'none';
-      if (defaultCatalogGroup) defaultCatalogGroup.style.display = syncFilterMode === 'all' ? 'inline-block' : 'none';
 
       // 🚀 控制批量操作组中的子按钮切换
       const batchActiveGroup = document.getElementById('batchActiveTasksButtons');
@@ -5024,7 +5027,14 @@
     }
 
     function getSyncTableAnchorRowHtml() {
-      return '<tr style="height:0; visibility:collapse; border:none; padding:0; line-height:0; font-size:0;"><td style="width:48px; height:0; padding:0; border:none;"></td><td style="height:0; padding:0; border:none;"></td><td style="width:155px; height:0; padding:0; border:none;"></td><td style="width:135px; height:0; padding:0; border:none;"></td><td style="width:110px; height:0; padding:0; border:none;"></td><td style="width:310px; height:0; padding:0; border:none;"></td></tr>';
+      return '<tr style="height:0; visibility:collapse; border:none; padding:0; line-height:0; font-size:0;"><td style="width:48px; height:0; padding:0; border:none;"></td><td style="height:0; padding:0; border:none;"></td><td style="width:175px; height:0; padding:0; border:none;"></td><td style="width:135px; height:0; padding:0; border:none;"></td><td style="width:110px; height:0; padding:0; border:none;"></td><td style="width:310px; height:0; padding:0; border:none;"></td></tr>';
+    }
+
+    function renderSyncCatalogEmptyRowHtml(keyword, os, source) {
+      if (!keyword && !os && !source) {
+        return getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-8 text-muted"><div>暂无官方大盘软件目录数据</div><button type="button" class="btn btn-primary btn-sm mt-3" onclick="switchConfigSubTab(\'sources\')">⚙️ 前往「官方数据源」抓取目录 ➔</button></td></tr>';
+      }
+      return getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
     }
 
     let lastCatalogCacheData = null;
@@ -5247,7 +5257,7 @@
           tbody.style.pointerEvents = 'auto';
           tbody.innerHTML = '';
           if (list.length === 0) {
-            tbody.innerHTML = getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+            tbody.innerHTML = renderSyncCatalogEmptyRowHtml(keyword, os, source);
           } else {
             list.forEach(item => {
               renderSyncCatalogRow(tbody, item);
@@ -5291,7 +5301,7 @@
         tbody.innerHTML = '';
 
         if (list.length === 0) {
-          tbody.innerHTML = getSyncTableAnchorRowHtml() + '<tr><td colspan="6" class="text-center py-6 text-muted">暂无匹配的软件元数据</td></tr>';
+          tbody.innerHTML = renderSyncCatalogEmptyRowHtml(keyword, os, source);
           updateSelectedSyncCount();
           return;
         }
@@ -6073,7 +6083,8 @@
       }
     }
 
-    function openCatalogRefreshModal(defaultSource) {
+    async function openCatalogRefreshModal(defaultSource) {
+      await refreshSourceFiltersUI();
       if (!defaultSource) {
         const currentFilter = document.getElementById('syncSourceFilter')?.value;
         if (currentFilter === '360_soft') defaultSource = '360';
