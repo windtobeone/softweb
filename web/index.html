@@ -529,57 +529,6 @@
       color: var(--apple-text-secondary);
     }
 
-    .platform-chip {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.05rem 0.44rem;
-      border-radius: 0.34rem;
-      background: rgba(0, 122, 255, 0.1);
-      color: var(--apple-blue);
-      font-weight: 600;
-      font-size: 0.68rem;
-    }
-
-    .platform-chip.os-win {
-      background: rgba(0, 122, 255, 0.1);
-      color: #0071e3;
-    }
-
-    .platform-chip.os-mac {
-      background: rgba(168, 85, 247, 0.12);
-      color: #9333ea;
-    }
-
-    .platform-chip.os-linux {
-      background: rgba(245, 158, 11, 0.14);
-      color: #d97706;
-    }
-
-    .platform-chip.os-all {
-      background: rgba(16, 185, 129, 0.12);
-      color: #059669;
-    }
-
-    html.dark .platform-chip {
-      background: rgba(10, 132, 255, 0.2);
-      color: #60a5fa;
-    }
-
-    html.dark .platform-chip.os-mac {
-      background: rgba(192, 132, 252, 0.2);
-      color: #c084fc;
-    }
-
-    html.dark .platform-chip.os-linux {
-      background: rgba(251, 191, 36, 0.2);
-      color: #fbbf24;
-    }
-
-    html.dark .platform-chip.os-all {
-      background: rgba(52, 211, 153, 0.2);
-      color: #34d399;
-    }
-
     .get-pill-btn {
       display: inline-flex;
       align-items: center;
@@ -833,7 +782,7 @@
     let currentView = 'discover'; // 'discover' | 'charts' | 'category'
     let currentCategoryId = 0;
     let currentCategoryName = '探索';
-    let currentPlatform = 'all';
+    let currentPlatform = '';
     let searchKeyword = '';
 
     function renderSkeletons() {
@@ -897,6 +846,18 @@
       return null;
     }
 
+    function resolveDefaultPlatform() {
+      const savedPref = sessionStorage.getItem(PLATFORM_PREF_KEY);
+      if (savedPref && visiblePlatforms.includes(savedPref)) {
+        return savedPref;
+      }
+      const detected = detectVisitorPlatform();
+      if (detected && visiblePlatforms.includes(detected)) {
+        return detected;
+      }
+      return visiblePlatforms.length > 0 ? visiblePlatforms[0] : '';
+    }
+
     async function loadPortalConfig() {
       try {
         const res = await fetchAPI('/api/v1/portal/config');
@@ -906,15 +867,7 @@
       } catch (err) {
         console.error('Failed to load portal config:', err);
       }
-      const savedPref = sessionStorage.getItem(PLATFORM_PREF_KEY);
-      if (savedPref && (savedPref === 'all' || visiblePlatforms.includes(savedPref))) {
-        currentPlatform = savedPref;
-      } else if (!savedPref) {
-        const detected = detectVisitorPlatform();
-        if (detected && visiblePlatforms.includes(detected)) {
-          currentPlatform = detected;
-        }
-      }
+      currentPlatform = resolveDefaultPlatform();
       renderPlatformControl();
     }
 
@@ -922,15 +875,13 @@
       const container = document.getElementById('platformControl');
       if (!container) return;
 
-      if (currentPlatform !== 'all' && !visiblePlatforms.includes(currentPlatform)) {
-        currentPlatform = 'all';
+      if (!currentPlatform || !visiblePlatforms.includes(currentPlatform)) {
+        currentPlatform = resolveDefaultPlatform();
       }
 
-      const items = [{ key: 'all', label: '全部' }];
-      visiblePlatforms.forEach(p => items.push({ key: p, label: p }));
-
-      container.innerHTML = items.map(item => `
-        <button type="button" class="segment-btn ${currentPlatform === item.key ? 'active' : ''}" data-platform="${escapeHtml(item.key)}" onclick="selectPlatform('${escapeHtml(item.key)}', this)">${escapeHtml(item.label)}</button>
+      container.style.display = visiblePlatforms.length === 0 ? 'none' : 'inline-flex';
+      container.innerHTML = visiblePlatforms.map(p => `
+        <button type="button" class="segment-btn ${currentPlatform === p ? 'active' : ''}" data-platform="${escapeHtml(p)}" onclick="selectPlatform('${escapeHtml(p)}', this)">${escapeHtml(p)}</button>
       `).join('');
     }
 
@@ -944,6 +895,14 @@
       return allSoftwares.filter(isSoftwareVisible);
     }
 
+    function getPlatformFilteredSoftwares() {
+      const visibleList = getVisibleSoftwares();
+      if (!currentPlatform) return visibleList;
+      return visibleList.filter(sw =>
+        Array.isArray(sw.platforms) && (sw.platforms.includes(currentPlatform) || sw.platforms.includes('All'))
+      );
+    }
+
     function dismissNotice() {
       const banner = document.getElementById('noticeBanner');
       if (banner) banner.style.display = 'none';
@@ -954,8 +913,6 @@
       currentView = 'discover';
       currentCategoryId = 0;
       currentCategoryName = '探索';
-      currentPlatform = 'all';
-      sessionStorage.setItem(PLATFORM_PREF_KEY, 'all');
 
       const input = document.getElementById('searchInput');
       if (input) input.value = '';
@@ -964,9 +921,6 @@
 
       document.querySelectorAll('.sidebar-item').forEach(b => {
         b.classList.toggle('active', b.dataset.view === 'discover');
-      });
-      document.querySelectorAll('#platformControl .segment-btn').forEach(b => {
-        b.classList.toggle('active', b.dataset.platform === 'all');
       });
 
       updateCategoryCounts();
@@ -1044,6 +998,7 @@
       sessionStorage.setItem(PLATFORM_PREF_KEY, platform);
       document.querySelectorAll('#platformControl .segment-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      updateCategoryCounts();
       renderSoftwares();
     }
 
@@ -1059,12 +1014,12 @@
     }
 
     function updateCategoryCounts() {
-      const visibleList = getVisibleSoftwares();
+      const platList = getPlatformFilteredSoftwares();
       const allCountEl = document.getElementById('count-all');
-      if (allCountEl) allCountEl.innerText = visibleList.length;
+      if (allCountEl) allCountEl.innerText = platList.length;
 
       const catCounts = {};
-      visibleList.forEach(sw => {
+      platList.forEach(sw => {
         catCounts[sw.category_id] = (catCounts[sw.category_id] || 0) + 1;
       });
 
@@ -1118,19 +1073,17 @@
 
       if (titleEl) titleEl.innerText = currentCategoryName;
 
-      const visibleList = getVisibleSoftwares();
+      const platList = getPlatformFilteredSoftwares();
 
-      let filtered = visibleList.filter(sw => {
+      let filtered = platList.filter(sw => {
         const matchCategory = currentCategoryId === 0 || sw.category_id === currentCategoryId;
-        const matchPlatform = currentPlatform === 'all' ||
-          (Array.isArray(sw.platforms) && (sw.platforms.includes(currentPlatform) || sw.platforms.includes('All')));
         const matchSearch = !searchKeyword ||
           PinyinUtil.match(sw.name, searchKeyword) ||
           PinyinUtil.match(sw.desc, searchKeyword) ||
           PinyinUtil.match(sw.category_name, searchKeyword) ||
           (sw.latest_ver && sw.latest_ver.toLowerCase().includes(searchKeyword)) ||
           (sw.remark && PinyinUtil.match(sw.remark, searchKeyword));
-        return matchCategory && matchPlatform && matchSearch;
+        return matchCategory && matchSearch;
       });
 
       if (currentView === 'charts') {
@@ -1138,8 +1091,10 @@
       }
 
       if (summaryEl) {
-        const platLabel = currentPlatform === 'all' ? '全平台' : currentPlatform;
-        summaryEl.innerText = `${platLabel} · 显示 ${filtered.length} 款软件（共 ${visibleList.length} 款）`;
+        const platLabel = currentPlatform || '当前平台';
+        summaryEl.innerText = filtered.length !== platList.length
+          ? `${platLabel} · 显示 ${filtered.length} 款（本平台共 ${platList.length} 款）`
+          : `${platLabel} · 共 ${platList.length} 款应用`;
       }
 
       if (headingEl) {
@@ -1183,16 +1138,6 @@
           ? `<div class="app-rank ${idx < 3 ? 'top-three' : ''}">${idx + 1}</div>`
           : '';
 
-        const platforms = Array.isArray(sw.platforms)
-          ? sw.platforms.filter(p => p === 'All' || visiblePlatforms.includes(p))
-          : [];
-        const getPlatformChipClass = (p) => {
-          if (p === 'Windows') return 'os-win';
-          if (p === 'macOS') return 'os-mac';
-          if (p === 'Linux') return 'os-linux';
-          return 'os-all';
-        };
-        const platHTML = platforms.map(p => `<span class="platform-chip ${getPlatformChipClass(p)}">${escapeHtml(p === 'All' ? '全平台' : p)}</span>`).join('');
         const sizeHTML = sw.latest_size ? `<span>${escapeHtml(sw.latest_size)}</span><span>&bull;</span>` : '';
         const dlText = (sw.download_count && sw.download_count > 0)
           ? `${sw.download_count} 次下载`
@@ -1209,7 +1154,7 @@
             <div class="app-row-desc" title="${escapeHtml(sw.desc || '')}">${descHTML}</div>
             <div class="app-row-meta">
               <span>${escapeHtml(sw.category_name || '常用工具')}</span>
-              ${platHTML}
+              <span>&bull;</span>
               ${sizeHTML}
               <span>${dlText}</span>
             </div>
