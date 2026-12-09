@@ -271,16 +271,15 @@ func (s *LogService) ClearSyncLogs(keepDays int) error {
 	return err
 }
 
-// TestNotification 发送测试告警通知
-func (s *LogService) TestNotification(channel string) error {
+// TestNotification 同步发送测试告警通知并返回实测结果
+func (s *LogService) TestNotification(channel string) (string, error) {
 	if s.notifier == nil {
-		return fmt.Errorf("通知广播器未初始化")
+		return "", fmt.Errorf("通知广播器未初始化")
 	}
 
 	nowStr := time.Now().Format("2006-01-02 15:04:05")
 	title := "🔔 SoftWeb 告警通知连通性测试"
 	content := fmt.Sprintf("### 🔔 SoftWeb 告警连通性测试成功\n- **测试目标**: `%s`\n- **发送时间**: `%s`\n- **状态**: ✅ 正常连通\n\n*这是一条来自 SoftWeb 管理后台的测试告警消息，如果您收到本消息，说明通知通道配置正确且工作正常。*", channel, nowStr)
 
-	s.notifier.Broadcast(title, content, "info")
-	return nil
+	return s.notifier.SendTest(channel, title, content)
 }

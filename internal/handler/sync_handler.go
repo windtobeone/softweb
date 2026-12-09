@@ -243,28 +243,16 @@ func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 
-	// 校验目标软件的数据源是否已在系统配置中开启
-	for _, tid := range body.TargetSoftwareIDs {
-		if strings.HasPrefix(tid, "360soft.") && !h.cfg.Sources.Soft360.Enabled {
-			BadRequest(w, fmt.Sprintf("软件 [%s] 所属的 360 软件宝库已在系统设置中禁用，无法同步！", tid))
-			return
-		}
-		if strings.HasPrefix(tid, "qqsoft.") && !h.cfg.Sources.QQSoft.Enabled {
-			BadRequest(w, fmt.Sprintf("软件 [%s] 所属的腾讯软件中心已在系统设置中禁用，无法同步！", tid))
-			return
-		}
+	// 校验全部目标软件所属的数据源是否已在系统配置中开启（覆盖全部 5 大数据源，防止禁用源在 GlobalProgress 永久卡死在 prepare）
+	type resolvedTarget struct {
+		id     string
+		name   string
+		ver    string
+		osName string
+		source string
 	}
-
-	// 1. 在 API 入口处，0ms 瞬间在 GlobalProgress 挂号，并补齐软件名、系统与数据源元数据
+	resolvedTargets := make([]resolvedTarget, 0, len(body.TargetSoftwareIDs))
 	for _, tid := range body.TargetSoftwareIDs {
-		downloader.GlobalProgress.UnmarkCanceled(tid)
-		if strings.HasPrefix(tid, "360soft.") {
-			downloader.GlobalProgress.UnmarkCanceled(strings.TrimPrefix(tid, "360soft."))
-		}
-		if strings.HasPrefix(tid, "qqsoft.") {
-			downloader.GlobalProgress.UnmarkCanceled(strings.TrimPrefix(tid, "qqsoft."))
-		}
-
 		var name, ver, osName, source string
 		if h.db != nil {
 			_ = h.db.QueryRow(`SELECT name, latest_version, os, source FROM tool_sync_catalog WHERE id = ? LIMIT 1`, tid).Scan(&name, &ver, &osName, &source)
@@ -293,14 +281,37 @@ func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
 				source = "brew_cask"
 			}
 		}
+		if !h.isSourceEnabled(source) {
+			BadRequest(w, fmt.Sprintf("软件 [%s] 所属的数据源 (%s) 已在系统配置中心禁用，请先开启后再同步！", name, source))
+			return
+		}
+		resolvedTargets = append(resolvedTargets, resolvedTarget{
+			id:     tid,
+			name:   name,
+			ver:    ver,
+			osName: osName,
+			source: source,
+		})
+	}
+
+	// 1. 在 API 入口处，0ms 瞬间在 GlobalProgress 挂号，并补齐软件名、系统与数据源元数据
+	for _, rt := range resolvedTargets {
+		tid := rt.id
+		downloader.GlobalProgress.UnmarkCanceled(tid)
+		if strings.HasPrefix(tid, "360soft.") {
+			downloader.GlobalProgress.UnmarkCanceled(strings.TrimPrefix(tid, "360soft."))
+		}
+		if strings.HasPrefix(tid, "qqsoft.") {
+			downloader.GlobalProgress.UnmarkCanceled(strings.TrimPrefix(tid, "qqsoft."))
+		}
 
 		downloader.GlobalProgress.Update(tid, &downloader.TaskProgress{
 			SoftwareID:   tid,
-			SoftwareName: name,
-			Version:      ver,
-			OS:           osName,
+			SoftwareName: rt.name,
+			Version:      rt.ver,
+			OS:           rt.osName,
 			Arch:         "x64",
-			Source:       source,
+			Source:       rt.source,
 			Stage:        "prepare",
 			Percent:      0.0,
 		})
@@ -462,6 +473,8 @@ func (h *SyncHandler) isSourceEnabled(name string) bool {
 	if h.cfg == nil {
 		return true
 	}
+	h.cfg.RLock()
+	defer h.cfg.RUnlock()
 	switch strings.ToLower(name) {
 	case "360_soft", "soft360", "360":
 		return h.cfg.Sources.Soft360.Enabled
@@ -576,6 +589,14 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 
 		h.tracker.Log("🚀 正在启动大盘元数据同步任务 (目标源: %s)...", title)
 		startTime := time.Now()
+		var beforeCount int
+		if h.db != nil {
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&beforeCount)
+		}
+
+		attemptedSources := 0
+		failedSources := 0
+		var errMsgs []string
 
 		for _, f := range h.fetchers {
 			name := f.Name()
@@ -614,9 +635,12 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 
+			attemptedSources++
 			h.tracker.Log("⏳ 正在采集并同步数据源 [%s] 的全量软件目录...", name)
 			fStart := time.Now()
 			if err := f.SyncCatalog(ctx); err != nil {
+				failedSources++
+				errMsgs = append(errMsgs, fmt.Sprintf("[%s] %v", name, err))
 				h.tracker.Log("❌ 数据源 [%s] 同步异常: %v", name, err)
 			} else {
 				h.tracker.Log("✅ 数据源 [%s] 大盘元数据同步完成，耗时 %v.", name, time.Since(fStart).Round(time.Millisecond))
@@ -632,22 +656,44 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		h.tracker.Log("🎉 所选大盘元数据同步全部执行完毕，总耗时 %v！", totalDuration.Round(time.Millisecond))
+		finalStatus := "success"
+		if failedSources > 0 {
+			if attemptedSources > 0 && failedSources >= attemptedSources {
+				finalStatus = "failed"
+			} else {
+				finalStatus = "partial"
+			}
+			h.tracker.Log("⚠️ 大盘元数据同步结束（存在 %d/%d 个源异常），总耗时 %v", failedSources, attemptedSources, totalDuration.Round(time.Millisecond))
+		} else {
+			h.tracker.Log("🎉 所选大盘元数据同步全部执行完毕，总耗时 %v！", totalDuration.Round(time.Millisecond))
+		}
 
-		// 持久化记录到 SQLite 历史审计表
+		// 持久化记录到 SQLite 历史审计表（如实记录最终状态、错误详情与当次更新/存量计数）
 		if h.db != nil {
-			var totalInDB int
-			_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&totalInDB)
+			var afterCount int
+			_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog").Scan(&afterCount)
+			collected := afterCount - beforeCount
+			if collected <= 0 {
+				// 存量覆盖刷新时统计本次目标源的目录总条目数
+				var updatedRecently int
+				_ = h.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog WHERE update_time >= ?", startTime.UTC().Format("2006-01-02 15:04:05")).Scan(&updatedRecently)
+				if updatedRecently > 0 {
+					collected = updatedRecently
+				} else {
+					collected = afterCount
+				}
+			}
 
 			_, _, logs := h.tracker.GetState()
 			detailLogs := strings.Join(logs, "\n")
 			batchID := fmt.Sprintf("cat-%s", startTime.Format("20060102150405"))
+			errSummary := strings.Join(errMsgs, "; ")
 
 			_, insertErr := h.db.Exec(`
 				INSERT INTO tool_catalog_sync_log (
 					batch_id, source, status, collected_count, duration_ms, detail_logs, error_msg, created_at
 				) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			`, batchID, title, "success", totalInDB, totalDuration.Milliseconds(), detailLogs, "", startTime.Format("2006-01-02 15:04:05"))
+			`, batchID, title, finalStatus, collected, totalDuration.Milliseconds(), detailLogs, errSummary, startTime.Format("2006-01-02 15:04:05"))
 			if insertErr != nil {
 				log.Printf("[CatalogSync] Failed to persist sync log: %v", insertErr)
 			}

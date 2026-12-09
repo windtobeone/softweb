@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	"softweb/internal/config"
 	"softweb/internal/database"
 )
 
@@ -25,6 +26,22 @@ type versionCheckParams struct {
 	SHA256           string
 	DownloadURL      string
 	RootDir          string
+	Cfg              *config.Config
+}
+
+func resolveRootDir(cfg *config.Config, explicit string) string {
+	if strings.TrimSpace(explicit) != "" {
+		return explicit
+	}
+	if cfg != nil {
+		cfg.RLock()
+		dir := strings.TrimSpace(cfg.Storage.RootDir)
+		cfg.RUnlock()
+		if dir != "" {
+			return dir
+		}
+	}
+	return "./storage/local-software-files"
 }
 
 func hasLeadingDigit(v string) bool {
@@ -40,11 +57,16 @@ func isPlaceholderVersion(v string) bool {
 	return lower == "" || lower == "latest" || lower == "最新版"
 }
 
-func remoteContentLengthMatches(downloadURL string, expectedSize int64) bool {
+func remoteContentLengthMatches(cfg *config.Config, downloadURL string, expectedSize int64) bool {
 	if downloadURL == "" || expectedSize <= 0 {
 		return true
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			Proxy: config.DynamicProxyFunc(cfg),
+		},
+	}
 	req, err := http.NewRequest(http.MethodHead, downloadURL, nil)
 	if err != nil {
 		return true
@@ -69,10 +91,7 @@ func checkPackageUpToDate(db *database.DB, p versionCheckParams) (bool, string) 
 		return false, ""
 	}
 
-	rootDir := p.RootDir
-	if rootDir == "" {
-		rootDir = "./storage/local-software-files"
-	}
+	rootDir := resolveRootDir(p.Cfg, p.RootDir)
 
 	// Find candidate software IDs matching source_software_id or exact/case-insensitive name.
 	var swID int64
@@ -152,7 +171,7 @@ func checkPackageUpToDate(db *database.DB, p versionCheckParams) (bool, string) 
 		}
 
 		// For placeholder versions like "最新版" or "latest", verify remote Content-Length if available.
-		if isPlaceholderVersion(p.Version) && p.DownloadURL != "" && !remoteContentLengthMatches(p.DownloadURL, sizeBytes) {
+		if isPlaceholderVersion(p.Version) && p.DownloadURL != "" && !remoteContentLengthMatches(p.Cfg, p.DownloadURL, sizeBytes) {
 			return false, "placeholder_size_changed"
 		}
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"softweb/internal/config"
 	"softweb/internal/downloader"
@@ -131,8 +132,14 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	dto.Portal.DisplayVersionsLimit = h.cfg.Portal.DisplayVersionsLimit
 
-	dto.Notify.WeComWebhook = h.cfg.Notify.WeComWebhook
-	dto.Notify.DingTalkWebhook = h.cfg.Notify.DingTalkWebhook
+	dto.Notify.WeComWebhook = strings.TrimSpace(h.cfg.Notify.WeComWebhook)
+	if dto.Notify.WeComWebhook == "" {
+		dto.Notify.WeComWebhook = strings.TrimSpace(h.cfg.Notify.WeCom.WebhookURL)
+	}
+	dto.Notify.DingTalkWebhook = strings.TrimSpace(h.cfg.Notify.DingTalkWebhook)
+	if dto.Notify.DingTalkWebhook == "" {
+		dto.Notify.DingTalkWebhook = strings.TrimSpace(h.cfg.Notify.DingTalk.WebhookURL)
+	}
 
 	Success(w, dto)
 }
@@ -190,8 +197,14 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	h.cfg.Portal.DisplayVersionsLimit = req.Portal.DisplayVersionsLimit
 
-	h.cfg.Notify.WeComWebhook = req.Notify.WeComWebhook
-	h.cfg.Notify.DingTalkWebhook = req.Notify.DingTalkWebhook
+	wecomURL := strings.TrimSpace(req.Notify.WeComWebhook)
+	dingtalkURL := strings.TrimSpace(req.Notify.DingTalkWebhook)
+	h.cfg.Notify.WeComWebhook = wecomURL
+	h.cfg.Notify.WeCom.WebhookURL = wecomURL
+	h.cfg.Notify.WeCom.Enabled = wecomURL != ""
+	h.cfg.Notify.DingTalkWebhook = dingtalkURL
+	h.cfg.Notify.DingTalk.WebhookURL = dingtalkURL
+	h.cfg.Notify.DingTalk.Enabled = dingtalkURL != ""
 
 	// 3. 安全写回磁盘 config.yaml（复用统一 Config.SaveLocked 互斥写盘）
 	targetConfigPath := h.configPath

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/smtp"
 	"strings"
@@ -27,6 +29,17 @@ func NewNotifier(eb bus.EventBus, cfg *config.Config) *Notifier {
 		cfg: cfg,
 		client: &http.Client{
 			Timeout: 10 * time.Second,
+			Transport: &http.Transport{
+				Proxy: config.DynamicProxyFunc(cfg),
+				DialContext: (&net.Dialer{
+					Timeout:   8 * time.Second,
+					KeepAlive: 30 * time.Second,
+				}).DialContext,
+				ForceAttemptHTTP2:   true,
+				MaxIdleConns:        20,
+				IdleConnTimeout:     60 * time.Second,
+				TLSHandshakeTimeout: 8 * time.Second,
+			},
 		},
 	}
 
@@ -37,6 +50,57 @@ func NewNotifier(eb bus.EventBus, cfg *config.Config) *Notifier {
 	}
 
 	return n
+}
+
+func (n *Notifier) effectiveWeComURL() string {
+	if n.cfg == nil {
+		return ""
+	}
+	n.cfg.RLock()
+	defer n.cfg.RUnlock()
+	if u := strings.TrimSpace(n.cfg.Notify.WeComWebhook); u != "" {
+		return u
+	}
+	if n.cfg.Notify.WeCom.Enabled {
+		return strings.TrimSpace(n.cfg.Notify.WeCom.WebhookURL)
+	}
+	return ""
+}
+
+func (n *Notifier) effectiveDingTalkURL() string {
+	if n.cfg == nil {
+		return ""
+	}
+	n.cfg.RLock()
+	defer n.cfg.RUnlock()
+	if u := strings.TrimSpace(n.cfg.Notify.DingTalkWebhook); u != "" {
+		return u
+	}
+	if n.cfg.Notify.DingTalk.Enabled {
+		return strings.TrimSpace(n.cfg.Notify.DingTalk.WebhookURL)
+	}
+	return ""
+}
+
+func (n *Notifier) effectiveEmailConfig() config.EmailNotifyConfig {
+	if n.cfg == nil {
+		return config.EmailNotifyConfig{}
+	}
+	n.cfg.RLock()
+	defer n.cfg.RUnlock()
+	ec := n.cfg.Notify.Email
+	if len(ec.To) > 0 {
+		ec.To = append([]string{}, ec.To...)
+	}
+	return ec
+}
+
+func (n *Notifier) hasAnyChannel() bool {
+	if n.effectiveWeComURL() != "" || n.effectiveDingTalkURL() != "" {
+		return true
+	}
+	ec := n.effectiveEmailConfig()
+	return ec.Enabled && strings.TrimSpace(ec.SMTPHost) != "" && len(ec.To) > 0
 }
 
 func (n *Notifier) handleDownloadFailed(ctx context.Context, event bus.Event) error {
@@ -73,8 +137,8 @@ func (n *Notifier) handleSyncDone(ctx context.Context, event bus.Event) error {
 		return nil
 	}
 
-	// 仅在有失败任务或管理员显式配置时发送汇总
-	if payload.FailedTasks == 0 && !n.cfg.Notify.WeCom.Enabled && !n.cfg.Notify.DingTalk.Enabled {
+	// 仅在存在实际同步任务且已配置任意通知通道时发送汇总
+	if (payload.TotalTasks == 0 && payload.FailedTasks == 0) || !n.hasAnyChannel() {
 		return nil
 	}
 
@@ -91,34 +155,122 @@ func (n *Notifier) handleSyncDone(ctx context.Context, event bus.Event) error {
 	return nil
 }
 
-// Broadcast 多渠道统一广播通知
+// Broadcast 多渠道异步统一广播通知
 func (n *Notifier) Broadcast(title, markdownContent, level string) {
-	// 1. 企业微信机器人 Webhook
-	wecomURL := n.cfg.Notify.WeCom.WebhookURL
-	if wecomURL == "" {
-		wecomURL = n.cfg.Notify.WeComWebhook
-	}
-	if (n.cfg.Notify.WeCom.Enabled || n.cfg.Notify.WeComWebhook != "") && wecomURL != "" {
-		go n.sendWeCom(wecomURL, markdownContent)
-	}
-
-	// 2. 钉钉机器人 Webhook
-	dingURL := n.cfg.Notify.DingTalk.WebhookURL
-	if dingURL == "" {
-		dingURL = n.cfg.Notify.DingTalkWebhook
-	}
-	if (n.cfg.Notify.DingTalk.Enabled || n.cfg.Notify.DingTalkWebhook != "") && dingURL != "" {
-		go n.sendDingTalk(dingURL, title, markdownContent)
+	if wecomURL := n.effectiveWeComURL(); wecomURL != "" {
+		go func(u string) {
+			if err := n.sendWeCom(u, markdownContent); err != nil {
+				log.Printf("[Notifier] Failed to send WeCom alert: %v", err)
+			}
+		}(wecomURL)
 	}
 
-	// 3. SMTP 邮件告警
-	if n.cfg.Notify.Email.Enabled && n.cfg.Notify.Email.SMTPHost != "" {
-		go n.sendEmail(title, markdownContent)
+	if dingURL := n.effectiveDingTalkURL(); dingURL != "" {
+		go func(u string) {
+			if err := n.sendDingTalk(u, title, markdownContent); err != nil {
+				log.Printf("[Notifier] Failed to send DingTalk alert: %v", err)
+			}
+		}(dingURL)
+	}
+
+	if emailCfg := n.effectiveEmailConfig(); emailCfg.Enabled && strings.TrimSpace(emailCfg.SMTPHost) != "" && len(emailCfg.To) > 0 {
+		go func(ec config.EmailNotifyConfig) {
+			if err := n.sendEmail(ec, title, markdownContent); err != nil {
+				log.Printf("[Notifier] Failed to send email alert: %v", err)
+			}
+		}(emailCfg)
 	}
 }
 
+// SendTest 同步执行告警通道连通性实测，返回各通道真实结果或明确错误。
+func (n *Notifier) SendTest(channel, title, markdownContent string) (string, error) {
+	chLower := strings.ToLower(strings.TrimSpace(channel))
+	wantAll := chLower == "" || strings.Contains(chLower, "全部") || strings.Contains(chLower, "所有") || chLower == "all"
+	wantWeCom := wantAll || strings.Contains(chLower, "wecom") || strings.Contains(chLower, "企业微信")
+	wantDingTalk := wantAll || strings.Contains(chLower, "dingtalk") || strings.Contains(chLower, "钉钉")
+	wantEmail := wantAll || strings.Contains(chLower, "email") || strings.Contains(chLower, "smtp") || strings.Contains(chLower, "邮件")
+	wantFeishu := !wantAll && (strings.Contains(chLower, "feishu") || strings.Contains(chLower, "飞书"))
 
-func (n *Notifier) sendWeCom(webhookURL, markdown string) {
+	if wantFeishu {
+		return "", fmt.Errorf("飞书群机器人通道暂未支持，请在系统配置中心配置企业微信或钉钉 Webhook")
+	}
+
+	var succeeded []string
+	var errs []string
+	attempted := 0
+
+	if wantWeCom {
+		if u := n.effectiveWeComURL(); u != "" {
+			attempted++
+			if err := n.sendWeCom(u, markdownContent); err != nil {
+				errs = append(errs, "企业微信: "+err.Error())
+			} else {
+				succeeded = append(succeeded, "企业微信")
+			}
+		} else if !wantAll {
+			return "", fmt.Errorf("企业微信 Webhook 尚未配置，请先在「系统配置中心」填写并保存")
+		}
+	}
+
+	if wantDingTalk {
+		if u := n.effectiveDingTalkURL(); u != "" {
+			attempted++
+			if err := n.sendDingTalk(u, title, markdownContent); err != nil {
+				errs = append(errs, "钉钉: "+err.Error())
+			} else {
+				succeeded = append(succeeded, "钉钉")
+			}
+		} else if !wantAll {
+			return "", fmt.Errorf("钉钉 Webhook 尚未配置，请先在「系统配置中心」填写并保存")
+		}
+	}
+
+	if wantEmail {
+		ec := n.effectiveEmailConfig()
+		if ec.Enabled && strings.TrimSpace(ec.SMTPHost) != "" && len(ec.To) > 0 {
+			attempted++
+			if err := n.sendEmail(ec, title, markdownContent); err != nil {
+				errs = append(errs, "SMTP邮件: "+err.Error())
+			} else {
+				succeeded = append(succeeded, "SMTP邮件")
+			}
+		} else if !wantAll {
+			return "", fmt.Errorf("SMTP 邮件通知尚未启用或配置不完整")
+		}
+	}
+
+	if attempted == 0 {
+		return "", fmt.Errorf("当前未配置任何已启用的告警通道（企业微信 / 钉钉 / SMTP），请先前往「系统配置中心」配置")
+	}
+
+	if len(errs) > 0 {
+		if len(succeeded) > 0 {
+			return "", fmt.Errorf("部分通道发送失败（成功: %s；失败: %s）", strings.Join(succeeded, "、"), strings.Join(errs, "; "))
+		}
+		return "", fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+
+	return fmt.Sprintf("测试告警已成功送达：%s", strings.Join(succeeded, "、")), nil
+}
+
+func checkWebhookResponse(resp *http.Response) error {
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
+	}
+	if len(bodyBytes) > 0 {
+		var apiResp struct {
+			ErrCode int    `json:"errcode"`
+			ErrMsg  string `json:"errmsg"`
+		}
+		if err := json.Unmarshal(bodyBytes, &apiResp); err == nil && apiResp.ErrCode != 0 {
+			return fmt.Errorf("网关拒绝 (errcode=%d): %s", apiResp.ErrCode, apiResp.ErrMsg)
+		}
+	}
+	return nil
+}
+
+func (n *Notifier) sendWeCom(webhookURL, markdown string) error {
 	body := map[string]interface{}{
 		"msgtype": "markdown",
 		"markdown": map[string]string{
@@ -129,13 +281,13 @@ func (n *Notifier) sendWeCom(webhookURL, markdown string) {
 
 	resp, err := n.client.Post(webhookURL, "application/json", bytes.NewReader(data))
 	if err != nil {
-		log.Printf("[Notifier] Failed to send WeCom alert: %v", err)
-		return
+		return err
 	}
 	defer resp.Body.Close()
+	return checkWebhookResponse(resp)
 }
 
-func (n *Notifier) sendDingTalk(webhookURL, title, markdown string) {
+func (n *Notifier) sendDingTalk(webhookURL, title, markdown string) error {
 	body := map[string]interface{}{
 		"msgtype": "markdown",
 		"markdown": map[string]string{
@@ -147,16 +299,15 @@ func (n *Notifier) sendDingTalk(webhookURL, title, markdown string) {
 
 	resp, err := n.client.Post(webhookURL, "application/json", bytes.NewReader(data))
 	if err != nil {
-		log.Printf("[Notifier] Failed to send DingTalk alert: %v", err)
-		return
+		return err
 	}
 	defer resp.Body.Close()
+	return checkWebhookResponse(resp)
 }
 
-func (n *Notifier) sendEmail(subject, body string) {
-	emailCfg := n.cfg.Notify.Email
-	if emailCfg.SMTPHost == "" || len(emailCfg.To) == 0 {
-		return
+func (n *Notifier) sendEmail(emailCfg config.EmailNotifyConfig, subject, body string) error {
+	if strings.TrimSpace(emailCfg.SMTPHost) == "" || len(emailCfg.To) == 0 {
+		return fmt.Errorf("SMTP 服务器或收件人未配置")
 	}
 
 	addr := fmt.Sprintf("%s:%d", emailCfg.SMTPHost, emailCfg.SMTPPort)
@@ -165,8 +316,5 @@ func (n *Notifier) sendEmail(subject, body string) {
 	msg := []byte(fmt.Sprintf("To: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
 		strings.Join(emailCfg.To, ","), subject, body))
 
-	err := smtp.SendMail(addr, auth, emailCfg.From, emailCfg.To, msg)
-	if err != nil {
-		log.Printf("[Notifier] Failed to send email alert: %v", err)
-	}
+	return smtp.SendMail(addr, auth, emailCfg.From, emailCfg.To, msg)
 }

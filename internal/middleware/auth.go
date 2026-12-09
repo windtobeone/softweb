@@ -50,11 +50,23 @@ func (s *SessionStore) cleanup() {
 	}
 }
 
+func (s *SessionStore) signingKey() []byte {
+	if s.cfg == nil {
+		return []byte("")
+	}
+	s.cfg.RLock()
+	secret := s.cfg.Auth.SessionSecret
+	pass := s.cfg.Auth.AdminPass
+	s.cfg.RUnlock()
+	// 绑定当前管理员密码：修改密码后所有浏览器/设备历史签发的 24h 会话立即失效
+	return []byte(secret + ":" + pass)
+}
+
 // GenerateSessionToken creates a cryptographically signed HMAC token
 func (s *SessionStore) GenerateSessionToken(username string) string {
 	ts := time.Now().Unix()
 	payload := fmt.Sprintf("%s:%d", username, ts)
-	mac := hmac.New(sha256.New, []byte(s.cfg.Auth.SessionSecret))
+	mac := hmac.New(sha256.New, s.signingKey())
 	mac.Write([]byte(payload))
 	signature := hex.EncodeToString(mac.Sum(nil))
 	return fmt.Sprintf("%s:%s", payload, signature)
@@ -66,7 +78,13 @@ func (s *SessionStore) ValidateToken(token string) bool {
 	}
 
 	// Check fixed admin token if configured
-	if s.cfg.Auth.AdminToken != "" && token == s.cfg.Auth.AdminToken {
+	var adminToken string
+	if s.cfg != nil {
+		s.cfg.RLock()
+		adminToken = s.cfg.Auth.AdminToken
+		s.cfg.RUnlock()
+	}
+	if adminToken != "" && token == adminToken {
 		return true
 	}
 
@@ -93,7 +111,7 @@ func (s *SessionStore) ValidateToken(token string) bool {
 
 	// 3. Verify HMAC cryptographic signature
 	payload := fmt.Sprintf("%s:%s", username, tsStr)
-	mac := hmac.New(sha256.New, []byte(s.cfg.Auth.SessionSecret))
+	mac := hmac.New(sha256.New, s.signingKey())
 	mac.Write([]byte(payload))
 	expectedSig := hex.EncodeToString(mac.Sum(nil))
 
@@ -112,6 +130,44 @@ func (s *SessionStore) ValidateToken(token string) bool {
 	return true
 }
 
+// ExtractTokenFromRequest extracts an admin token from header, bearer auth, or session cookie.
+func (s *SessionStore) ExtractTokenFromRequest(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if token := r.Header.Get("X-Admin-Token"); token != "" {
+		return token
+	}
+	if authHeader := r.Header.Get("Authorization"); strings.HasPrefix(authHeader, "Bearer ") {
+		if bearerToken := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer ")); bearerToken != "" {
+			return bearerToken
+		}
+	}
+	if cookie, err := r.Cookie(SessionCookieName); err == nil && cookie.Value != "" {
+		return cookie.Value
+	}
+	return ""
+}
+
+// IsRequestAuthenticated checks whether an HTTP request carries a valid admin credential.
+func (s *SessionStore) IsRequestAuthenticated(r *http.Request) bool {
+	if s == nil || r == nil {
+		return false
+	}
+	if token := r.Header.Get("X-Admin-Token"); token != "" && s.ValidateToken(token) {
+		return true
+	}
+	if authHeader := r.Header.Get("Authorization"); strings.HasPrefix(authHeader, "Bearer ") {
+		if bearerToken := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer ")); s.ValidateToken(bearerToken) {
+			return true
+		}
+	}
+	if cookie, err := r.Cookie(SessionCookieName); err == nil && cookie.Value != "" && s.ValidateToken(cookie.Value) {
+		return true
+	}
+	return false
+}
+
 func (s *SessionStore) DestroySession(token string) {
 	if token == "" {
 		return
@@ -124,26 +180,7 @@ func (s *SessionStore) DestroySession(token string) {
 
 func (s *SessionStore) AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 1. Check X-Admin-Token header
-		token := r.Header.Get("X-Admin-Token")
-		if token != "" && s.ValidateToken(token) {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		// 2. Check Authorization header (Bearer token)
-		authHeader := r.Header.Get("Authorization")
-		if strings.HasPrefix(authHeader, "Bearer ") {
-			bearerToken := strings.TrimPrefix(authHeader, "Bearer ")
-			if s.ValidateToken(bearerToken) {
-				next.ServeHTTP(w, r)
-				return
-			}
-		}
-
-		// 3. Check Session Cookie
-		cookie, err := r.Cookie(SessionCookieName)
-		if err == nil && cookie.Value != "" && s.ValidateToken(cookie.Value) {
+		if s.IsRequestAuthenticated(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

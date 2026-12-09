@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"softweb/internal/config"
+	"softweb/internal/middleware"
 )
 
 func TestConfigHandler_PublicAndAdminPortalPlatforms(t *testing.T) {
@@ -78,6 +79,60 @@ func TestConfigHandler_PublicAndAdminPortalPlatforms(t *testing.T) {
 	if reloaded.Portal.DisplayVersionsLimit != 5 || reloaded.Sync.KeepVersionsDefault != 10 {
 		t.Fatalf("expected persisted display_versions_limit=5 & keep_versions_default=10, got %d & %d",
 			reloaded.Portal.DisplayVersionsLimit, reloaded.Sync.KeepVersionsDefault)
+	}
+}
+
+func TestShouldCountDownload_RangeAndMethodFiltering(t *testing.T) {
+	reqFull := httptest.NewRequest(http.MethodGet, "/api/v1/package/local-download?package_id=1", nil)
+	if !shouldCountDownload(reqFull) {
+		t.Fatalf("expected plain GET to count")
+	}
+	reqRange0 := httptest.NewRequest(http.MethodGet, "/api/v1/package/local-download?package_id=1", nil)
+	reqRange0.Header.Set("Range", "bytes=0-1048575")
+	if !shouldCountDownload(reqRange0) {
+		t.Fatalf("expected Range bytes=0- to count")
+	}
+	reqRangeMid := httptest.NewRequest(http.MethodGet, "/api/v1/package/local-download?package_id=1", nil)
+	reqRangeMid.Header.Set("Range", "bytes=1048576-2097151")
+	if shouldCountDownload(reqRangeMid) {
+		t.Fatalf("expected non-zero Range chunk NOT to count")
+	}
+	reqHead := httptest.NewRequest(http.MethodHead, "/api/v1/package/local-download?package_id=1", nil)
+	if shouldCountDownload(reqHead) {
+		t.Fatalf("expected HEAD request NOT to count")
+	}
+}
+
+func TestAuthHandler_ChangePasswordInvalidatesAllSessions(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.ConfigPath = filepath.Join(tmpDir, "config.yaml")
+	cfg.Auth.AdminUser = "admin"
+	cfg.Auth.AdminPass = "oldpass123"
+
+	sessions := middleware.NewSessionStore(cfg)
+	h := NewAuthHandler(cfg, sessions)
+
+	otherDeviceToken := sessions.GenerateSessionToken("admin")
+	if !sessions.ValidateToken(otherDeviceToken) {
+		t.Fatalf("expected freshly issued token to be valid")
+	}
+
+	body := `{"old_password":"oldpass123","new_password":"newpass456"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/change-password", bytes.NewBufferString(body))
+	rec := httptest.NewRecorder()
+	h.ChangePassword(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ChangePassword failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	if sessions.ValidateToken(otherDeviceToken) {
+		t.Fatalf("expected old session token from another device to be invalidated immediately after password change")
+	}
+
+	newToken := sessions.GenerateSessionToken("admin")
+	if !sessions.ValidateToken(newToken) {
+		t.Fatalf("expected token issued after password change to be valid")
 	}
 }
 

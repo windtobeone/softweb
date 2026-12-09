@@ -11,20 +11,27 @@ import (
 	"time"
 
 	"softweb/internal/bus"
+	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/downloader"
 	"softweb/internal/model"
 )
 
 type CustomParser struct {
-	eb bus.EventBus
-	db *database.DB
+	eb  bus.EventBus
+	db  *database.DB
+	cfg *config.Config
 }
 
-func NewCustomParser(eb bus.EventBus, db *database.DB) *CustomParser {
+func NewCustomParser(eb bus.EventBus, db *database.DB, cfgs ...*config.Config) *CustomParser {
+	var cfg *config.Config
+	if len(cfgs) > 0 {
+		cfg = cfgs[0]
+	}
 	p := &CustomParser{
-		eb: eb,
-		db: db,
+		eb:  eb,
+		db:  db,
+		cfg: cfg,
 	}
 
 	if eb != nil {
@@ -137,7 +144,7 @@ func (p *CustomParser) isAlreadyDownloaded(softwareName, version, arch string) b
 
 	absPath := localFilePath
 	if !filepath.IsAbs(absPath) {
-		absPath = filepath.Join("./storage/local-software-files", localFilePath)
+		absPath = filepath.Join(resolveRootDir(p.cfg, ""), localFilePath)
 	}
 	fi, err := os.Stat(absPath)
 	return err == nil && !fi.IsDir() && fi.Size() > 0

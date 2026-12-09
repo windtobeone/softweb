@@ -9,13 +9,15 @@ import (
 	"time"
 
 	"softweb/internal/bus"
+	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/downloader"
 )
 
 type BrewCaskParser struct {
-	eb bus.EventBus
-	db *database.DB
+	eb  bus.EventBus
+	db  *database.DB
+	cfg *config.Config
 }
 
 type caskItemModel struct {
@@ -36,10 +38,15 @@ type caskVariation struct {
 	SHA256  string `json:"sha256"`
 }
 
-func NewBrewCaskParser(eb bus.EventBus, db *database.DB) *BrewCaskParser {
+func NewBrewCaskParser(eb bus.EventBus, db *database.DB, cfgs ...*config.Config) *BrewCaskParser {
+	var cfg *config.Config
+	if len(cfgs) > 0 {
+		cfg = cfgs[0]
+	}
 	p := &BrewCaskParser{
-		eb: eb,
-		db: db,
+		eb:  eb,
+		db:  db,
+		cfg: cfg,
 	}
 
 	if eb != nil {
@@ -82,6 +89,7 @@ func (p *BrewCaskParser) handleRawMetaReady(ctx context.Context, event bus.Event
 			Arch:             task.Arch,
 			SHA256:           task.SHA256,
 			DownloadURL:      task.DownloadURL,
+			Cfg:              p.cfg,
 		}); skip {
 			log.Printf("[BrewCaskParser] Skip (%s): [%s %s %s].", reason, task.SoftwareName, task.Version, task.Arch)
 			downloader.GlobalProgress.Update(task.SoftwareID, &downloader.TaskProgress{

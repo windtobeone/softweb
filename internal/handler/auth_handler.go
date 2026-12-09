@@ -37,7 +37,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Username != h.cfg.Auth.AdminUser || req.Password != h.cfg.Auth.AdminPass {
+	h.cfg.RLock()
+	adminUser := h.cfg.Auth.AdminUser
+	adminPass := h.cfg.Auth.AdminPass
+	h.cfg.RUnlock()
+
+	if req.Username != adminUser || req.Password != adminPass {
 		Unauthorized(w, "用户名或密码错误")
 		return
 	}
@@ -61,9 +66,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(middleware.SessionCookieName)
-	if err == nil && cookie.Value != "" {
-		h.sessions.DestroySession(cookie.Value)
+	if token := h.sessions.ExtractTokenFromRequest(r); token != "" {
+		h.sessions.DestroySession(token)
 	}
 
 	http.SetCookie(w, &http.Cookie{
@@ -78,17 +82,13 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) CheckAuth(w http.ResponseWriter, r *http.Request) {
-	// Check if authenticated
-	cookie, err := r.Cookie(middleware.SessionCookieName)
-	token := r.Header.Get("X-Admin-Token")
-	if token == "" && err == nil {
-		token = cookie.Value
-	}
-
-	if h.sessions.ValidateToken(token) {
+	if h.sessions.IsRequestAuthenticated(r) {
+		h.cfg.RLock()
+		adminUser := h.cfg.Auth.AdminUser
+		h.cfg.RUnlock()
 		Success(w, map[string]interface{}{
 			"authenticated": true,
-			"username":      h.cfg.Auth.AdminUser,
+			"username":      adminUser,
 		})
 		return
 	}
@@ -140,11 +140,17 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Destroy existing session so user logs in with new password
-	cookie, err := r.Cookie(middleware.SessionCookieName)
-	if err == nil && cookie.Value != "" {
-		h.sessions.DestroySession(cookie.Value)
+	// 销毁当前请求会话并清除浏览器 Cookie（同时因 SessionStore 密钥绑定了最新密码，所有其他设备历史会话已自动失效）
+	if token := h.sessions.ExtractTokenFromRequest(r); token != "" {
+		h.sessions.DestroySession(token)
 	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     middleware.SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+	})
 
 	SuccessMsg(w, "密码修改成功，请使用新密码重新登录", nil)
 }

@@ -62,13 +62,21 @@ func (sa *StorageArchiver) handleDownloadFailed(ctx context.Context, event bus.E
 		osName := payload.OS
 		arch := payload.Arch
 
-		// 若失败发生在早期抓取或分析阶段，缺失元数据，则从大盘表反查补齐
-		if version == "" || osName == "" || arch == "" {
-			_ = sa.db.QueryRow(`
-				SELECT latest_version, os, arch 
-				FROM tool_sync_catalog 
+		// 若失败发生在早期抓取或分析阶段，缺失元数据，则从大盘表反查补齐（tool_sync_catalog 无 arch 列）
+		if version == "" || osName == "" {
+			var dbVer, dbOS string
+			if err := sa.db.QueryRow(`
+				SELECT COALESCE(latest_version, ''), COALESCE(os, '')
+				FROM tool_sync_catalog
 				WHERE id = ? LIMIT 1
-			`, swID).Scan(&version, &osName, &arch)
+			`, swID).Scan(&dbVer, &dbOS); err == nil {
+				if version == "" {
+					version = dbVer
+				}
+				if osName == "" {
+					osName = dbOS
+				}
+			}
 		}
 		if version == "" {
 			version = "latest"

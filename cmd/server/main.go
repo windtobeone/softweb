@@ -146,7 +146,7 @@ func (p *program) run() {
 	coordinator.NewCoordinator(eb)
 	downloader.NewDownloader(eb, cfg)
 	storage.NewStorageArchiver(eb, cfg, db)
-	ingester_client.NewIngesterClient(eb, cfg)
+	ingester_client.NewIngesterClient(eb, cfg, syncSvc.IngestPackage)
 	notifier := notify.NewNotifier(eb, cfg)
 
 	// Fetchers: Winget, BrewCask, Custom, QQSoft, Soft360
@@ -157,11 +157,11 @@ func (p *program) run() {
 	soft360Fetcher := fetcher.NewSoft360Fetcher(eb, cfg, db, syncSvc)
 
 	// Parsers: Winget, BrewCask, Custom, QQSoft, Soft360
-	parser.NewWingetParser(eb, db)
-	parser.NewBrewCaskParser(eb, db)
-	parser.NewCustomParser(eb, db)
-	parser.NewQQSoftParser(eb, db)
-	parser.NewSoft360Parser(eb, db)
+	parser.NewWingetParser(eb, db, cfg)
+	parser.NewBrewCaskParser(eb, db, cfg)
+	parser.NewCustomParser(eb, db, cfg)
+	parser.NewQQSoftParser(eb, db, cfg)
+	parser.NewSoft360Parser(eb, db, cfg)
 
 	// Scheduler (内置 Cron 定时自动巡检刷新与新版下载)
 	sch := scheduler.NewScheduler(eb, cfg, db)
@@ -189,7 +189,7 @@ func (p *program) run() {
 	authHandler := handler.NewAuthHandler(cfg, sessionStore)
 	categoryHandler := handler.NewCategoryHandler(categorySvc)
 	softwareHandler := handler.NewSoftwareHandler(softwareSvc, storageSvc)
-	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter)
+	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter, sessionStore)
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
 	syncHandler := handler.NewSyncHandler(cfg, db, syncSvc, sch, soft360Fetcher, qqSoftFetcher, wingetFetcher, brewCaskFetcher, customFetcher)

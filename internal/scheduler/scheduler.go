@@ -80,8 +80,13 @@ func (s *Scheduler) ReloadCron() {
 func (s *Scheduler) runCronLoop(ctx context.Context, onBeforeSync func(context.Context)) {
 	for {
 		expr := "0 2 * * *"
-		if s.cfg != nil && s.cfg.Sync.Cron != "" {
-			expr = s.cfg.Sync.Cron
+		if s.cfg != nil {
+			s.cfg.RLock()
+			cronVal := s.cfg.Sync.Cron
+			s.cfg.RUnlock()
+			if cronVal != "" {
+				expr = cronVal
+			}
 		}
 
 		sched, err := ParseCron(expr)

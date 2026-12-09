@@ -76,7 +76,7 @@ func main() {
 
 	// 5. 初始化业务组件并挂载到 EventBus
 	storageSvc := service.NewStorageService(cfg)
-	softwareSvc := service.NewSoftwareService(db, storageSvc)
+	softwareSvc := service.NewSoftwareService(db, storageSvc, cfg)
 	syncSvc := service.NewSyncService(db, storageSvc, softwareSvc, cfg)
 
 	// Fetchers: Winget, BrewCask, Custom, QQSoft, Soft360
@@ -87,11 +87,11 @@ func main() {
 	soft360Fetcher := fetcher.NewSoft360Fetcher(eb, cfg, db, syncSvc)
 
 	// Parsers: Winget, BrewCask, Custom, QQSoft, Soft360
-	parser.NewWingetParser(eb, db)
-	parser.NewBrewCaskParser(eb, db)
-	parser.NewCustomParser(eb, db)
-	parser.NewQQSoftParser(eb, db)
-	parser.NewSoft360Parser(eb, db)
+	parser.NewWingetParser(eb, db, cfg)
+	parser.NewBrewCaskParser(eb, db, cfg)
+	parser.NewCustomParser(eb, db, cfg)
+	parser.NewQQSoftParser(eb, db, cfg)
+	parser.NewSoft360Parser(eb, db, cfg)
 
 	// Downloader
 	downloader.NewDownloader(eb, cfg)

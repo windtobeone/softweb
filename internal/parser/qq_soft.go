@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"softweb/internal/bus"
+	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/downloader"
 )
@@ -24,14 +25,20 @@ type QQSoftMetaPayload struct {
 }
 
 type QQSoftParser struct {
-	eb bus.EventBus
-	db *database.DB
+	eb  bus.EventBus
+	db  *database.DB
+	cfg *config.Config
 }
 
-func NewQQSoftParser(eb bus.EventBus, db *database.DB) *QQSoftParser {
+func NewQQSoftParser(eb bus.EventBus, db *database.DB, cfgs ...*config.Config) *QQSoftParser {
+	var cfg *config.Config
+	if len(cfgs) > 0 {
+		cfg = cfgs[0]
+	}
 	p := &QQSoftParser{
-		eb: eb,
-		db: db,
+		eb:  eb,
+		db:  db,
+		cfg: cfg,
 	}
 
 	if eb != nil {
@@ -73,6 +80,7 @@ func (p *QQSoftParser) handleRawMetaReady(ctx context.Context, event bus.Event) 
 		OS:               task.OS,
 		Arch:             task.Arch,
 		DownloadURL:      task.DownloadURL,
+		Cfg:              p.cfg,
 	}); skip {
 		log.Printf("[QQSoftParser] Skip (%s): [%s %s %s].", reason, task.SoftwareName, task.Version, task.Arch)
 		downloader.GlobalProgress.Update(task.SoftwareID, &downloader.TaskProgress{

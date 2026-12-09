@@ -169,3 +169,94 @@ func TestDownloader_ReloadConfigUpdatesSemaphoreLimit(t *testing.T) {
 	d.sem.Release()
 	d.sem.Release()
 }
+
+func TestExtractFileNameFromURL_DualArchIsolation(t *testing.T) {
+	armName := extractFileNameFromURL("https://desktop.docker.com/mac/main/arm64/1/Docker.dmg", "Docker", "4.35", "arm64", "macOS")
+	x64Name := extractFileNameFromURL("https://desktop.docker.com/mac/main/amd64/1/Docker.dmg", "Docker", "4.35", "x64", "macOS")
+	if armName != "Docker-arm64.dmg" || x64Name != "Docker-x64.dmg" {
+		t.Fatalf("expected arch-qualified filenames, got arm=%q x64=%q", armName, x64Name)
+	}
+	alreadyArch := extractFileNameFromURL("https://example.com/7z2407-x64.exe", "7-Zip", "24.07", "x64", "Windows")
+	if alreadyArch != "7z2407-x64.exe" {
+		t.Fatalf("expected filename already containing arch hint to stay unchanged, got %q", alreadyArch)
+	}
+}
+
+func TestDownloader_DualArchConcurrentIsolation(t *testing.T) {
+	armContent := []byte("APPLE-SILICON-BINARY-PAYLOAD-1234567890")
+	x64Content := []byte("INTEL-X64-BINARY-PAYLOAD-ABCDEFGHIJKL")
+	armSum := sha256.Sum256(armContent)
+	x64Sum := sha256.Sum256(x64Content)
+	armSHA := hex.EncodeToString(armSum[:])
+	x64SHA := hex.EncodeToString(x64Sum[:])
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/arm64/Docker.dmg":
+			w.Header().Set("Content-Length", strconv.Itoa(len(armContent)))
+			_, _ = w.Write(armContent)
+		case "/x64/Docker.dmg":
+			w.Header().Set("Content-Length", strconv.Itoa(len(x64Content)))
+			_, _ = w.Write(x64Content)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	eb := bus.NewEventBus(8)
+	defer eb.Close()
+
+	cfg := config.DefaultConfig()
+	cfg.Sync.Concurrency = 4
+	cfg.Storage.IncomingDir = t.TempDir()
+
+	d := NewDownloader(eb, cfg)
+	results := make(chan *bus.DownloadSuccessPayload, 2)
+	eb.Subscribe(bus.EventDownloadSucceed, func(ctx context.Context, event bus.Event) error {
+		if p, ok := event.Payload.(*bus.DownloadSuccessPayload); ok {
+			results <- p
+		}
+		return nil
+	})
+
+	eb.Publish(context.Background(), bus.NewEvent(bus.EventDownloadTaskReady, &bus.DownloadTaskPayload{
+		BatchID:      "batch-dual",
+		TaskID:       "docker-arm64",
+		SoftwareID:   "docker",
+		SoftwareName: "Docker",
+		Version:      "4.35",
+		OS:           "macOS",
+		Arch:         "arm64",
+		Source:       "brew_cask",
+		DownloadURL:  server.URL + "/arm64/Docker.dmg",
+		SHA256:       armSHA,
+	}))
+	eb.Publish(context.Background(), bus.NewEvent(bus.EventDownloadTaskReady, &bus.DownloadTaskPayload{
+		BatchID:      "batch-dual",
+		TaskID:       "docker-x64",
+		SoftwareID:   "docker",
+		SoftwareName: "Docker",
+		Version:      "4.35",
+		OS:           "macOS",
+		Arch:         "x64",
+		Source:       "brew_cask",
+		DownloadURL:  server.URL + "/x64/Docker.dmg",
+		SHA256:       x64SHA,
+	}))
+
+	seen := make(map[string]string)
+	for i := 0; i < 2; i++ {
+		select {
+		case p := <-results:
+			seen[p.Arch] = p.LocalFileName
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for dual-arch downloads, got %v", seen)
+		}
+	}
+	d.Close()
+
+	if seen["arm64"] != "Docker-arm64.dmg" || seen["x64"] != "Docker-x64.dmg" {
+		t.Fatalf("expected isolated dual-arch filenames, got %v", seen)
+	}
+}

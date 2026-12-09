@@ -138,6 +138,10 @@ func (h *SoftwareHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SoftwareHandler) UploadIcon(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
 	// 10MB limit for icon upload
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		BadRequest(w, "解析图标文件失败: "+err.Error())

@@ -10,22 +10,31 @@ import (
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
+	"softweb/internal/model"
 	"softweb/internal/service"
 )
 
+type DirectIngestFunc func(*service.IngestPackageRequest) (*model.Package, error)
+
 type IngesterClient struct {
-	eb     bus.EventBus
-	cfg    *config.Config
-	client *http.Client
+	eb           bus.EventBus
+	cfg          *config.Config
+	client       *http.Client
+	directIngest DirectIngestFunc
 }
 
-func NewIngesterClient(eb bus.EventBus, cfg *config.Config) *IngesterClient {
+func NewIngesterClient(eb bus.EventBus, cfg *config.Config, direct ...DirectIngestFunc) *IngesterClient {
+	var fn DirectIngestFunc
+	if len(direct) > 0 {
+		fn = direct[0]
+	}
 	c := &IngesterClient{
 		eb:  eb,
 		cfg: cfg,
 		client: &http.Client{
-			Timeout: 10 * time.Second,
+			Timeout: 60 * time.Second,
 		},
+		directIngest: fn,
 	}
 
 	if eb != nil {
@@ -41,30 +50,39 @@ func (c *IngesterClient) handleDownloadSucceed(ctx context.Context, event bus.Ev
 		return nil
 	}
 
-	ingestURL := c.cfg.Webhook.SoftWebIngestURL
-	if ingestURL == "" {
-		return nil
-	}
-
 	reqBody := service.IngestPackageRequest{
 		SoftwareName:     payload.SoftwareName,
 		Source:           payload.Source,
 		SourceSoftwareID: payload.SoftwareID,
 		CategoryName:     payload.CategoryName,
-		CategoryID:    payload.CategoryID,
-		Version:       payload.Version,
-		OS:            payload.OS,
-		Arch:          payload.Arch,
-		SHA256:        payload.SHA256,
-		SizeBytes:     payload.SizeBytes,
-		LocalFilePath: payload.LocalFilePath,
-		LocalFileName: payload.LocalFileName,
-		IconURL:       payload.IconURL,
-		Changelog:     payload.Changelog,
-		PublishTime:   payload.PublishTime,
-		TagType:       1,
+		CategoryID:       payload.CategoryID,
+		Version:          payload.Version,
+		OS:               payload.OS,
+		Arch:             payload.Arch,
+		SHA256:           payload.SHA256,
+		SizeBytes:        payload.SizeBytes,
+		LocalFilePath:    payload.LocalFilePath,
+		LocalFileName:    payload.LocalFileName,
+		IconURL:          payload.IconURL,
+		Changelog:        payload.Changelog,
+		PublishTime:      payload.PublishTime,
+		TagType:          1,
 	}
 
+	// 同进程主服务优先直连调用 SyncService.IngestPackage，避免本机 HTTP 10s 超时与端口漂移
+	if c.directIngest != nil {
+		if _, err := c.directIngest(&reqBody); err != nil {
+			log.Printf("[IngesterClient] Direct ingest failed for [%s %s]: %v", payload.SoftwareName, payload.Version, err)
+			return err
+		}
+		log.Printf("[IngesterClient] Direct in-process ingest succeeded for [%s %s]", payload.SoftwareName, payload.Version)
+		return nil
+	}
+
+	ingestURL := c.cfg.Webhook.SoftWebIngestURL
+	if ingestURL == "" {
+		return nil
+	}
 
 	data, err := json.Marshal(reqBody)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"softweb/internal/bus"
+	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/downloader"
 )
@@ -25,14 +26,20 @@ type Soft360MetaPayload struct {
 }
 
 type Soft360Parser struct {
-	eb bus.EventBus
-	db *database.DB
+	eb  bus.EventBus
+	db  *database.DB
+	cfg *config.Config
 }
 
-func NewSoft360Parser(eb bus.EventBus, db *database.DB) *Soft360Parser {
+func NewSoft360Parser(eb bus.EventBus, db *database.DB, cfgs ...*config.Config) *Soft360Parser {
+	var cfg *config.Config
+	if len(cfgs) > 0 {
+		cfg = cfgs[0]
+	}
 	p := &Soft360Parser{
-		eb: eb,
-		db: db,
+		eb:  eb,
+		db:  db,
+		cfg: cfg,
 	}
 
 	if eb != nil {
@@ -74,6 +81,7 @@ func (p *Soft360Parser) handleRawMetaReady(ctx context.Context, event bus.Event)
 		OS:               task.OS,
 		Arch:             task.Arch,
 		DownloadURL:      task.DownloadURL,
+		Cfg:              p.cfg,
 	}); skip {
 		log.Printf("[Soft360Parser] Skip (%s): [%s %s %s].", reason, task.SoftwareName, task.Version, task.Arch)
 		downloader.GlobalProgress.Update(task.SoftwareID, &downloader.TaskProgress{
@@ -144,7 +152,7 @@ func (p *Soft360Parser) ParseSoft360Meta(raw *bus.RawMetaPayload) (*bus.Download
 		TaskID:       taskID,
 		SoftwareID:   meta.ID,
 		SoftwareName: swName,
-		CategoryName: "未分类",
+		CategoryName: "",
 		Version:      version,
 		OS:           "windows",
 		Arch:         arch,

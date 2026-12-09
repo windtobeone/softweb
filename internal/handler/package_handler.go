@@ -22,6 +22,7 @@ type PackageHandler struct {
 	storageService  *service.StorageService
 	softwareService *service.SoftwareService
 	ipFilter        *middleware.IPFilter
+	sessions        *middleware.SessionStore
 }
 
 func NewPackageHandler(
@@ -30,13 +31,19 @@ func NewPackageHandler(
 	st *service.StorageService,
 	sw *service.SoftwareService,
 	ip *middleware.IPFilter,
+	sessions ...*middleware.SessionStore,
 ) *PackageHandler {
+	var sess *middleware.SessionStore
+	if len(sessions) > 0 {
+		sess = sessions[0]
+	}
 	return &PackageHandler{
 		cfg:             cfg,
 		packageService:  ps,
 		storageService:  st,
 		softwareService: sw,
 		ipFilter:        ip,
+		sessions:        sess,
 	}
 }
 
@@ -81,6 +88,16 @@ func (h *PackageHandler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	swID, err := h.packageService.CanPublicDownload(pkg.ID)
+	if err != nil {
+		ServerError(w, "校验下载权限失败: "+err.Error())
+		return
+	}
+	if !swID && (h.sessions == nil || !h.sessions.IsRequestAuthenticated(r)) {
+		NotFound(w, "该软件或安装包已下架或暂不对外提供下载")
+		return
+	}
+
 	// Resolve local file path
 	absPath := h.storageService.ResolveAbsolutePath(pkg.LocalFilePath)
 	fileInfo, err := os.Stat(absPath)
@@ -100,11 +117,6 @@ func (h *PackageHandler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-
-	// Record download statistics asynchronously
-	clientIP := h.ipFilter.GetClientIP(r)
-	userAgent := r.UserAgent()
-	h.packageService.RecordDownload(pkg.ID, pkg.SoftwareID, clientIP, userAgent)
 
 	// Set headers for download & High performance caching
 	downloadFileName := pkg.LocalFileName
@@ -127,14 +139,33 @@ func (h *PackageHandler) Download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
 
-	// 客户端条件请求命中 (If-None-Match) 时直接返回 304 Not Modified，极大节省局域网带宽
+	// 客户端条件请求命中 (If-None-Match) 时直接返回 304 Not Modified，不重复计次
 	if match := r.Header.Get("If-None-Match"); match != "" && (match == etag || match == "*") {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
+	// 仅对 GET 完整请求或 Range 起始分片 (bytes=0-) 计次，防止 HEAD/304/多线程分片重复放大下载统计
+	if shouldCountDownload(r) {
+		clientIP := h.ipFilter.GetClientIP(r)
+		userAgent := r.UserAgent()
+		h.packageService.RecordDownload(pkg.ID, pkg.SoftwareID, clientIP, userAgent)
+	}
+
 	// ServeContent handles Range headers (resumable downloads, multi-thread downloaders) natively
 	http.ServeContent(w, r, downloadFileName, fileInfo.ModTime(), file)
+}
+
+func shouldCountDownload(r *http.Request) bool {
+	if r == nil || r.Method != http.MethodGet {
+		return false
+	}
+	rangeHeader := strings.TrimSpace(r.Header.Get("Range"))
+	if rangeHeader == "" {
+		return true
+	}
+	lowerRange := strings.ToLower(rangeHeader)
+	return strings.HasPrefix(lowerRange, "bytes=0-")
 }
 
 // Upload handles streaming file upload and package creation

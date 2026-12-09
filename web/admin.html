@@ -2216,7 +2216,7 @@
       if (!catName || !catName.trim()) return;
 
       try {
-        const res = await fetchAPI('/api/v1/admin/category', {
+        const res = await fetchAPI('/api/v1/category', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: catName.trim(), sort: 0, status: 1 })
@@ -4541,11 +4541,11 @@
       for (const t of allFailed) {
         syncProgressMap.delete(t.software_id);
         optimisticLocks.set(t.software_id, { stage: null, expiresAt: Date.now() + 2000 });
-        _ = fetchAPI('/api/v1/admin/sync/cancel', {
+        fetchAPI('/api/v1/admin/sync/cancel', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ software_id: t.software_id })
-        });
+        }).catch(() => {});
       }
       showToast(`已清空 ${allFailed.length} 条失败记录`, 'info');
       clearSyncTaskFilters();
@@ -4576,11 +4576,11 @@
       for (const id of ids) {
         syncProgressMap.delete(id);
         optimisticLocks.set(id, { stage: null, expiresAt: Date.now() + 2000 });
-        _ = fetchAPI('/api/v1/admin/sync/cancel', {
+        fetchAPI('/api/v1/admin/sync/cancel', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ software_id: id })
-        });
+        }).catch(() => {});
       }
       showToast(`已清理 ${ids.length} 条失败记录`, 'info');
       clearAllSyncSelections();

@@ -185,3 +185,106 @@ func TestSoftwareService_DeleteUnsubscribesAndStoragePathBoundary(t *testing.T) 
 	}
 }
 
+func TestSoftwareService_PublicDetailVisibilityManifestCleanupAndSubscriptionCategory(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	tmpBase := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Storage.RootDir = filepath.Join(tmpBase, "root")
+	cfg.Storage.IconsDir = filepath.Join(tmpBase, "icons")
+	cfg.Sync.KeepVersionsDefault = 1
+	cfg.Portal.VisiblePlatforms = []string{"Windows"}
+	_ = os.MkdirAll(cfg.Storage.RootDir, 0755)
+	_ = os.MkdirAll(cfg.Storage.IconsDir, 0755)
+
+	storageSvc := NewStorageService(cfg)
+	softwareSvc := NewSoftwareService(db, storageSvc, cfg)
+	syncSvc := NewSyncService(db, storageSvc, softwareSvc, cfg)
+
+	_, _ = db.Exec(`INSERT INTO tool_category (id, name, sort, status) VALUES (10, '办公工具', 1, 1), (20, '开发工具', 2, 1), (30, '停用分类', 3, 0)`)
+	_, _ = db.Exec(`INSERT INTO tool_sync_catalog (id, name, publisher, latest_version, os, source) VALUES ('winget.vscode', 'VS Code', 'Microsoft', '1.96.0', 'Windows', 'winget')`)
+	_, _ = db.Exec(`INSERT INTO tool_sync_subscription (software_id, enabled, category_id, keep_versions) VALUES ('winget.vscode', 1, 20, 1)`)
+
+	// 1. IngestPackage 应自动继承订阅指定的 category_id (20: 开发工具)
+	pkg, err := syncSvc.IngestPackage(&IngestPackageRequest{
+		SoftwareName:     "VS Code",
+		Source:           "winget",
+		SourceSoftwareID: "winget.vscode",
+		Version:          "1.96.0",
+		OS:               "Windows",
+		Arch:             "x64",
+		SHA256:           "abc",
+		SizeBytes:        100,
+		LocalFilePath:    "windows/VS_Code/1.96.0/vscode.exe",
+		LocalFileName:    "vscode.exe",
+	})
+	if err != nil {
+		t.Fatalf("IngestPackage failed: %v", err)
+	}
+	var assignedCat int64
+	_ = db.QueryRow(`SELECT category_id FROM tool_software WHERE id = ?`, pkg.SoftwareID).Scan(&assignedCat)
+	if assignedCat != 20 {
+		t.Fatalf("expected ingested software to inherit subscription category_id=20, got %d", assignedCat)
+	}
+
+	// 2. 添加 Linux 包，验证前台详情页按 visible_platforms=["Windows"] 过滤隐藏平台
+	_, _ = db.Exec(`
+		INSERT INTO tool_package (software_id, version, os, arch, size, size_bytes, sha256, local_file_path, local_file_name, file_status, tag_type, publish_time)
+		VALUES (?, '1.97.0', 'Linux', 'x64', '10 MB', 100, 'def', 'linux/VS_Code/1.97.0/code.deb', 'code.deb', 1, 1, '2026-12-09')
+	`, pkg.SoftwareID)
+	pubDetail, err := softwareSvc.GetByID(pkg.SoftwareID, true)
+	if err != nil {
+		t.Fatalf("GetByID public failed: %v", err)
+	}
+	if len(pubDetail.Packages) != 1 || pubDetail.Packages[0].OS != "Windows" {
+		t.Fatalf("expected public detail to hide Linux packages, got %+v", pubDetail.Packages)
+	}
+
+	// 3. 下架软件后，公开详情页必须拒绝访问
+	_, _ = db.Exec(`UPDATE tool_software SET status = 0 WHERE id = ?`, pkg.SoftwareID)
+	if _, err := softwareSvc.GetByID(pkg.SoftwareID, true); err == nil {
+		t.Fatalf("expected GetByID(onlyActive=true) to fail for unpublished software")
+	}
+	if _, err := softwareSvc.GetByID(pkg.SoftwareID, false); err != nil {
+		t.Fatalf("expected GetByID(onlyActive=false) to still work for admin: %v", err)
+	}
+
+	// 4. PruneSupersededPackages 应一并清理仅剩 manifest.json 的超期空版本目录
+	oldDir := filepath.Join(cfg.Storage.RootDir, "windows", "PruneApp", "1.0.0")
+	newDir := filepath.Join(cfg.Storage.RootDir, "windows", "PruneApp", "2.0.0")
+	_ = os.MkdirAll(oldDir, 0755)
+	_ = os.MkdirAll(newDir, 0755)
+	_ = os.WriteFile(filepath.Join(oldDir, "app.exe"), []byte("old"), 0644)
+	_ = os.WriteFile(filepath.Join(oldDir, "manifest.json"), []byte("{}"), 0644)
+	_ = os.WriteFile(filepath.Join(newDir, "app.exe"), []byte("new"), 0644)
+	_, _ = db.Exec(`INSERT INTO tool_software (id, category_id, name, latest_ver, status) VALUES (50, 10, 'PruneApp', '2.0.0', 1)`)
+	_, _ = db.Exec(`INSERT INTO tool_package (software_id, version, os, arch, size, size_bytes, sha256, local_file_path, local_file_name, file_status, tag_type, publish_time) VALUES (50, '1.0.0', 'Windows', 'x64', '3 B', 3, 'a', 'windows/PruneApp/1.0.0/app.exe', 'app.exe', 1, 1, '2026-12-08'), (50, '2.0.0', 'Windows', 'x64', '3 B', 3, 'b', 'windows/PruneApp/2.0.0/app.exe', 'app.exe', 1, 1, '2026-12-09')`)
+	softwareSvc.PruneSupersededPackages(50)
+	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
+		t.Fatalf("expected pruned version directory containing only manifest.json to be removed")
+	}
+
+	// 5. CleanupEmptySoftwares 应保留刚手工新建的空草稿，但清理含缺失包的空壳软件及其图标
+	_ = os.WriteFile(filepath.Join(cfg.Storage.IconsDir, "dead.png"), []byte("png"), 0644)
+	_, _ = db.Exec(`INSERT INTO tool_software (id, category_id, name, latest_ver, status) VALUES (60, 10, 'FreshManualDraft', '', 1)`)
+	_, _ = db.Exec(`INSERT INTO tool_software (id, category_id, name, icon, latest_ver, status) VALUES (61, 10, 'MissingPkgShell', '/api/v1/icons/dead.png', '1.0', 1)`)
+	_, _ = db.Exec(`INSERT INTO tool_package (software_id, version, os, arch, size, size_bytes, sha256, local_file_path, local_file_name, file_status, tag_type, publish_time) VALUES (61, '1.0', 'Windows', 'x64', '1 B', 1, 'x', 'missing.exe', 'missing.exe', 2, 1, '2026-12-09')`)
+
+	cleanRes, err := softwareSvc.CleanupEmptySoftwares()
+	if err != nil {
+		t.Fatalf("CleanupEmptySoftwares failed: %v", err)
+	}
+	if cleanRes.DeletedPackages != 1 || cleanRes.DeletedSoftwares != 1 {
+		t.Fatalf("expected deletedPkgs=1 deletedSws=1, got %+v", cleanRes)
+	}
+	var draftExists int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM tool_software WHERE id = 60`).Scan(&draftExists)
+	if draftExists != 1 {
+		t.Fatalf("expected freshly created manual software draft (id=60) to be preserved")
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Storage.IconsDir, "dead.png")); !os.IsNotExist(err) {
+		t.Fatalf("expected orphan icon of cleaned software to be removed")
+	}
+}
+

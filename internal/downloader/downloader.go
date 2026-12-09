@@ -22,7 +22,6 @@ import (
 
 var (
 	DefaultDownloader *Downloader
-	taskPayloadCache  sync.Map // map[string]*bus.DownloadTaskPayload
 )
 
 type activeDownload struct {
@@ -79,12 +78,127 @@ func (s *dynamicSemaphore) Notify() {
 }
 
 type Downloader struct {
-	eb          bus.EventBus
-	cfg         *config.Config
-	client      *http.Client
-	sem         *dynamicSemaphore
-	activeTasks sync.Map // map[string]*activeDownload (key: softwareID)
-	wg          sync.WaitGroup
+	eb            bus.EventBus
+	cfg           *config.Config
+	client        *http.Client
+	sem           *dynamicSemaphore
+	activeMu      sync.Mutex
+	activeBySoft  map[string]map[string]*activeDownload          // softwareID -> taskKey -> activeDownload
+	payloadMu     sync.Mutex
+	payloadBySoft map[string]map[string]*bus.DownloadTaskPayload // softwareID -> archKey -> payload
+	wg            sync.WaitGroup
+}
+
+func taskArchKey(task *bus.DownloadTaskPayload) string {
+	if task == nil {
+		return "default"
+	}
+	k := strings.ToLower(strings.TrimSpace(task.Arch))
+	if k == "" {
+		return "default"
+	}
+	return k
+}
+
+func (d *Downloader) storeTaskPayload(task *bus.DownloadTaskPayload) {
+	if d == nil || task == nil {
+		return
+	}
+	d.payloadMu.Lock()
+	defer d.payloadMu.Unlock()
+	if d.payloadBySoft[task.SoftwareID] == nil {
+		d.payloadBySoft[task.SoftwareID] = make(map[string]*bus.DownloadTaskPayload)
+	}
+	d.payloadBySoft[task.SoftwareID][taskArchKey(task)] = task
+}
+
+func (d *Downloader) hasTaskPayload(softwareID, archKey string) bool {
+	if d == nil {
+		return false
+	}
+	d.payloadMu.Lock()
+	defer d.payloadMu.Unlock()
+	m := d.payloadBySoft[softwareID]
+	if m == nil {
+		return false
+	}
+	_, ok := m[archKey]
+	return ok
+}
+
+func (d *Downloader) removeTaskPayload(softwareID, archKey string) {
+	if d == nil {
+		return
+	}
+	d.payloadMu.Lock()
+	defer d.payloadMu.Unlock()
+	if m := d.payloadBySoft[softwareID]; m != nil {
+		delete(m, archKey)
+		if len(m) == 0 {
+			delete(d.payloadBySoft, softwareID)
+		}
+	}
+}
+
+func (d *Downloader) clearTaskPayloads(softwareID string) {
+	if d == nil {
+		return
+	}
+	d.payloadMu.Lock()
+	defer d.payloadMu.Unlock()
+	delete(d.payloadBySoft, softwareID)
+}
+
+func (d *Downloader) listTaskPayloads(softwareID string) []*bus.DownloadTaskPayload {
+	if d == nil {
+		return nil
+	}
+	d.payloadMu.Lock()
+	defer d.payloadMu.Unlock()
+	m := d.payloadBySoft[softwareID]
+	if len(m) == 0 {
+		return nil
+	}
+	res := make([]*bus.DownloadTaskPayload, 0, len(m))
+	for _, t := range m {
+		res = append(res, t)
+	}
+	return res
+}
+
+func (d *Downloader) registerActive(softwareID, taskKey string, act *activeDownload) {
+	d.activeMu.Lock()
+	defer d.activeMu.Unlock()
+	if d.activeBySoft[softwareID] == nil {
+		d.activeBySoft[softwareID] = make(map[string]*activeDownload)
+	}
+	d.activeBySoft[softwareID][taskKey] = act
+}
+
+func (d *Downloader) unregisterActive(softwareID, taskKey string, act *activeDownload) {
+	d.activeMu.Lock()
+	defer d.activeMu.Unlock()
+	if m := d.activeBySoft[softwareID]; m != nil {
+		if m[taskKey] == act {
+			delete(m, taskKey)
+		}
+		if len(m) == 0 {
+			delete(d.activeBySoft, softwareID)
+		}
+	}
+}
+
+func (d *Downloader) hasRemainingTasks(softwareID string) bool {
+	d.activeMu.Lock()
+	hasActive := len(d.activeBySoft[softwareID]) > 0
+	d.activeMu.Unlock()
+	if hasActive {
+		return true
+	}
+	d.payloadMu.Lock()
+	hasQueued := len(d.payloadBySoft[softwareID]) > 0
+	d.payloadMu.Unlock()
+	return hasQueued
 }
 
 func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
@@ -107,9 +221,11 @@ func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
 	}
 
 	d := &Downloader{
-		eb:     eb,
-		cfg:    cfg,
-		client: client,
+		eb:            eb,
+		cfg:           cfg,
+		client:        client,
+		activeBySoft:  make(map[string]map[string]*activeDownload),
+		payloadBySoft: make(map[string]map[string]*bus.DownloadTaskPayload),
 		sem: newDynamicSemaphore(func() int {
 			return cfg.GetConcurrency()
 		}),
@@ -197,34 +313,26 @@ func (d *Downloader) Pause(softwareID string) bool {
 		Percent:         currentPct,
 	})
 
-	val, ok := d.activeTasks.Load(softwareID)
-	if !ok {
-		return true
+	d.activeMu.Lock()
+	var acts []*activeDownload
+	for _, act := range d.activeBySoft[softwareID] {
+		acts = append(acts, act)
 	}
-	act := val.(*activeDownload)
-	act.mu.Lock()
-	act.isPaused = true
-	act.cancel()
-	act.mu.Unlock()
+	d.activeMu.Unlock()
+
+	for _, act := range acts {
+		act.mu.Lock()
+		act.isPaused = true
+		act.cancel()
+		act.mu.Unlock()
+	}
 	return true
 }
 
 func (d *Downloader) Resume(softwareID string) bool {
-	val, ok := taskPayloadCache.Load(softwareID)
-	if !ok {
+	tasks := d.listTaskPayloads(softwareID)
+	if len(tasks) == 0 {
 		return false
-	}
-	task := val.(*bus.DownloadTaskPayload)
-
-	// 检查当前是否已有活跃任务在运行
-	if actVal, active := d.activeTasks.Load(softwareID); active {
-		act := actVal.(*activeDownload)
-		act.mu.Lock()
-		if !act.isPaused {
-			act.mu.Unlock()
-			return true // 已处于下载中
-		}
-		act.mu.Unlock()
 	}
 
 	var currentPct float64 = 0
@@ -235,45 +343,64 @@ func (d *Downloader) Resume(softwareID string) bool {
 		totBytes = oldP.TotalBytes
 	}
 
-	// 🚀 原子预先提升状态为 downloading，并 100% 沿用真实进度与分片大小，彻底消除 50% 假数据跳变！
-	GlobalProgress.Update(softwareID, &TaskProgress{
-		TaskID:          task.TaskID,
-		SoftwareID:      task.SoftwareID,
-		SoftwareName:    task.SoftwareName,
-		Version:         task.Version,
-		DownloadURL:     task.DownloadURL,
-		Stage:           "downloading",
-		DownloadedBytes: dlBytes,
-		TotalBytes:      totBytes,
-		Percent:         currentPct,
-	})
-
-	log.Printf("[Downloader] ⚡ [内存直连续传] 软件 [%s %s] 直接拉起 HTTP Range 断点续传流 (0ms)", task.SoftwareName, task.Version)
-	d.wg.Add(1)
-	go func() {
-		defer d.wg.Done()
-		d.sem.Acquire()
-		defer d.sem.Release()
-
-		// 🛡️ 队列唤醒熔断校验：检查在等待并发槽位期间是否已被用户取消
-		if _, ok := taskPayloadCache.Load(task.SoftwareID); !ok {
-			log.Printf("[Downloader] 🛑 软件 [%s %s] 在续传排队期间已被取消，放弃执行", task.SoftwareName, task.Version)
-			GlobalProgress.Clear(task.SoftwareID)
-			return
-		}
-		if p, ok := GlobalProgress.Get(task.SoftwareID); ok && p != nil && p.Stage == "paused" {
-			log.Printf("[Downloader] ⏸️ 软件 [%s %s] 在排队期间已置为暂停，放弃执行", task.SoftwareName, task.Version)
-			return
+	resumedAny := false
+	for _, task := range tasks {
+		archKey := taskArchKey(task)
+		d.activeMu.Lock()
+		act := d.activeBySoft[softwareID][archKey]
+		d.activeMu.Unlock()
+		if act != nil {
+			act.mu.Lock()
+			stillRunning := !act.isPaused
+			act.mu.Unlock()
+			if stillRunning {
+				resumedAny = true
+				continue
+			}
 		}
 
-		d.executeDownload(context.Background(), task)
-	}()
+		resumedAny = true
+		GlobalProgress.Update(softwareID, &TaskProgress{
+			TaskID:          task.TaskID,
+			SoftwareID:      task.SoftwareID,
+			SoftwareName:    task.SoftwareName,
+			Version:         task.Version,
+			OS:              task.OS,
+			Arch:            task.Arch,
+			DownloadURL:     task.DownloadURL,
+			Stage:           "downloading",
+			DownloadedBytes: dlBytes,
+			TotalBytes:      totBytes,
+			Percent:         currentPct,
+		})
 
-	return true
+		log.Printf("[Downloader] ⚡ [内存直连续传] 软件 [%s %s %s] 直接拉起 HTTP Range 断点续传流 (0ms)", task.SoftwareName, task.Version, task.Arch)
+		t := task
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.sem.Acquire()
+			defer d.sem.Release()
+
+			if !d.hasTaskPayload(t.SoftwareID, taskArchKey(t)) {
+				log.Printf("[Downloader] 🛑 软件 [%s %s] 在续传排队期间已被取消，放弃执行", t.SoftwareName, t.Version)
+				GlobalProgress.Clear(t.SoftwareID)
+				return
+			}
+			if p, ok := GlobalProgress.Get(t.SoftwareID); ok && p != nil && p.Stage == "paused" {
+				log.Printf("[Downloader] ⏸️ 软件 [%s %s] 在排队期间已置为暂停，放弃执行", t.SoftwareName, t.Version)
+				return
+			}
+
+			d.executeDownload(context.Background(), t)
+		}()
+	}
+
+	return resumedAny
 }
 
 func (d *Downloader) Cancel(softwareID string) bool {
-	taskPayloadCache.Delete(softwareID)
+	d.clearTaskPayloads(softwareID)
 	GlobalProgress.MarkCanceled(softwareID)
 	// 同时处理潜在的前缀别名
 	if strings.HasPrefix(softwareID, "360soft.") {
@@ -283,9 +410,14 @@ func (d *Downloader) Cancel(softwareID string) bool {
 		GlobalProgress.MarkCanceled(strings.TrimPrefix(softwareID, "qqsoft."))
 	}
 
-	val, ok := d.activeTasks.Load(softwareID)
-	if ok {
-		act := val.(*activeDownload)
+	d.activeMu.Lock()
+	var acts []*activeDownload
+	for _, act := range d.activeBySoft[softwareID] {
+		acts = append(acts, act)
+	}
+	d.activeMu.Unlock()
+
+	for _, act := range acts {
 		act.mu.Lock()
 		act.isCanceled = true
 		act.cancel()
@@ -293,13 +425,9 @@ func (d *Downloader) Cancel(softwareID string) bool {
 			_ = os.Remove(act.tmpFilePath)
 		}
 		act.mu.Unlock()
-
-		// 彻底从全局进度中清除，杜绝残留的 canceled 状态被轮询读取
-		GlobalProgress.Clear(softwareID)
-		return true
 	}
 
-	// 若不在活跃下载池中，安全扫描删除磁盘中的 .tmp 分片
+	// 同时安全扫描删除磁盘中的 .tmp 分片（覆盖多架构残留）
 	cleanSoftID := strings.ReplaceAll(softwareID, "/", "_")
 	cleanSoftID = strings.ReplaceAll(cleanSoftID, "\\", "_")
 	pattern := filepath.Join(d.cfg.Storage.IncomingDir, fmt.Sprintf(".tmp_%s_*", cleanSoftID))
@@ -372,8 +500,9 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 		return nil
 	}
 
-	// 存入内存任务缓存，供后续毫秒级断点直连使用
-	taskPayloadCache.Store(task.SoftwareID, task)
+	// 存入内存任务缓存（按 softwareID + arch 隔离，支持双架构并发），供后续毫秒级断点直连使用
+	archKey := taskArchKey(task)
+	d.storeTaskPayload(task)
 
 	// 🚀 立即更新直链并推进为 downloading 准备态，杜绝被看门狗误判超时
 	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
@@ -398,13 +527,15 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 		defer d.sem.Release()
 
 		// 🛡️ 队列唤醒熔断校验：检查在等待并发槽位期间是否已被用户取消或暂停
-		if _, ok := taskPayloadCache.Load(task.SoftwareID); !ok {
-			log.Printf("[Downloader] 🛑 软件 [%s %s] 在排队等待并发槽位期间已被用户取消，放弃启动下载", task.SoftwareName, task.Version)
-			GlobalProgress.Clear(task.SoftwareID)
+		if !d.hasTaskPayload(task.SoftwareID, archKey) {
+			log.Printf("[Downloader] 🛑 软件 [%s %s %s] 在排队等待并发槽位期间已被用户取消，放弃启动下载", task.SoftwareName, task.Version, task.Arch)
+			if !d.hasRemainingTasks(task.SoftwareID) {
+				GlobalProgress.Clear(task.SoftwareID)
+			}
 			return
 		}
 		if p, ok := GlobalProgress.Get(task.SoftwareID); ok && p != nil && p.Stage == "paused" {
-			log.Printf("[Downloader] ⏸️ 软件 [%s %s] 在排队等待期间已置为暂停，放弃启动下载", task.SoftwareName, task.Version)
+			log.Printf("[Downloader] ⏸️ 软件 [%s %s %s] 在排队等待期间已置为暂停，放弃启动下载", task.SoftwareName, task.Version, task.Arch)
 			return
 		}
 
@@ -420,23 +551,36 @@ func (d *Downloader) handleDownloadSucceedEvent(ctx context.Context, event bus.E
 		return nil
 	}
 
-	log.Printf("[Downloader] ✅ 收到成功事件: 软件 [%s (%s) %s] 已成功上架",
-		payload.SoftwareName, payload.SoftwareID, payload.Version)
+	log.Printf("[Downloader] ✅ 收到成功事件: 软件 [%s (%s) %s %s] 已成功上架",
+		payload.SoftwareName, payload.SoftwareID, payload.Version, payload.Arch)
+
+	// 若同一软件仍有另一架构（如 macOS arm64 + x64）正在下载，不提前标记整体完成或清屏
+	if d.hasRemainingTasks(payload.SoftwareID) {
+		return nil
+	}
 
 	GlobalProgress.Update(payload.SoftwareID, &TaskProgress{
 		TaskID:          payload.TaskID,
 		SoftwareID:      payload.SoftwareID,
 		SoftwareName:    payload.SoftwareName,
 		Version:         payload.Version,
+		OS:              payload.OS,
+		Arch:            payload.Arch,
 		Stage:           "success",
 		DownloadedBytes: payload.SizeBytes,
 		TotalBytes:      payload.SizeBytes,
 		Percent:         100.0,
 	})
 
-	// 3 秒后从全局活跃任务中自动退出，保持任务面板纯净聚焦
+	// 3 秒后从全局活跃任务中自动退出（二次校验确保无新任务/未完成架构）
+	swID := payload.SoftwareID
 	time.AfterFunc(3*time.Second, func() {
-		GlobalProgress.Clear(payload.SoftwareID)
+		if d.hasRemainingTasks(swID) {
+			return
+		}
+		if cur, ok := GlobalProgress.Get(swID); ok && cur != nil && cur.Stage == "success" {
+			GlobalProgress.Clear(swID)
+		}
 	})
 	return nil
 }
@@ -467,14 +611,17 @@ func (d *Downloader) handleDownloadFailedEvent(ctx context.Context, event bus.Ev
 }
 
 func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTaskPayload) {
+	archKey := taskArchKey(task)
 	// 二次确认是否仍处于有效下载缓存中（防止极端竞态）
-	if _, ok := taskPayloadCache.Load(task.SoftwareID); !ok {
-		log.Printf("[Downloader] 🛑 软件 [%s %s] 下载已被取消，放弃执行", task.SoftwareName, task.Version)
-		GlobalProgress.Clear(task.SoftwareID)
+	if !d.hasTaskPayload(task.SoftwareID, archKey) {
+		log.Printf("[Downloader] 🛑 软件 [%s %s %s] 下载已被取消，放弃执行", task.SoftwareName, task.Version, task.Arch)
+		if !d.hasRemainingTasks(task.SoftwareID) {
+			GlobalProgress.Clear(task.SoftwareID)
+		}
 		return
 	}
 	if p, ok := GlobalProgress.Get(task.SoftwareID); ok && p != nil && p.Stage == "paused" {
-		log.Printf("[Downloader] ⏸️ 软件 [%s %s] 处于暂停状态，放弃启动下载", task.SoftwareName, task.Version)
+		log.Printf("[Downloader] ⏸️ 软件 [%s %s %s] 处于暂停状态，放弃启动下载", task.SoftwareName, task.Version, task.Arch)
 		return
 	}
 
@@ -499,7 +646,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		Percent:         0,
 	})
 
-	// 1. 确定存储临时文件名 (基于软件ID+版本+文件名，支持跨轮次断点续传)
+	// 1. 确定存储临时文件名 (基于软件ID+版本+架构+文件名，支持多架构并发与跨轮次断点续传)
 	fileName := extractFileNameFromURL(task.DownloadURL, task.SoftwareName, task.Version, task.Arch, task.OS)
 	incomingDir := d.cfg.Storage.IncomingDir
 	if err := os.MkdirAll(incomingDir, 0755); err != nil {
@@ -509,15 +656,22 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 
 	cleanSoftID := strings.ReplaceAll(task.SoftwareID, "/", "_")
 	cleanSoftID = strings.ReplaceAll(cleanSoftID, "\\", "_")
-	tmpFilePath := filepath.Join(incomingDir, fmt.Sprintf(".tmp_%s_%s_%s", cleanSoftID, task.Version, fileName))
+	tmpFilePath := filepath.Join(incomingDir, fmt.Sprintf(".tmp_%s_%s_%s_%s", cleanSoftID, task.Version, archKey, fileName))
 
 	act := &activeDownload{
 		cancel:      cancel,
 		task:        task,
 		tmpFilePath: tmpFilePath,
 	}
-	d.activeTasks.Store(task.SoftwareID, act)
-	defer d.activeTasks.Delete(task.SoftwareID)
+	d.registerActive(task.SoftwareID, archKey, act)
+	unregistered := false
+	cleanupActive := func() {
+		if !unregistered {
+			unregistered = true
+			d.unregisterActive(task.SoftwareID, archKey, act)
+		}
+	}
+	defer cleanupActive()
 
 	var existingBytes int64 = 0
 	if fi, err := os.Stat(tmpFilePath); err == nil && fi.Size() > 0 {
@@ -754,19 +908,12 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		return
 	}
 
-	log.Printf("[Downloader] Success for [%s %s]: %d bytes, SHA256 verified (%s)",
-		task.SoftwareName, task.Version, verifiedSize, calculatedHash)
+	log.Printf("[Downloader] Success for [%s %s %s]: %d bytes, SHA256 verified (%s)",
+		task.SoftwareName, task.Version, task.Arch, verifiedSize, calculatedHash)
 
-	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-		TaskID:          task.TaskID,
-		SoftwareID:      task.SoftwareID,
-		SoftwareName:    task.SoftwareName,
-		Version:         task.Version,
-		Stage:           "success",
-		DownloadedBytes: verifiedSize,
-		TotalBytes:      verifiedSize,
-		Percent:         100.0,
-	})
+	// 先释放当前架构的活跃与缓存记录，确保 handleDownloadSucceedEvent 能准确判断是否还有其他架构在途
+	cleanupActive()
+	d.removeTaskPayload(task.SoftwareID, archKey)
 
 	// 5. 发布 EventDownloadSucceed
 	d.eb.Publish(ctx, bus.NewEvent(bus.EventDownloadSucceed, &bus.DownloadSuccessPayload{
@@ -824,11 +971,28 @@ func (d *Downloader) emitFailed(ctx context.Context, task *bus.DownloadTaskPaylo
 
 // extractFileNameFromURL 从下载 URL 提取清晰规范的文件名
 
+func filenameContainsArchHint(name string) bool {
+	lower := strings.ToLower(name)
+	hints := []string{"arm64", "aarch64", "x64", "amd64", "x86_64", "x86-64", "x86", "ia32", "i386", "i686", "intel", "apple", "universal", "win64", "win32"}
+	for _, h := range hints {
+		if strings.Contains(lower, h) {
+			return true
+		}
+	}
+	return false
+}
+
 func extractFileNameFromURL(rawURL, softwareName, version, arch, osName string) string {
+	archClean := strings.ToLower(strings.TrimSpace(arch))
 	parsed, err := url.Parse(rawURL)
 	if err == nil {
 		base := filepath.Base(parsed.Path)
 		if base != "" && base != "." && base != "/" && strings.Contains(base, ".") {
+			if archClean != "" && archClean != "all" && archClean != "neutral" && !filenameContainsArchHint(base) {
+				ext := filepath.Ext(base)
+				stem := strings.TrimSuffix(base, ext)
+				return fmt.Sprintf("%s-%s%s", stem, archClean, ext)
+			}
 			return base
 		}
 	}

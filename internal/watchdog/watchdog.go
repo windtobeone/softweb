@@ -17,16 +17,25 @@ func RecoverStartupState(db *database.DB, cfg *config.Config) {
 
 	log.Println("[Watchdog] 🛡️ 启动自愈看门狗正在巡检未完成任务与死锁状态...")
 
-	// 1. 自愈同步与调度任务日志 (tool_sync_log)
-	res1, err := db.Exec(`
-		UPDATE tool_sync_log 
-		SET status = 'interrupted', 
-		    error_msg = '服务意外重启中断，已由启动看门狗自动解锁并标记自愈' 
-		WHERE status = 'running'
-	`)
+	// 1. 自愈同步执行状态表 (tool_sync_state) 与订阅状态表 (tool_sync_subscription)
 	var syncRecovered int64 = 0
-	if err == nil && res1 != nil {
-		syncRecovered, _ = res1.RowsAffected()
+	if res1, err := db.Exec(`
+		UPDATE tool_sync_state
+		SET status = 'INTERRUPTED',
+		    error_message = '服务意外重启中断，已由启动看门狗自动解锁并标记自愈'
+		WHERE UPPER(status) = 'RUNNING'
+	`); err == nil && res1 != nil {
+		n, _ := res1.RowsAffected()
+		syncRecovered += n
+	}
+	if resSub, err := db.Exec(`
+		UPDATE tool_sync_subscription
+		SET last_sync_status = 'INTERRUPTED',
+		    error_msg = '服务意外重启中断，已由启动看门狗自动重置状态'
+		WHERE UPPER(last_sync_status) IN ('RUNNING', 'SYNCING')
+	`); err == nil && resSub != nil {
+		n, _ := resSub.RowsAffected()
+		syncRecovered += n
 	}
 
 	// 2. 自愈官方大盘元数据采集日志 (tool_catalog_sync_log)

@@ -118,12 +118,23 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 	}
 	defer tx.Rollback()
 
-	// 1. 确保分类存在
+	// 1. 确保分类存在（优先继承订阅表指定的 category_id，避免覆盖管理员选定的目标分类）
 	categoryID := req.CategoryID
-	if categoryID <= 0 {
-		if req.CategoryName == "" {
-			req.CategoryName = "常用工具"
+	if categoryID <= 0 && strings.TrimSpace(req.SourceSoftwareID) != "" {
+		var subCatID int64
+		if subErr := tx.QueryRow("SELECT category_id FROM tool_sync_subscription WHERE software_id = ? LIMIT 1", strings.TrimSpace(req.SourceSoftwareID)).Scan(&subCatID); subErr == nil && subCatID > 0 {
+			var exists int
+			if tx.QueryRow("SELECT 1 FROM tool_category WHERE id = ? LIMIT 1", subCatID).Scan(&exists) == nil && exists == 1 {
+				categoryID = subCatID
+			}
 		}
+	}
+	if categoryID <= 0 {
+		catName := strings.TrimSpace(req.CategoryName)
+		if catName == "" || catName == "未分类" {
+			catName = "常用工具"
+		}
+		req.CategoryName = catName
 		// 查找或创建分类
 		err := tx.QueryRow("SELECT id FROM tool_category WHERE name = ?", req.CategoryName).Scan(&categoryID)
 		if err == sql.ErrNoRows {
@@ -188,12 +199,12 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 
 	// 4. 检查当前软件包版本是否已存在
 	var pkgID int64
+	var oldLocalFilePath string
 	sizeFormatted := FormatFileSize(req.SizeBytes)
 	err = tx.QueryRow(`
-		SELECT id FROM tool_package 
-
+		SELECT id, COALESCE(local_file_path, '') FROM tool_package 
 		WHERE software_id = ? AND version = ? AND os = ? AND arch = ?
-	`, softwareID, req.Version, req.OS, req.Arch).Scan(&pkgID)
+	`, softwareID, req.Version, req.OS, req.Arch).Scan(&pkgID, &oldLocalFilePath)
 
 	if err == sql.ErrNoRows {
 		// 插入新版本包
@@ -227,6 +238,14 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	// 若覆盖了同版本同架构包且物理路径发生变更，安全回收旧物理文件（确认无其他包引用）
+	if oldLocalFilePath != "" && oldLocalFilePath != req.LocalFilePath && s.storageSvc != nil {
+		var refCount int
+		if err := s.db.QueryRow("SELECT COUNT(*) FROM tool_package WHERE local_file_path = ?", oldLocalFilePath).Scan(&refCount); err == nil && refCount == 0 {
+			_ = s.storageSvc.DeleteFile(oldLocalFilePath)
+		}
 	}
 
 	// 5. 同步刷新真实最高版本号并执行历史版本保留淘汰 (Storage GC)

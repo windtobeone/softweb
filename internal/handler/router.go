@@ -118,8 +118,7 @@ func (rt *Router) Setup() http.Handler {
 	mux.Handle("/api/v1/admin/change-password", adminAuth(http.HandlerFunc(rt.authHandler.ChangePassword)))
 
 	// Admin Categories
-	mux.Handle("/api/v1/admin/category/list", adminAuth(http.HandlerFunc(rt.categoryHandler.ListAdmin)))
-	mux.Handle("/api/v1/category", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	categoryCRUD := adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			rt.categoryHandler.ListAdmin(w, r)
@@ -132,12 +131,16 @@ func (rt *Router) Setup() http.Handler {
 		default:
 			BadRequest(w, "Method not allowed")
 		}
-	})))
+	}))
+	mux.Handle("/api/v1/admin/category/list", adminAuth(http.HandlerFunc(rt.categoryHandler.ListAdmin)))
+	mux.Handle("/api/v1/category", categoryCRUD)
+	mux.Handle("/api/v1/admin/category", categoryCRUD)
 
 	// Admin Software
 	mux.Handle("/api/v1/admin/software/list", adminAuth(http.HandlerFunc(rt.softwareHandler.ListAdmin)))
 	mux.Handle("/api/v1/admin/software/cleanup-empty", adminAuth(http.HandlerFunc(rt.softwareHandler.CleanupEmpty)))
 	mux.Handle("/api/v1/admin/software/refresh-icons", adminAuth(http.HandlerFunc(rt.softwareHandler.RefreshMissingIcons)))
+	mux.Handle("/api/v1/admin/software/upload-icon", adminAuth(http.HandlerFunc(rt.softwareHandler.UploadIcon)))
 	mux.Handle("/api/v1/software", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		switch r.Method {

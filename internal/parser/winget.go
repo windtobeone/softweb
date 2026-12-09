@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"softweb/internal/bus"
+	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/downloader"
 )
@@ -36,14 +37,20 @@ type WingetInstaller struct {
 }
 
 type WingetParser struct {
-	eb bus.EventBus
-	db *database.DB
+	eb  bus.EventBus
+	db  *database.DB
+	cfg *config.Config
 }
 
-func NewWingetParser(eb bus.EventBus, db *database.DB) *WingetParser {
+func NewWingetParser(eb bus.EventBus, db *database.DB, cfgs ...*config.Config) *WingetParser {
+	var cfg *config.Config
+	if len(cfgs) > 0 {
+		cfg = cfgs[0]
+	}
 	p := &WingetParser{
-		eb: eb,
-		db: db,
+		eb:  eb,
+		db:  db,
+		cfg: cfg,
 	}
 
 	if eb != nil {
@@ -87,6 +94,7 @@ func (p *WingetParser) handleRawMetaReady(ctx context.Context, event bus.Event) 
 			Arch:             task.Arch,
 			SHA256:           task.SHA256,
 			DownloadURL:      task.DownloadURL,
+			Cfg:              p.cfg,
 		}); skip {
 			log.Printf("[WingetParser] Skip (%s): [%s %s %s].", reason, task.SoftwareName, task.Version, task.Arch)
 			downloader.GlobalProgress.Update(task.SoftwareID, &downloader.TaskProgress{
@@ -235,6 +243,7 @@ func (p *WingetParser) isAlreadyDownloaded(softwareID, version, arch, sha256 str
 		Version:          version,
 		Arch:             arch,
 		SHA256:           sha256,
+		Cfg:              p.cfg,
 	})
 	return skip
 }

@@ -131,10 +131,11 @@ func (h *LogHandler) TestNotification(w http.ResponseWriter, r *http.Request) {
 		req.Channel = "所有已配置通道"
 	}
 
-	if err := h.logSvc.TestNotification(req.Channel); err != nil {
-		ServerError(w, "测试通知发送失败: "+err.Error())
+	summary, err := h.logSvc.TestNotification(req.Channel)
+	if err != nil {
+		BadRequest(w, "测试通知发送失败: "+err.Error())
 		return
 	}
 
-	SuccessMsg(w, "测试告警广播已触发", nil)
+	SuccessMsg(w, summary, nil)
 }

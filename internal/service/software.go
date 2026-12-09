@@ -184,6 +184,9 @@ func (s *SoftwareService) GetByID(id int64, onlyActivePackages bool) (*model.Sof
 		LEFT JOIN tool_category c ON s.category_id = c.id
 		WHERE s.id = ?
 	`
+	if onlyActivePackages {
+		query += " AND s.status = 1 AND c.status = 1"
+	}
 	var sw model.Software
 	var catName sql.NullString
 	var updateTimeStr string
@@ -194,7 +197,7 @@ func (s *SoftwareService) GetByID(id int64, onlyActivePackages bool) (*model.Sof
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("软件不存在")
+			return nil, fmt.Errorf("软件不存在或已下架")
 		}
 		return nil, err
 	}
@@ -237,12 +240,36 @@ func (s *SoftwareService) GetByID(id int64, onlyActivePackages bool) (*model.Sof
 		sw.Packages = append(sw.Packages, &p)
 	}
 
+	// 前台详情页按后台配置的 visible_platforms 过滤隐藏平台的安装包
+	if onlyActivePackages && s.cfg != nil {
+		s.cfg.RLock()
+		visPlats := append([]string{}, s.cfg.Portal.VisiblePlatforms...)
+		displayLimit := s.cfg.Portal.DisplayVersionsLimit
+		s.cfg.RUnlock()
+
+		visSet := make(map[string]bool, len(visPlats))
+		for _, vp := range visPlats {
+			visSet[vp] = true
+		}
+		filteredPkgs := make([]*model.Package, 0, len(sw.Packages))
+		for _, p := range sw.Packages {
+			plat := displayPlatform(p.OS)
+			if plat == "All" || visSet[plat] {
+				filteredPkgs = append(filteredPkgs, p)
+			}
+		}
+		sw.Packages = filteredPkgs
+
+		sortPackagesByVersionDesc(sw.Packages)
+		sw.TotalVersionsCount = countDistinctVersions(sw.Packages)
+		if displayLimit > 0 {
+			sw.Packages = limitPackagesByVersionCount(sw.Packages, displayLimit)
+		}
+		return &sw, nil
+	}
+
 	sortPackagesByVersionDesc(sw.Packages)
 	sw.TotalVersionsCount = countDistinctVersions(sw.Packages)
-
-	if onlyActivePackages && s.cfg != nil && s.cfg.Portal.DisplayVersionsLimit > 0 {
-		sw.Packages = limitPackagesByVersionCount(sw.Packages, s.cfg.Portal.DisplayVersionsLimit)
-	}
 
 	return &sw, nil
 }
@@ -551,8 +578,15 @@ func (s *SoftwareService) PruneSupersededPackages(softwareID int64) {
 				log.Printf("[Storage GC] ⚠️ 删除超期历史文件失败 [%s]: %v", absPath, err)
 			}
 			parentDir := filepath.Dir(absPath)
-			if entries, err := os.ReadDir(parentDir); err == nil && len(entries) == 0 {
-				_ = os.Remove(parentDir)
+			if entries, err := os.ReadDir(parentDir); err == nil {
+				// 若版本目录仅剩归档生成的 manifest.json，一并清理以便删除空壳目录
+				if len(entries) == 1 && strings.EqualFold(entries[0].Name(), "manifest.json") {
+					_ = os.Remove(filepath.Join(parentDir, entries[0].Name()))
+					entries, _ = os.ReadDir(parentDir)
+				}
+				if len(entries) == 0 {
+					_ = os.Remove(parentDir)
+				}
 			}
 		}
 		_, _ = s.db.Exec("DELETE FROM tool_package WHERE id = ?", p.ID)
@@ -568,7 +602,21 @@ type CleanupEmptyResult struct {
 }
 
 // CleanupEmptySoftwares removes missing package records and softwares with zero normal packages
+// (preserving newly created manual software drafts that have never had packages yet),
+// while cleaning up orphaned icons and sync subscriptions.
 func (s *SoftwareService) CleanupEmptySoftwares() (*CleanupEmptyResult, error) {
+	// 0. 找出包含缺失包 (file_status = 2) 的软件 ID，避免清除缺失包后无法区分“曾有包但已丢失”与“刚手工新建尚未传包”
+	hadMissingSwIDs := make(map[int64]bool)
+	if rows, err := s.db.Query(`SELECT DISTINCT software_id FROM tool_package WHERE file_status = 2`); err == nil {
+		for rows.Next() {
+			var swID int64
+			if rows.Scan(&swID) == nil {
+				hadMissingSwIDs[swID] = true
+			}
+		}
+		rows.Close()
+	}
+
 	// 1. Remove packages marked as missing (file_status = 2)
 	pkgRes, err := s.db.Exec(`DELETE FROM tool_package WHERE file_status = 2`)
 	if err != nil {
@@ -576,19 +624,43 @@ func (s *SoftwareService) CleanupEmptySoftwares() (*CleanupEmptyResult, error) {
 	}
 	deletedPkgs, _ := pkgRes.RowsAffected()
 
-	// 2. Remove softwares that have no normal active packages remaining
-	swRes, err := s.db.Exec(`
-		DELETE FROM tool_software 
-		WHERE id NOT IN (
-			SELECT DISTINCT software_id 
-			FROM tool_package 
+	// 2. 筛选出无任何正常可用包 (file_status = 1) 的候选软件，保护纯手工新建的空草稿（无来源且从未关联包）
+	type deadSoftware struct {
+		id         int64
+		srcSoftID  string
+		icon       string
+		hasAnyPkg  bool
+	}
+	rows, err := s.db.Query(`
+		SELECT s.id, COALESCE(s.source_software_id, ''), COALESCE(s.icon, ''),
+		       EXISTS (SELECT 1 FROM tool_package p WHERE p.software_id = s.id)
+		FROM tool_software s
+		WHERE s.id NOT IN (
+			SELECT DISTINCT software_id
+			FROM tool_package
 			WHERE file_status = 1
 		)
 	`)
 	if err != nil {
-		return nil, fmt.Errorf("failed to clean empty softwares: %w", err)
+		return nil, fmt.Errorf("failed to query empty softwares: %w", err)
 	}
-	deletedSws, _ := swRes.RowsAffected()
+	var toDelete []deadSoftware
+	for rows.Next() {
+		var ds deadSoftware
+		if rows.Scan(&ds.id, &ds.srcSoftID, &ds.icon, &ds.hasAnyPkg) == nil {
+			if hadMissingSwIDs[ds.id] || ds.hasAnyPkg || strings.TrimSpace(ds.srcSoftID) != "" {
+				toDelete = append(toDelete, ds)
+			}
+		}
+	}
+	rows.Close()
+
+	var deletedSws int64
+	for _, ds := range toDelete {
+		if err := s.Delete(ds.id, true); err == nil {
+			deletedSws++
+		}
+	}
 
 	// 3. Also clean any dangling packages if any remain for deleted softwares
 	_, _ = s.db.Exec(`DELETE FROM tool_package WHERE software_id NOT IN (SELECT id FROM tool_software)`)

@@ -53,6 +53,25 @@ func (s *PackageService) GetByID(id int64) (*model.Package, error) {
 	return &p, nil
 }
 
+// CanPublicDownload 校验该安装包是否允许公开匿名下载（要求软件上架、分类启用、且非废弃包）。
+func (s *PackageService) CanPublicDownload(id int64) (bool, error) {
+	var allowed int
+	err := s.db.QueryRow(`
+		SELECT COUNT(*)
+		FROM tool_package p
+		JOIN tool_software s ON p.software_id = s.id
+		JOIN tool_category c ON s.category_id = c.id
+		WHERE p.id = ?
+		  AND p.tag_type != 3
+		  AND s.status = 1
+		  AND c.status = 1
+	`, id).Scan(&allowed)
+	if err != nil {
+		return false, err
+	}
+	return allowed > 0, nil
+}
+
 func (s *PackageService) List(softwareID int64) ([]*model.Package, error) {
 	query := `
 		SELECT p.id, p.software_id, s.name as software_name, p.version, p.os, p.arch, 
@@ -125,22 +144,52 @@ func (s *PackageService) UploadAndCreate(
 
 	formattedSize := FormatFileSize(sizeBytes)
 
-	res, err := s.db.Exec(`
-		INSERT INTO tool_package (
-			software_id, version, os, arch, size, size_bytes, sha256,
-			local_file_path, local_file_name, file_status, tag_type,
-			changelog, publish_time, download_count
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)
-	`, softwareID, version, osName, arch, formattedSize, sizeBytes, sha256Val, relPath, localFileName, tagType, changelog, publishTime)
-	if err != nil {
-		// Clean up file on failure
-		_ = s.storage.DeleteFile(relPath)
-		return nil, fmt.Errorf("数据库记录创建失败: %w", err)
-	}
+	var id int64
+	var oldLocalPath string
+	existErr := s.db.QueryRow(`
+		SELECT id, COALESCE(local_file_path, '')
+		FROM tool_package
+		WHERE software_id = ? AND version = ? AND os = ? AND arch = ?
+		LIMIT 1
+	`, softwareID, version, osName, arch).Scan(&id, &oldLocalPath)
 
-	id, err := res.LastInsertId()
-	if err != nil {
-		return nil, err
+	if existErr == nil && id > 0 {
+		// 同 (software_id, version, os, arch) 重复上传时原地覆盖，避免产生重复行并回收旧物理文件
+		_, err = s.db.Exec(`
+			UPDATE tool_package SET
+				size = ?, size_bytes = ?, sha256 = ?,
+				local_file_path = ?, local_file_name = ?, file_status = 1,
+				tag_type = ?, changelog = ?, publish_time = ?
+			WHERE id = ?
+		`, formattedSize, sizeBytes, sha256Val, relPath, localFileName, tagType, changelog, publishTime, id)
+		if err != nil {
+			_ = s.storage.DeleteFile(relPath)
+			return nil, fmt.Errorf("数据库记录更新失败: %w", err)
+		}
+		if oldLocalPath != "" && oldLocalPath != relPath {
+			var refCount int
+			if s.db.QueryRow("SELECT COUNT(*) FROM tool_package WHERE local_file_path = ?", oldLocalPath).Scan(&refCount) == nil && refCount == 0 {
+				_ = s.storage.DeleteFile(oldLocalPath)
+			}
+		}
+	} else {
+		res, err := s.db.Exec(`
+			INSERT INTO tool_package (
+				software_id, version, os, arch, size, size_bytes, sha256,
+				local_file_path, local_file_name, file_status, tag_type,
+				changelog, publish_time, download_count
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)
+		`, softwareID, version, osName, arch, formattedSize, sizeBytes, sha256Val, relPath, localFileName, tagType, changelog, publishTime)
+		if err != nil {
+			// Clean up file on failure
+			_ = s.storage.DeleteFile(relPath)
+			return nil, fmt.Errorf("数据库记录创建失败: %w", err)
+		}
+
+		id, err = res.LastInsertId()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Update software latest version and enforce retention policy
