@@ -1921,7 +1921,7 @@
           <td class="text-xs font-mono" style="color: var(--apple-text-secondary);">${escapeHtml((pkg.publish_time || '-').substring(0, 10))}</td>
           <td style="text-align: center; white-space: nowrap;">
             <div class="flex items-center justify-center gap-1.5">
-              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="row-get-btn" title="高速下载安装包">获取</a>
+              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="row-get-btn" title="高速下载安装包">下载</a>
               <button type="button" class="row-icon-btn" onclick="copyPackageDownloadLink(event, '${pkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(pkg.version)}')" title="复制文件下载直链">🔗</button>
             </div>
           </td>
