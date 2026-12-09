@@ -34,23 +34,62 @@ type activeDownload struct {
 	isCanceled  bool
 }
 
+type dynamicSemaphore struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	active  int
+	limitFn func() int
+}
+
+func newDynamicSemaphore(limitFn func() int) *dynamicSemaphore {
+	s := &dynamicSemaphore{limitFn: limitFn}
+	s.cond = sync.NewCond(&s.mu)
+	return s
+}
+
+func (s *dynamicSemaphore) Acquire() {
+	s.mu.Lock()
+	for {
+		limit := s.limitFn()
+		if limit < 1 {
+			limit = 1
+		}
+		if s.active < limit {
+			s.active++
+			s.mu.Unlock()
+			return
+		}
+		s.cond.Wait()
+	}
+}
+
+func (s *dynamicSemaphore) Release() {
+	s.mu.Lock()
+	if s.active > 0 {
+		s.active--
+	}
+	s.cond.Broadcast()
+	s.mu.Unlock()
+}
+
+func (s *dynamicSemaphore) Notify() {
+	s.mu.Lock()
+	s.cond.Broadcast()
+	s.mu.Unlock()
+}
+
 type Downloader struct {
 	eb          bus.EventBus
 	cfg         *config.Config
 	client      *http.Client
-	workerPool  chan struct{}
+	sem         *dynamicSemaphore
 	activeTasks sync.Map // map[string]*activeDownload (key: softwareID)
 	wg          sync.WaitGroup
 }
 
 func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
-	concurrency := cfg.Sync.Concurrency
-	if concurrency <= 0 {
-		concurrency = 3
-	}
-
 	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: config.DynamicProxyFunc(cfg),
 		DialContext: (&net.Dialer{
 			Timeout:   15 * time.Second,
 			KeepAlive: 30 * time.Second,
@@ -62,22 +101,18 @@ func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
 		TLSHandshakeTimeout: 10 * time.Second,
 	}
 
-	if cfg.Sync.Proxy != "" {
-		if proxyURL, err := url.Parse(cfg.Sync.Proxy); err == nil {
-			transport.Proxy = http.ProxyURL(proxyURL)
-		}
-	}
-
 	client := &http.Client{
 		Transport: transport,
 		Timeout:   30 * time.Minute, // 允许数 GB 大文件下载
 	}
 
 	d := &Downloader{
-		eb:         eb,
-		cfg:        cfg,
-		client:     client,
-		workerPool: make(chan struct{}, concurrency),
+		eb:     eb,
+		cfg:    cfg,
+		client: client,
+		sem: newDynamicSemaphore(func() int {
+			return cfg.GetConcurrency()
+		}),
 	}
 
 	DefaultDownloader = d
@@ -92,6 +127,26 @@ func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
 	}
 
 	return d
+}
+
+// ReloadConfig 在后台修改并发数或代理配置后热通知下载器刷新调度额度与连接池。
+func (d *Downloader) ReloadConfig() {
+	if d == nil {
+		return
+	}
+	if d.sem != nil {
+		d.sem.Notify()
+	}
+	if tr, ok := d.client.Transport.(*http.Transport); ok {
+		tr.CloseIdleConnections()
+	}
+}
+
+// ReloadConfig 通知全局默认下载器应用最新的热配置。
+func ReloadConfig() {
+	if DefaultDownloader != nil {
+		DefaultDownloader.ReloadConfig()
+	}
 }
 
 // PauseDownload 暂停指定软件下载
@@ -197,8 +252,8 @@ func (d *Downloader) Resume(softwareID string) bool {
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		d.workerPool <- struct{}{}
-		defer func() { <-d.workerPool }()
+		d.sem.Acquire()
+		defer d.sem.Release()
 
 		// 🛡️ 队列唤醒熔断校验：检查在等待并发槽位期间是否已被用户取消
 		if _, ok := taskPayloadCache.Load(task.SoftwareID); !ok {
@@ -339,8 +394,8 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		d.workerPool <- struct{}{}
-		defer func() { <-d.workerPool }()
+		d.sem.Acquire()
+		defer d.sem.Release()
 
 		// 🛡️ 队列唤醒熔断校验：检查在等待并发槽位期间是否已被用户取消或暂停
 		if _, ok := taskPayloadCache.Load(task.SoftwareID); !ok {
@@ -529,7 +584,11 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 
 	if resp.StatusCode == http.StatusPartialContent {
 		// 上游支持断点续传 (HTTP 206)
-		totalBytes = existingBytes + resp.ContentLength
+		if resp.ContentLength > 0 {
+			totalBytes = existingBytes + resp.ContentLength
+		} else {
+			totalBytes = -1
+		}
 		outFile, err = os.OpenFile(tmpFilePath, os.O_WRONLY|os.O_APPEND, 0644)
 		if err != nil {
 			d.emitFailed(ctx, task, "file_open_append", err.Error())
@@ -658,8 +717,15 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		return
 	}
 
-	// 4. 强制 SHA256 强校验
+	// 4. 校验预期长度与 SHA256 强校验
 	finalFileBytes := existingBytes + copiedStreamBytes
+	if totalBytes > 0 && finalFileBytes != totalBytes {
+		if finalFileBytes > totalBytes {
+			_ = os.Remove(tmpFilePath)
+		}
+		d.emitFailed(ctx, task, "download_truncated", fmt.Sprintf("downloaded size mismatch (got %d bytes, expected %d bytes)", finalFileBytes, totalBytes))
+		return
+	}
 	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
 		TaskID:          task.TaskID,
 		SoftwareID:      task.SoftwareID,
@@ -714,6 +780,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		Version:       task.Version,
 		OS:            task.OS,
 		Arch:          task.Arch,
+		Source:        task.Source,
 		IconURL:       task.IconURL,
 		SHA256:        calculatedHash,
 		SizeBytes:     verifiedSize,

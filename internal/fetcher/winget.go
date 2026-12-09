@@ -42,7 +42,7 @@ func NewWingetFetcher(eb bus.EventBus, cfg *config.Config, db *database.DB, sync
 		cfg:     cfg,
 		db:      db,
 		syncSvc: syncSvc,
-		client:  NewPooledHTTPClient(60*time.Second, cfg.Sync.Proxy),
+		client:  NewPooledHTTPClientFromConfig(60*time.Second, cfg),
 	}
 
 	if eb != nil {

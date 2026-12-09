@@ -295,6 +295,15 @@ func ParseFilenameMetadata(filename string) (string, string, string, string) {
 	return suggestedOS, suggestedArch, suggestedVer, suggestedName
 }
 
+// isAllowedLocalPath 校验本地文件/扫描路径必须严格位于允许的 IncomingDir 或 RootDir 目录之内。
+func (s *StorageService) isAllowedLocalPath(targetPath string) bool {
+	if s == nil || s.cfg == nil {
+		return false
+	}
+	return config.IsPathWithinBase(targetPath, s.cfg.Storage.IncomingDir) ||
+		config.IsPathWithinBase(targetPath, s.cfg.Storage.RootDir)
+}
+
 // ScanDirectory scans a local folder for candidate software package files
 func (s *StorageService) ScanDirectory(scanPath string) ([]*ScannedFile, error) {
 	if strings.TrimSpace(scanPath) == "" {
@@ -305,6 +314,9 @@ func (s *StorageService) ScanDirectory(scanPath string) ([]*ScannedFile, error) 
 	absScanPath, err := filepath.Abs(scanPath)
 	if err != nil {
 		return nil, fmt.Errorf("无效的扫描路径: %w", err)
+	}
+	if !s.isAllowedLocalPath(absScanPath) {
+		return nil, fmt.Errorf("安全限制：仅允许扫描软件存储目录或 incoming 缓存目录内的路径")
 	}
 
 	info, err := os.Stat(absScanPath)
@@ -380,6 +392,9 @@ func (s *StorageService) ArchiveLocalFile(
 	arch string,
 	moveFile bool,
 ) (int64, string, string, string, error) {
+	if !s.isAllowedLocalPath(srcAbsPath) {
+		return 0, "", "", "", fmt.Errorf("安全限制：待归档文件路径越出允许存储目录边界")
+	}
 	srcFile, err := os.Open(srcAbsPath)
 	if err != nil {
 		return 0, "", "", "", fmt.Errorf("打开本地文件失败: %w", err)

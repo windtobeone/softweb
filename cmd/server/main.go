@@ -137,6 +137,13 @@ func (p *program) run() {
 
 	logger.NewEventLogger(eb)
 
+	// 先注册 Coordinator 与核心消费链，确保 EventSyncStart 计数初始化在 Fetcher 派发之前执行
+	coordinator.NewCoordinator(eb)
+	downloader.NewDownloader(eb, cfg)
+	storage.NewStorageArchiver(eb, cfg, db)
+	ingester_client.NewIngesterClient(eb, cfg)
+	notifier := notify.NewNotifier(eb, cfg)
+
 	// Fetchers: Winget, BrewCask, Custom, QQSoft, Soft360
 	wingetFetcher := fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
 	brewCaskFetcher := fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
@@ -151,13 +158,6 @@ func (p *program) run() {
 	parser.NewQQSoftParser(eb, db)
 	parser.NewSoft360Parser(eb, db)
 
-	// Downloader & Archiver
-	downloader.NewDownloader(eb, cfg)
-	storage.NewStorageArchiver(eb, cfg, db)
-	ingester_client.NewIngesterClient(eb, cfg)
-	coordinator.NewCoordinator(eb)
-	notifier := notify.NewNotifier(eb, cfg)
-
 	// Scheduler (内置 Cron 定时自动巡检刷新与新版下载)
 	sch := scheduler.NewScheduler(eb, cfg, db)
 	p.sch = sch
@@ -167,6 +167,12 @@ func (p *program) run() {
 		}
 		if cfg.Sources.BrewCask.Enabled {
 			_ = brewCaskFetcher.SyncCatalog(ctx)
+		}
+		if cfg.Sources.QQSoft.Enabled {
+			_ = qqSoftFetcher.SyncCatalog(ctx)
+		}
+		if cfg.Sources.Soft360.Enabled {
+			_ = soft360Fetcher.SyncCatalog(ctx)
 		}
 	})
 

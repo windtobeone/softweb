@@ -176,15 +176,19 @@ func (s *Scheduler) TriggerSync(ctx context.Context, triggerType string, targetS
 		TriggerType:       triggerType,
 		StartTime:         time.Now(),
 		TargetSoftwareIDs: targetSoftwareIDs,
+		AwaitDispatchDone: true,
 	}
 
 	log.Printf("[Scheduler] Triggering sync round: BatchID=%s, TriggerType=%s, Targets=%v (Active Batches: %d)",
 		batchID, triggerType, targetSoftwareIDs, activeCount)
 
-	// 异步向事件总线广播 EventSyncStart (非阻塞，API 在 1ms 内瞬间向前端返回 200 OK)
+	// 异步向事件总线广播 EventSyncStart，所有 Fetcher/Parser 派发完毕后发送 EventSyncDispatchDone
 	go func() {
 		bgCtx := context.Background()
 		s.eb.Publish(bgCtx, bus.NewEvent(bus.EventSyncStart, payload))
+		s.eb.Publish(bgCtx, bus.NewEvent(bus.EventSyncDispatchDone, &bus.SyncDispatchDonePayload{
+			BatchID: batchID,
+		}))
 	}()
 
 	return payload, nil

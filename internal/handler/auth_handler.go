@@ -113,23 +113,29 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.cfg.Lock()
 	if req.OldPassword != h.cfg.Auth.AdminPass {
+		h.cfg.Unlock()
 		BadRequest(w, "原密码输入错误")
 		return
 	}
 
 	if len(req.NewPassword) < 5 {
+		h.cfg.Unlock()
 		BadRequest(w, "新密码长度不能少于5位字符")
 		return
 	}
 
 	if req.NewPassword == req.OldPassword {
+		h.cfg.Unlock()
 		BadRequest(w, "新密码不能与原密码相同")
 		return
 	}
 
 	h.cfg.Auth.AdminPass = req.NewPassword
-	if err := h.cfg.Save(); err != nil {
+	err := h.cfg.SaveLocked()
+	h.cfg.Unlock()
+	if err != nil {
 		ServerError(w, "保存新密码至配置文件失败: "+err.Error())
 		return
 	}

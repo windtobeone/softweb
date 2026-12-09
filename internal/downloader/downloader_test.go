@@ -58,6 +58,7 @@ func TestDownloader_SuccessAndHashVerify(t *testing.T) {
 		Version:      "24.07",
 		OS:           "Windows",
 		Arch:         "x64",
+		Source:       "winget",
 		DownloadURL:  server.URL + "/7z2407-x64.exe",
 		SHA256:       expectedSHA256,
 	}
@@ -66,6 +67,9 @@ func TestDownloader_SuccessAndHashVerify(t *testing.T) {
 
 	select {
 	case successPayload := <-successChan:
+		if successPayload.Source != "winget" {
+			t.Fatalf("expected propagated source 'winget', got %q", successPayload.Source)
+		}
 		if successPayload.SHA256 != expectedSHA256 {
 			t.Fatalf("expected sha256 %s, got %s", expectedSHA256, successPayload.SHA256)
 		}
@@ -130,4 +134,38 @@ func TestDownloader_HashMismatch(t *testing.T) {
 	}
 
 	d.Close()
+}
+
+func TestDownloader_ReloadConfigUpdatesSemaphoreLimit(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Sync.Concurrency = 1
+	cfg.Storage.IncomingDir = t.TempDir()
+	d := NewDownloader(nil, cfg)
+	defer d.Close()
+
+	d.sem.Acquire()
+	acquired := make(chan struct{})
+	go func() {
+		d.sem.Acquire()
+		close(acquired)
+	}()
+
+	select {
+	case <-acquired:
+		t.Fatalf("second acquire should block while concurrency=1")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	cfg.Lock()
+	cfg.Sync.Concurrency = 2
+	cfg.Unlock()
+	d.ReloadConfig()
+
+	select {
+	case <-acquired:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("expected second acquire to unblock after ReloadConfig")
+	}
+	d.sem.Release()
+	d.sem.Release()
 }

@@ -139,3 +139,49 @@ func TestSoftwareService_SemVerOrderingDisplayLimitAndRetention(t *testing.T) {
 	}
 }
 
+func TestSoftwareService_DeleteUnsubscribesAndStoragePathBoundary(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	tmpBase := t.TempDir()
+	incomingDir := filepath.Join(tmpBase, "incoming")
+	rootDir := filepath.Join(tmpBase, "root")
+	outsideDir := filepath.Join(tmpBase, "outside")
+	_ = os.MkdirAll(incomingDir, 0755)
+	_ = os.MkdirAll(rootDir, 0755)
+	_ = os.MkdirAll(outsideDir, 0755)
+	_ = os.WriteFile(filepath.Join(incomingDir, "DemoApp_1.0.0_x64.exe"), []byte("ok"), 0644)
+	_ = os.WriteFile(filepath.Join(outsideDir, "secret.exe"), []byte("no"), 0644)
+
+	cfg := config.DefaultConfig()
+	cfg.Storage.IncomingDir = incomingDir
+	cfg.Storage.RootDir = rootDir
+	storageSvc := NewStorageService(cfg)
+	softwareSvc := NewSoftwareService(db, storageSvc, cfg)
+
+	_, _ = db.Exec(`INSERT INTO tool_category (id, name, sort, status) VALUES (10, '办公工具', 1, 1)`)
+	_, _ = db.Exec(`INSERT INTO tool_sync_catalog (id, name, publisher, latest_version, os, source) VALUES ('demo.app', 'DemoApp', 'Pub', '1.0.0', 'Windows', 'winget')`)
+	_, _ = db.Exec(`INSERT INTO tool_sync_subscription (software_id, enabled, category_id, keep_versions) VALUES ('demo.app', 1, 10, 3)`)
+	_, _ = db.Exec(`INSERT INTO tool_software (id, category_id, name, desc, latest_ver, status, source, source_software_id) VALUES (99, 10, 'DemoApp', 'desc', '1.0.0', 1, 'winget', 'demo.app')`)
+
+	if err := softwareSvc.Delete(99, false); err != nil {
+		t.Fatalf("Delete failed: %v", err)
+	}
+	var subCount int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM tool_sync_subscription WHERE software_id = 'demo.app'`).Scan(&subCount)
+	if subCount != 0 {
+		t.Fatalf("expected subscription for deleted software to be removed, got count=%d", subCount)
+	}
+
+	if _, err := storageSvc.ScanDirectory(outsideDir); err == nil {
+		t.Fatalf("expected ScanDirectory outside allowed storage to fail")
+	}
+	scanned, err := storageSvc.ScanDirectory(incomingDir)
+	if err != nil || len(scanned) != 1 {
+		t.Fatalf("expected 1 scanned file in incomingDir, got len=%d err=%v", len(scanned), err)
+	}
+	if _, _, _, _, err := storageSvc.ArchiveLocalFile(filepath.Join(outsideDir, "secret.exe"), 1, "DemoApp", "Windows", "1.0.0", "x64", true); err == nil {
+		t.Fatalf("expected ArchiveLocalFile outside allowed storage to fail")
+	}
+}
+

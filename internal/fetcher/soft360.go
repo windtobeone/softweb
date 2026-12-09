@@ -76,7 +76,7 @@ func NewSoft360Fetcher(eb bus.EventBus, cfg *config.Config, db *database.DB, syn
 		cfg:     cfg,
 		db:      db,
 		syncSvc: syncSvc,
-		client:  NewPooledHTTPClient(30*time.Second, cfg.Sync.Proxy),
+		client:  NewPooledHTTPClientFromConfig(30*time.Second, cfg),
 	}
 
 	if eb != nil {

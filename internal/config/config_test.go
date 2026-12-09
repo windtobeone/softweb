@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/http"
 	"path/filepath"
 	"testing"
 )
@@ -31,6 +32,44 @@ func TestLoadConfig_DefaultsPortalVisiblePlatforms(t *testing.T) {
 	}
 	if len(cfg.Portal.VisiblePlatforms) != 2 || cfg.Portal.VisiblePlatforms[0] != "Windows" || cfg.Portal.VisiblePlatforms[1] != "macOS" {
 		t.Fatalf("expected default [Windows macOS], got %v", cfg.Portal.VisiblePlatforms)
+	}
+}
+
+func TestIsPathWithinBase(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "base")
+	if !IsPathWithinBase(base, base) {
+		t.Fatalf("expected base itself to be allowed")
+	}
+	if !IsPathWithinBase(filepath.Join(base, "sub", "a.png"), base) {
+		t.Fatalf("expected nested file inside base to be allowed")
+	}
+	if IsPathWithinBase(filepath.Join(base, "..", "other", "a.png"), base) {
+		t.Fatalf("expected traversal outside base to be rejected")
+	}
+	if IsPathWithinBase(base+"2/a.png", base) {
+		t.Fatalf("expected sibling prefix trick to be rejected")
+	}
+	if IsPathWithinBase("", base) || IsPathWithinBase(base, "") {
+		t.Fatalf("expected empty path to be rejected")
+	}
+}
+
+func TestConfig_DynamicProxyAndConcurrency(t *testing.T) {
+	cfg := DefaultConfig()
+	proxyFn := DynamicProxyFunc(cfg)
+	req, _ := http.NewRequest(http.MethodGet, "https://example.com", nil)
+
+	cfg.Lock()
+	cfg.Sync.Proxy = "http://127.0.0.1:7890"
+	cfg.Sync.Concurrency = 7
+	cfg.Unlock()
+
+	if cfg.GetConcurrency() != 7 {
+		t.Fatalf("expected concurrency 7, got %d", cfg.GetConcurrency())
+	}
+	u, err := proxyFn(req)
+	if err != nil || u == nil || u.String() != "http://127.0.0.1:7890" {
+		t.Fatalf("expected dynamic proxy http://127.0.0.1:7890, got %v (err=%v)", u, err)
 	}
 }
 

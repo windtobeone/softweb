@@ -126,8 +126,13 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 			Scan(&softwareID, &currentLatestVer, &currentIcon, &currentSrc, &currentSrcID)
 	}
 	if err == sql.ErrNoRows {
-		err = tx.QueryRow("SELECT id, latest_ver, COALESCE(icon, ''), COALESCE(source, ''), COALESCE(source_software_id, '') FROM tool_software WHERE name = ? LIMIT 1", req.SoftwareName).
-			Scan(&softwareID, &currentLatestVer, &currentIcon, &currentSrc, &currentSrcID)
+		if strings.TrimSpace(req.Source) != "" {
+			err = tx.QueryRow("SELECT id, latest_ver, COALESCE(icon, ''), COALESCE(source, ''), COALESCE(source_software_id, '') FROM tool_software WHERE name = ? AND (COALESCE(source, '') = '' OR source = ?) LIMIT 1", req.SoftwareName, req.Source).
+				Scan(&softwareID, &currentLatestVer, &currentIcon, &currentSrc, &currentSrcID)
+		} else {
+			err = tx.QueryRow("SELECT id, latest_ver, COALESCE(icon, ''), COALESCE(source, ''), COALESCE(source_software_id, '') FROM tool_software WHERE name = ? LIMIT 1", req.SoftwareName).
+				Scan(&softwareID, &currentLatestVer, &currentIcon, &currentSrc, &currentSrcID)
+		}
 	}
 
 	if err == sql.ErrNoRows {

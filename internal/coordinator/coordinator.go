@@ -10,12 +10,14 @@ import (
 )
 
 type batchState struct {
-	batchID      string
-	startTime    time.Time
-	totalTasks   int
-	succeedTasks int
-	failedTasks  int
-	timer        *time.Timer
+	batchID           string
+	startTime         time.Time
+	totalTasks        int
+	succeedTasks      int
+	failedTasks       int
+	awaitDispatchDone bool
+	dispatchDone      bool
+	timer             *time.Timer
 }
 
 type Coordinator struct {
@@ -32,6 +34,7 @@ func NewCoordinator(eb bus.EventBus) *Coordinator {
 
 	if eb != nil {
 		eb.Subscribe(bus.EventSyncStart, c.handleSyncStart)
+		eb.Subscribe(bus.EventSyncDispatchDone, c.handleSyncDispatchDone)
 		eb.Subscribe(bus.EventDownloadTaskReady, c.handleTaskReady)
 		eb.Subscribe(bus.EventDownloadSucceed, c.handleTaskSucceed)
 		eb.Subscribe(bus.EventDownloadFailed, c.handleTaskFailed)
@@ -61,6 +64,40 @@ func (c *Coordinator) handleSyncStart(ctx context.Context, event bus.Event) erro
 
 	payload, _ := event.Payload.(*bus.SyncStartPayload)
 	batchID := ""
+	awaitDispatch := false
+	if payload != nil {
+		batchID = payload.BatchID
+		awaitDispatch = payload.AwaitDispatchDone
+	}
+	if batchID == "" {
+		batchID = "default"
+	}
+
+	bs := c.getOrCreateBatch(batchID)
+	bs.awaitDispatchDone = awaitDispatch
+	if bs.totalTasks == 0 && bs.succeedTasks == 0 && bs.failedTasks == 0 {
+		bs.startTime = time.Now()
+	}
+
+	// 设立阶段兜底超时（避免长耗时抓取被 15 秒误杀；派发完成后由 EventSyncDispatchDone 即时裁决空批次）
+	if bs.timer != nil {
+		bs.timer.Stop()
+	}
+	fallbackDur := 15 * time.Second
+	if awaitDispatch {
+		fallbackDur = 20 * time.Minute
+	}
+	targetBatchID := batchID
+	bs.timer = time.AfterFunc(fallbackDur, func() {
+		c.checkAndEmitDone(context.Background(), targetBatchID, true)
+	})
+
+	return nil
+}
+
+func (c *Coordinator) handleSyncDispatchDone(ctx context.Context, event bus.Event) error {
+	payload, _ := event.Payload.(*bus.SyncDispatchDonePayload)
+	batchID := ""
 	if payload != nil {
 		batchID = payload.BatchID
 	}
@@ -68,21 +105,12 @@ func (c *Coordinator) handleSyncStart(ctx context.Context, event bus.Event) erro
 		batchID = "default"
 	}
 
+	c.mu.Lock()
 	bs := c.getOrCreateBatch(batchID)
-	bs.startTime = time.Now()
-	bs.totalTasks = 0
-	bs.succeedTasks = 0
-	bs.failedTasks = 0
+	bs.dispatchDone = true
+	c.mu.Unlock()
 
-	// 设立 15 秒空闲兜底超时，防止没有任务派发时流程卡住
-	if bs.timer != nil {
-		bs.timer.Stop()
-	}
-	targetBatchID := batchID
-	bs.timer = time.AfterFunc(15*time.Second, func() {
-		c.checkAndEmitDone(context.Background(), targetBatchID, true)
-	})
-
+	c.checkAndEmitDone(ctx, batchID, false)
 	return nil
 }
 
@@ -161,7 +189,14 @@ func (c *Coordinator) checkAndEmitDone(ctx context.Context, batchID string, forc
 		return
 	}
 
-	done := force || (bs.totalTasks > 0 && (bs.succeedTasks+bs.failedTasks) >= bs.totalTasks)
+	done := force
+	if !done {
+		if bs.awaitDispatchDone {
+			done = bs.dispatchDone && (bs.totalTasks == 0 || (bs.succeedTasks+bs.failedTasks) >= bs.totalTasks)
+		} else {
+			done = bs.totalTasks > 0 && (bs.succeedTasks+bs.failedTasks) >= bs.totalTasks
+		}
+	}
 	if done {
 		if bs.timer != nil {
 			bs.timer.Stop()

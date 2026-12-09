@@ -2,10 +2,13 @@ package config
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -125,6 +128,7 @@ type PortalConfig struct {
 }
 
 type Config struct {
+	mu         sync.RWMutex  `yaml:"-"`
 	ConfigPath string        `yaml:"-"`
 	Server     ServerConfig  `yaml:"server"`
 	Auth       AuthConfig    `yaml:"auth"`
@@ -225,7 +229,104 @@ func DefaultConfig() *Config {
 	}
 }
 
+func (c *Config) Lock() {
+	if c != nil {
+		c.mu.Lock()
+	}
+}
+
+func (c *Config) Unlock() {
+	if c != nil {
+		c.mu.Unlock()
+	}
+}
+
+func (c *Config) RLock() {
+	if c != nil {
+		c.mu.RLock()
+	}
+}
+
+func (c *Config) RUnlock() {
+	if c != nil {
+		c.mu.RUnlock()
+	}
+}
+
+// GetProxy 线程安全读取当前代理配置。
+func (c *Config) GetProxy() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return strings.TrimSpace(c.Sync.Proxy)
+}
+
+// GetConcurrency 线程安全读取当前并发下载数（最小为 1，默认 3）。
+func (c *Config) GetConcurrency() int {
+	if c == nil {
+		return 3
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.Sync.Concurrency <= 0 {
+		return 3
+	}
+	return c.Sync.Concurrency
+}
+
+// DynamicProxyFunc 返回按当前热配置实时解析代理的 http.Transport Proxy 函数。
+func DynamicProxyFunc(cfg *Config) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		if cfg != nil {
+			if proxyStr := cfg.GetProxy(); proxyStr != "" {
+				if u, err := url.Parse(proxyStr); err == nil {
+					return u, nil
+				}
+			}
+		}
+		return http.ProxyFromEnvironment(req)
+	}
+}
+
+// IsPathWithinBase 校验目标路径是否严格位于允许基目录之内，防止目录穿越逃逸。
+func IsPathWithinBase(targetPath, basePath string) bool {
+	if strings.TrimSpace(targetPath) == "" || strings.TrimSpace(basePath) == "" {
+		return false
+	}
+	absBase, err := filepath.Abs(basePath)
+	if err != nil {
+		return false
+	}
+	absTarget, err := filepath.Abs(targetPath)
+	if err != nil {
+		return false
+	}
+	if resolvedBase, errBase := filepath.EvalSymlinks(absBase); errBase == nil {
+		if resolvedTarget, errTarget := filepath.EvalSymlinks(absTarget); errTarget == nil {
+			absBase = resolvedBase
+			absTarget = resolvedTarget
+		}
+	}
+	rel, err := filepath.Rel(absBase, absTarget)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func (c *Config) Save() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.SaveLocked()
+}
+
+// SaveLocked 在调用方已持有 c.mu 锁的前提下安全写回配置文件。
+func (c *Config) SaveLocked() error {
 	path := c.ConfigPath
 	if path == "" {
 		path = "config.yaml"

@@ -28,6 +28,9 @@ const (
 
 	// EventSyncDone 任务协调器 -> 调度器：一轮同步所有任务执行完毕
 	EventSyncDone EventType = "EventSyncDone"
+
+	// EventSyncDispatchDone 调度器 -> 协调器：本轮所有 Fetcher/Parser 派发完毕
+	EventSyncDispatchDone EventType = "EventSyncDispatchDone"
 )
 
 // Event 全局事件包装对象
@@ -47,6 +50,12 @@ type SyncStartPayload struct {
 	TriggerType       string    `json:"trigger_type"`                  // cron / manual / api
 	StartTime         time.Time `json:"start_time"`                    // 启动时间
 	TargetSoftwareIDs []string  `json:"target_software_ids,omitempty"` // 指定软件ID列表 (为空表示根据订阅全量触发)
+	AwaitDispatchDone bool      `json:"await_dispatch_done,omitempty"` // 是否等待 EventSyncDispatchDone 再裁决空批/结束
+}
+
+// SyncDispatchDonePayload EventSyncDispatchDone 的数据载荷
+type SyncDispatchDonePayload struct {
+	BatchID string `json:"batch_id"`
 }
 
 // RawMetaPayload EventRawMetaReady 的数据载荷

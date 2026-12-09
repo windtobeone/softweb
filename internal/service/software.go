@@ -312,6 +312,9 @@ func (s *SoftwareService) Update(sw *model.Software) error {
 }
 
 func (s *SoftwareService) Delete(id int64, deletePhysicalFiles bool) error {
+	var sourceSoftwareID string
+	_ = s.db.QueryRow("SELECT COALESCE(source_software_id, '') FROM tool_software WHERE id = ?", id).Scan(&sourceSoftwareID)
+
 	if deletePhysicalFiles {
 		// Get all packages
 		rows, err := s.db.Query("SELECT local_file_path FROM tool_package WHERE software_id = ?", id)
@@ -331,7 +334,13 @@ func (s *SoftwareService) Delete(id int64, deletePhysicalFiles bool) error {
 		return err
 	}
 	_, err = s.db.Exec("DELETE FROM tool_software WHERE id = ?", id)
-	return err
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(sourceSoftwareID) != "" {
+		_, _ = s.db.Exec("DELETE FROM tool_sync_subscription WHERE software_id = ?", sourceSoftwareID)
+	}
+	return nil
 }
 
 func (s *SoftwareService) RefreshLatestVersion(softwareID int64) {

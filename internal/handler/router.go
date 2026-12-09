@@ -89,10 +89,19 @@ func (rt *Router) Setup() http.Handler {
 
 	// Custom icon file serving
 	mux.HandleFunc("/api/v1/icons/", func(w http.ResponseWriter, r *http.Request) {
-		iconFile := strings.TrimPrefix(r.URL.Path, "/api/v1/icons/")
-		cleanPath := filepath.Clean(iconFile)
+		iconFile := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/v1/icons/"))
+		if iconFile == "" || strings.Contains(iconFile, "\x00") {
+			http.NotFound(w, r)
+			return
+		}
+		cleanPath := filepath.Clean(filepath.FromSlash(iconFile))
 		fullPath := filepath.Join(rt.cfg.Storage.IconsDir, cleanPath)
-		if _, err := os.Stat(fullPath); err != nil {
+		if !config.IsPathWithinBase(fullPath, rt.cfg.Storage.IconsDir) {
+			http.NotFound(w, r)
+			return
+		}
+		info, err := os.Stat(fullPath)
+		if err != nil || info.IsDir() {
 			http.NotFound(w, r)
 			return
 		}
@@ -241,9 +250,12 @@ func (rt *Router) Setup() http.Handler {
 			var data []byte
 			var err error
 			diskPath := filepath.Join("web", filepath.FromSlash(path))
-			if diskData, diskErr := os.ReadFile(diskPath); diskErr == nil {
-				data = diskData
-			} else {
+			if config.IsPathWithinBase(diskPath, "web") {
+				if diskData, diskErr := os.ReadFile(diskPath); diskErr == nil {
+					data = diskData
+				}
+			}
+			if data == nil {
 				data, err = fs.ReadFile(rt.webFS, path)
 				if err != nil {
 					http.NotFound(w, r)

@@ -5,18 +5,13 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
-	"sync"
 
 	"softweb/internal/config"
+	"softweb/internal/downloader"
 	"softweb/internal/scheduler"
-
-	"gopkg.in/yaml.v3"
 )
 
 type ConfigHandler struct {
-	mu         sync.Mutex
 	configPath string
 	cfg        *config.Config
 	scheduler  *scheduler.Scheduler
@@ -83,10 +78,10 @@ func (h *ConfigHandler) GetPublicConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	h.mu.Lock()
+	h.cfg.RLock()
 	platforms := append([]string{}, h.cfg.Portal.VisiblePlatforms...)
 	displayLimit := h.cfg.Portal.DisplayVersionsLimit
-	h.mu.Unlock()
+	h.cfg.RUnlock()
 
 	if platforms == nil {
 		platforms = []string{}
@@ -105,8 +100,8 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	h.cfg.RLock()
+	defer h.cfg.RUnlock()
 
 	dto := ConfigDTO{}
 	dto.Server.Host = h.cfg.Server.Host
@@ -155,8 +150,8 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	h.cfg.Lock()
+	defer h.cfg.Unlock()
 
 	// 1. 验证关键参数
 	if req.Sync.Concurrency <= 0 {
@@ -198,32 +193,25 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	h.cfg.Notify.WeComWebhook = req.Notify.WeComWebhook
 	h.cfg.Notify.DingTalkWebhook = req.Notify.DingTalkWebhook
 
-	// 3. 安全写回磁盘 config.yaml
-	yamlBytes, err := yaml.Marshal(h.cfg)
-	if err != nil {
-		ServerError(w, "failed to marshal yaml: "+err.Error())
-		return
-	}
-
+	// 3. 安全写回磁盘 config.yaml（复用统一 Config.SaveLocked 互斥写盘）
 	targetConfigPath := h.configPath
+	if targetConfigPath == "" {
+		targetConfigPath = h.cfg.ConfigPath
+	}
 	if targetConfigPath == "" {
 		targetConfigPath = "config.yaml"
 	}
-	if dir := filepath.Dir(targetConfigPath); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			ServerError(w, "failed to create config directory: "+err.Error())
-			return
-		}
-	}
-
-	if err := os.WriteFile(targetConfigPath, yamlBytes, 0644); err != nil {
+	h.cfg.ConfigPath = targetConfigPath
+	if err := h.cfg.SaveLocked(); err != nil {
 		ServerError(w, "failed to write config.yaml to disk: "+err.Error())
 		return
 	}
 
+	// 4. 通知调度器重置 Cron，同时通知下载器热切换并发槽位与连接池代理
 	if h.scheduler != nil {
 		h.scheduler.ReloadCron()
 	}
+	downloader.ReloadConfig()
 
 	log.Printf("[ConfigHandler] Configuration successfully updated and saved to %s", targetConfigPath)
 	SuccessMsg(w, fmt.Sprintf("系统配置已成功保存并立即生效（已安全写回 %s）", targetConfigPath), nil)
