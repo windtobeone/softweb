@@ -386,6 +386,34 @@
       width: 100%;
       max-width: 28rem;
     }
+    .vertical-check-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      max-width: 34rem;
+    }
+    .vertical-check-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.75rem 1rem;
+      border-radius: 0.6rem;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border-color);
+      cursor: pointer;
+      transition: border-color 0.16s ease, background 0.16s ease;
+    }
+    .vertical-check-item:hover {
+      border-color: var(--color-primary);
+      background: var(--color-primary-light);
+    }
+    .vertical-check-item input[type="checkbox"] {
+      width: 1.2rem;
+      height: 1.2rem;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
     .admin-content-panel {
       flex: 1 1 0%;
       min-width: 0;
@@ -1230,38 +1258,38 @@
             <h4 class="text-base font-bold mb-3 flex items-center gap-2">
               <span>🌐</span> 多平台官方数据源启闭开关
             </h4>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+            <div class="vertical-check-list">
+              <label class="vertical-check-item" for="cfgSourceSoft360">
                 <div>
                   <div class="font-bold text-sm">360 软件宝库 (360Soft)</div>
                   <div class="text-xs text-muted">国内优质官方直源，覆盖 19 个纯净生产力分类 (~3,900+ 款)</div>
                 </div>
-                <input type="checkbox" id="cfgSourceSoft360" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
-              </div>
+                <input type="checkbox" id="cfgSourceSoft360">
+              </label>
 
-              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+              <label class="vertical-check-item" for="cfgSourceQQSoft">
                 <div>
                   <div class="font-bold text-sm">腾讯软件中心 (QQSoft)</div>
                   <div class="text-xs text-muted">腾讯官方 CDN 极速源，覆盖 17 个核心软件大类 (~1,500+ 款)</div>
                 </div>
-                <input type="checkbox" id="cfgSourceQQSoft" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
-              </div>
+                <input type="checkbox" id="cfgSourceQQSoft">
+              </label>
 
-              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+              <label class="vertical-check-item" for="cfgSourceWinget">
                 <div>
                   <div class="font-bold text-sm">Winget 微软官方源</div>
                   <div class="text-xs text-muted">微软官方开源 Windows 包管理仓库 (~5,000+ 款)</div>
                 </div>
-                <input type="checkbox" id="cfgSourceWinget" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
-              </div>
+                <input type="checkbox" id="cfgSourceWinget">
+              </label>
 
-              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+              <label class="vertical-check-item" for="cfgSourceBrewCask">
                 <div>
                   <div class="font-bold text-sm">Homebrew Cask 镜像源</div>
                   <div class="text-xs text-muted">macOS 与跨平台软件全量官方 Cask 目录 (~5,000+ 款)</div>
                 </div>
-                <input type="checkbox" id="cfgSourceBrewCask" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
-              </div>
+                <input type="checkbox" id="cfgSourceBrewCask">
+              </label>
             </div>
           </div>
 
@@ -1271,30 +1299,30 @@
               <span>🖥️</span> 前台展示平台控制 (App Store 门户)
             </h4>
             <p class="text-xs text-muted mb-3">控制前台商店页面显示的软件系统平台与顶部分段筛选标签，未勾选平台的软件将不会在前台展示。</p>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+            <div class="vertical-check-list">
+              <label class="vertical-check-item" for="cfgPortalWin">
                 <div>
                   <div class="font-bold text-sm">Windows 平台</div>
                   <div class="text-xs text-muted">展示 Windows 软件与筛选标签</div>
                 </div>
-                <input type="checkbox" id="cfgPortalWin" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
-              </div>
+                <input type="checkbox" id="cfgPortalWin">
+              </label>
 
-              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+              <label class="vertical-check-item" for="cfgPortalMac">
                 <div>
                   <div class="font-bold text-sm">macOS 平台</div>
                   <div class="text-xs text-muted">展示 macOS 软件与筛选标签</div>
                 </div>
-                <input type="checkbox" id="cfgPortalMac" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
-              </div>
+                <input type="checkbox" id="cfgPortalMac">
+              </label>
 
-              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+              <label class="vertical-check-item" for="cfgPortalLinux">
                 <div>
                   <div class="font-bold text-sm">Linux 平台</div>
                   <div class="text-xs text-muted">展示 Linux 软件与筛选标签</div>
                 </div>
-                <input type="checkbox" id="cfgPortalLinux" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
-              </div>
+                <input type="checkbox" id="cfgPortalLinux">
+              </label>
             </div>
 
             <div class="mt-4 pt-4" style="border-top: 1px solid var(--border-color);">
@@ -1742,7 +1770,7 @@
             <button type="button" class="btn btn-secondary btn-sm py-1 px-2.5" style="font-size: 0.75rem;" onclick="setCatalogModalSelectAll(false)">清空</button>
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5" id="catalogModalSourceGrid">
+        <div class="flex flex-col gap-2" id="catalogModalSourceGrid">
           <div class="catalog-src-card flex items-center justify-between" data-source="360" onclick="toggleCatalogSourceCard('360')">
             <input type="checkbox" name="modalCatalogSources" value="360" style="display: none;">
             <div class="flex items-center gap-3">
