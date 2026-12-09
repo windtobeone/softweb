@@ -911,9 +911,6 @@
 
           <div class="segmented-control" id="platformControl" role="tablist" aria-label="系统平台筛选">
             <button type="button" class="segment-btn active" data-platform="all" onclick="selectPlatform('all', this)">全部</button>
-            <button type="button" class="segment-btn" data-platform="Windows" onclick="selectPlatform('Windows', this)">Windows</button>
-            <button type="button" class="segment-btn" data-platform="macOS" onclick="selectPlatform('macOS', this)">macOS</button>
-            <button type="button" class="segment-btn" data-platform="Linux" onclick="selectPlatform('Linux', this)">Linux</button>
           </div>
         </div>
 
@@ -956,6 +953,7 @@
 
   <script>
     let allSoftwares = [];
+    let visiblePlatforms = ['Windows', 'macOS'];
     let currentView = 'discover'; // 'discover' | 'charts' | 'category'
     let currentCategoryId = 0;
     let currentCategoryName = '探索';
@@ -1007,8 +1005,49 @@
         renderSoftwares();
       });
 
-      await Promise.all([loadNotices(), loadCategories(), loadSoftwares()]);
+      renderPlatformControl();
+      await Promise.all([loadPortalConfig(), loadNotices(), loadCategories(), loadSoftwares()]);
+      updateCategoryCounts();
+      renderSoftwares();
     });
+
+    async function loadPortalConfig() {
+      try {
+        const res = await fetchAPI('/api/v1/portal/config');
+        if (res.data && Array.isArray(res.data.visible_platforms)) {
+          visiblePlatforms = res.data.visible_platforms;
+        }
+      } catch (err) {
+        console.error('Failed to load portal config:', err);
+      }
+      renderPlatformControl();
+    }
+
+    function renderPlatformControl() {
+      const container = document.getElementById('platformControl');
+      if (!container) return;
+
+      if (currentPlatform !== 'all' && !visiblePlatforms.includes(currentPlatform)) {
+        currentPlatform = 'all';
+      }
+
+      const items = [{ key: 'all', label: '全部' }];
+      visiblePlatforms.forEach(p => items.push({ key: p, label: p }));
+
+      container.innerHTML = items.map(item => `
+        <button type="button" class="segment-btn ${currentPlatform === item.key ? 'active' : ''}" data-platform="${escapeHtml(item.key)}" onclick="selectPlatform('${escapeHtml(item.key)}', this)">${escapeHtml(item.label)}</button>
+      `).join('');
+    }
+
+    function isSoftwareVisible(sw) {
+      const plats = Array.isArray(sw.platforms) ? sw.platforms : [];
+      if (plats.length === 0) return visiblePlatforms.length > 0;
+      return plats.some(p => p === 'All' || visiblePlatforms.includes(p));
+    }
+
+    function getVisibleSoftwares() {
+      return allSoftwares.filter(isSoftwareVisible);
+    }
 
     function dismissNotice() {
       const banner = document.getElementById('noticeBanner');
@@ -1123,11 +1162,12 @@
     }
 
     function updateCategoryCounts() {
+      const visibleList = getVisibleSoftwares();
       const allCountEl = document.getElementById('count-all');
-      if (allCountEl) allCountEl.innerText = allSoftwares.length;
+      if (allCountEl) allCountEl.innerText = visibleList.length;
 
       const catCounts = {};
-      allSoftwares.forEach(sw => {
+      visibleList.forEach(sw => {
         catCounts[sw.category_id] = (catCounts[sw.category_id] || 0) + 1;
       });
 
@@ -1187,7 +1227,9 @@
       grid.innerHTML = featured.map((sw, idx) => {
         const cardStyle = idx === 0 ? 'spotlight-primary' : 'spotlight-secondary';
         const eyebrow = idx === 0 ? '编辑精选 · 最新发布' : '热门应用推荐';
-        const platforms = (sw.platforms && sw.platforms.length > 0) ? sw.platforms : [];
+        const platforms = (sw.platforms && sw.platforms.length > 0)
+          ? sw.platforms.filter(p => p === 'All' || visiblePlatforms.includes(p))
+          : [];
         const platTags = platforms.map(p => `<span class="spotlight-tag">${escapeHtml(p === 'All' ? '全平台' : p)}</span>`).join('');
         const sizeTag = sw.latest_size ? `<span class="spotlight-tag">${escapeHtml(sw.latest_size)}</span>` : '';
 
@@ -1229,7 +1271,9 @@
 
       if (titleEl) titleEl.innerText = currentCategoryName;
 
-      let filtered = allSoftwares.filter(sw => {
+      const visibleList = getVisibleSoftwares();
+
+      let filtered = visibleList.filter(sw => {
         const matchCategory = currentCategoryId === 0 || sw.category_id === currentCategoryId;
         const matchPlatform = currentPlatform === 'all' ||
           (Array.isArray(sw.platforms) && (sw.platforms.includes(currentPlatform) || sw.platforms.includes('All')));
@@ -1248,7 +1292,7 @@
 
       if (summaryEl) {
         const platLabel = currentPlatform === 'all' ? '全平台' : currentPlatform;
-        summaryEl.innerText = `${platLabel} · 显示 ${filtered.length} 款软件（共 ${allSoftwares.length} 款）`;
+        summaryEl.innerText = `${platLabel} · 显示 ${filtered.length} 款软件（共 ${visibleList.length} 款）`;
       }
 
       if (headingEl) {
@@ -1293,7 +1337,9 @@
           ? `<div class="app-rank ${idx < 3 ? 'top-three' : ''}">${idx + 1}</div>`
           : '';
 
-        const platforms = Array.isArray(sw.platforms) ? sw.platforms : [];
+        const platforms = Array.isArray(sw.platforms)
+          ? sw.platforms.filter(p => p === 'All' || visiblePlatforms.includes(p))
+          : [];
         const platHTML = platforms.map(p => `<span class="platform-chip">${escapeHtml(p === 'All' ? '全平台' : p)}</span>`).join('');
         const sizeHTML = sw.latest_size ? `<span>${escapeHtml(sw.latest_size)}</span><span>&bull;</span>` : '';
         const dlText = (sw.download_count && sw.download_count > 0)

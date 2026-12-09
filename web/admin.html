@@ -986,6 +986,39 @@
             </div>
           </div>
 
+          <!-- 2.5 前台展示平台控制 -->
+          <div class="card p-5" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+            <h4 class="text-base font-bold mb-1 flex items-center gap-2">
+              <span>🖥️</span> 前台展示平台控制 (App Store 门户)
+            </h4>
+            <p class="text-xs text-muted mb-3">控制前台商店页面显示的软件系统平台与顶部分段筛选标签，未勾选平台的软件将不会在前台展示。</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+                <div>
+                  <div class="font-bold text-sm">Windows 平台</div>
+                  <div class="text-xs text-muted">展示 Windows 软件与筛选标签</div>
+                </div>
+                <input type="checkbox" id="cfgPortalWin" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+
+              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+                <div>
+                  <div class="font-bold text-sm">macOS 平台</div>
+                  <div class="text-xs text-muted">展示 macOS 软件与筛选标签</div>
+                </div>
+                <input type="checkbox" id="cfgPortalMac" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+
+              <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+                <div>
+                  <div class="font-bold text-sm">Linux 平台</div>
+                  <div class="text-xs text-muted">展示 Linux 软件与筛选标签</div>
+                </div>
+                <input type="checkbox" id="cfgPortalLinux" style="width: 1.25rem; height: 1.25rem; cursor: pointer;">
+              </div>
+            </div>
+          </div>
+
           <!-- 3. 告警通知 Webhook 配置 -->
           <div class="card p-5" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
             <h4 class="text-base font-bold mb-3 flex items-center gap-2">
@@ -5247,6 +5280,11 @@
         if (document.getElementById('cfgSourceWinget')) document.getElementById('cfgSourceWinget').checked = !!c.sources?.winget?.enabled;
         if (document.getElementById('cfgSourceBrewCask')) document.getElementById('cfgSourceBrewCask').checked = !!c.sources?.brew_cask?.enabled;
 
+        const visiblePlats = Array.isArray(c.portal?.visible_platforms) ? c.portal.visible_platforms : ['Windows', 'macOS'];
+        if (document.getElementById('cfgPortalWin')) document.getElementById('cfgPortalWin').checked = visiblePlats.includes('Windows');
+        if (document.getElementById('cfgPortalMac')) document.getElementById('cfgPortalMac').checked = visiblePlats.includes('macOS');
+        if (document.getElementById('cfgPortalLinux')) document.getElementById('cfgPortalLinux').checked = visiblePlats.includes('Linux');
+
         if (document.getElementById('cfgNotifyWeCom')) document.getElementById('cfgNotifyWeCom').value = c.notify?.wecom_webhook || '';
         if (document.getElementById('cfgNotifyDingTalk')) document.getElementById('cfgNotifyDingTalk').value = c.notify?.dingtalk_webhook || '';
       } catch (err) {
@@ -5275,6 +5313,11 @@
       const sourceWinget = document.getElementById('cfgSourceWinget')?.checked || false;
       const sourceBrewCask = document.getElementById('cfgSourceBrewCask')?.checked || false;
 
+      const visiblePlatforms = [];
+      if (document.getElementById('cfgPortalWin')?.checked) visiblePlatforms.push('Windows');
+      if (document.getElementById('cfgPortalMac')?.checked) visiblePlatforms.push('macOS');
+      if (document.getElementById('cfgPortalLinux')?.checked) visiblePlatforms.push('Linux');
+
       const wecom = document.getElementById('cfgNotifyWeCom')?.value.trim() || '';
       const dingtalk = document.getElementById('cfgNotifyDingTalk')?.value.trim() || '';
 
@@ -5291,6 +5334,9 @@
           winget: { enabled: sourceWinget },
           brew_cask: { enabled: sourceBrewCask },
           custom: { enabled: true }
+        },
+        portal: {
+          visible_platforms: visiblePlatforms
         },
         notify: {
           wecom_webhook: wecom,

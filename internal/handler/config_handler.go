@@ -66,10 +66,33 @@ type ConfigDTO struct {
 			Enabled bool `json:"enabled"`
 		} `json:"custom"`
 	} `json:"sources"`
+	Portal struct {
+		VisiblePlatforms []string `json:"visible_platforms"`
+	} `json:"portal"`
 	Notify struct {
 		WeComWebhook    string `json:"wecom_webhook"`
 		DingTalkWebhook string `json:"dingtalk_webhook"`
 	} `json:"notify"`
+}
+
+// GetPublicConfig 获取前台可见平台配置 (GET /api/v1/portal/config)
+func (h *ConfigHandler) GetPublicConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	h.mu.Lock()
+	platforms := append([]string{}, h.cfg.Portal.VisiblePlatforms...)
+	h.mu.Unlock()
+
+	if platforms == nil {
+		platforms = []string{}
+	}
+
+	Success(w, map[string]interface{}{
+		"visible_platforms": platforms,
+	})
 }
 
 // GetConfig 获取当前系统配置 (GET /api/v1/admin/config)
@@ -102,6 +125,12 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	dto.Sources.Winget.Enabled = h.cfg.Sources.Winget.Enabled
 	dto.Sources.BrewCask.Enabled = h.cfg.Sources.BrewCask.Enabled
 	dto.Sources.Custom.Enabled = h.cfg.Sources.Custom.Enabled
+
+	if h.cfg.Portal.VisiblePlatforms != nil {
+		dto.Portal.VisiblePlatforms = append([]string{}, h.cfg.Portal.VisiblePlatforms...)
+	} else {
+		dto.Portal.VisiblePlatforms = []string{}
+	}
 
 	dto.Notify.WeComWebhook = h.cfg.Notify.WeComWebhook
 	dto.Notify.DingTalkWebhook = h.cfg.Notify.DingTalkWebhook
@@ -147,6 +176,10 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	h.cfg.Sources.Winget.Enabled = req.Sources.Winget.Enabled
 	h.cfg.Sources.BrewCask.Enabled = req.Sources.BrewCask.Enabled
 	h.cfg.Sources.Custom.Enabled = req.Sources.Custom.Enabled
+
+	if req.Portal.VisiblePlatforms != nil {
+		h.cfg.Portal.VisiblePlatforms = config.NormalizeVisiblePlatforms(req.Portal.VisiblePlatforms)
+	}
 
 	h.cfg.Notify.WeComWebhook = req.Notify.WeComWebhook
 	h.cfg.Notify.DingTalkWebhook = req.Notify.DingTalkWebhook

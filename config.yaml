@@ -40,6 +40,10 @@ sources:
         enabled: true
     soft360:
         enabled: true
+portal:
+    visible_platforms:
+        - Windows
+        - macOS
 webhook:
     softweb_ingest_url: http://127.0.0.1:8080/api/v1/internal/package/ingest
     internal_secret: softweb-secure-internal-secret-token

@@ -119,6 +119,10 @@ type NotifyConfig struct {
 }
 
 
+type PortalConfig struct {
+	VisiblePlatforms []string `yaml:"visible_platforms"`
+}
+
 type Config struct {
 	ConfigPath string        `yaml:"-"`
 	Server     ServerConfig  `yaml:"server"`
@@ -126,8 +130,35 @@ type Config struct {
 	Storage    StorageConfig `yaml:"storage"`
 	Sync       SyncConfig    `yaml:"sync"`
 	Sources    SourcesConfig `yaml:"sources"`
+	Portal     PortalConfig  `yaml:"portal"`
 	Webhook    WebhookConfig `yaml:"webhook"`
 	Notify     NotifyConfig  `yaml:"notify"`
+}
+
+// NormalizeVisiblePlatforms filters and orders supported portal platform identifiers.
+func NormalizeVisiblePlatforms(raw []string) []string {
+	allowed := map[string]string{
+		"windows": "Windows",
+		"win":     "Windows",
+		"macos":   "macOS",
+		"mac":     "macOS",
+		"darwin":  "macOS",
+		"linux":   "Linux",
+	}
+	order := []string{"Windows", "macOS", "Linux"}
+	selected := make(map[string]bool)
+	for _, item := range raw {
+		if canonical, ok := allowed[strings.ToLower(strings.TrimSpace(item))]; ok {
+			selected[canonical] = true
+		}
+	}
+	res := make([]string, 0, len(selected))
+	for _, p := range order {
+		if selected[p] {
+			res = append(res, p)
+		}
+	}
+	return res
 }
 
 func DefaultConfig() *Config {
@@ -177,6 +208,9 @@ func DefaultConfig() *Config {
 				Enabled: true,
 				Apps:    []string{"wechat", "wpsoffice"},
 			},
+		},
+		Portal: PortalConfig{
+			VisiblePlatforms: []string{"Windows", "macOS"},
 		},
 		Webhook: WebhookConfig{
 			SoftWebIngestURL: "http://127.0.0.1:8080/api/v1/internal/package/ingest",

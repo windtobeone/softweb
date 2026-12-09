@@ -78,6 +78,9 @@ func (rt *Router) Setup() http.Handler {
 	mux.HandleFunc("/api/v1/software/list", rt.softwareHandler.ListPublic)
 	mux.HandleFunc("/api/v1/software/detail", rt.softwareHandler.DetailPublic)
 	mux.HandleFunc("/api/v1/package/local-download", rt.packageHandler.Download)
+	if rt.configHandler != nil {
+		mux.HandleFunc("/api/v1/portal/config", rt.configHandler.GetPublicConfig)
+	}
 
 	// 2. Internal Webhook Ingestion Endpoint (Protected by X-Internal-Secret)
 	if rt.syncHandler != nil {
