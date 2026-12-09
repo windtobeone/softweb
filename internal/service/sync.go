@@ -560,7 +560,7 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 	return list, total, nil
 }
 
-// Subscribe 开启软件自动同步订阅
+// Subscribe 开启软件自动同步订阅（keepVersions=0 表示跟随系统配置中心的全局保留数）
 func (s *SyncService) Subscribe(softwareID string, categoryID int64, keepVersions int) error {
 	if softwareID == "" {
 		return fmt.Errorf("software_id is required")
@@ -568,8 +568,11 @@ func (s *SyncService) Subscribe(softwareID string, categoryID int64, keepVersion
 	if categoryID <= 0 {
 		categoryID = 1
 	}
-	if keepVersions <= 0 {
-		keepVersions = 2
+	if keepVersions < 0 {
+		keepVersions = 0
+	}
+	if keepVersions > 100 {
+		keepVersions = 100
 	}
 
 	_, err := s.db.Exec(`

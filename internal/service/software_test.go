@@ -365,3 +365,58 @@ func TestPackageService_UploadAndCreate_InlineNewSoftwareAndEnsureIcon(t *testin
 	}
 }
 
+func TestSubscription_KeepVersionsInheritsGlobalAndPackageListSemVer(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	cfg := config.DefaultConfig()
+	cfg.Storage.RootDir = t.TempDir()
+	cfg.Sync.KeepVersionsDefault = 4
+
+	storageSvc := NewStorageService(cfg)
+	softwareSvc := NewSoftwareService(db, storageSvc, cfg)
+	pkgSvc := NewPackageService(db, storageSvc, softwareSvc)
+	syncSvc := NewSyncService(db, storageSvc, softwareSvc, cfg)
+
+	_, _ = db.Exec(`INSERT INTO tool_category (id, name, sort, status) VALUES (10, '办公工具', 1, 1)`)
+	_, _ = db.Exec(`INSERT INTO tool_sync_catalog (id, name, publisher, latest_version, os, source) VALUES ('demo.keep', 'KeepApp', 'Pub', '4.0.0', 'Windows', 'winget')`)
+
+	// 1. Subscribe with keep_versions=0 (follow global default = 4)
+	if err := syncSvc.Subscribe("demo.keep", 10, 0); err != nil {
+		t.Fatalf("Subscribe(0) failed: %v", err)
+	}
+	var dbKeep int
+	_ = db.QueryRow(`SELECT keep_versions FROM tool_sync_subscription WHERE software_id = 'demo.keep'`).Scan(&dbKeep)
+	if dbKeep != 0 {
+		t.Fatalf("expected keep_versions=0 stored for global inheritance, got %d", dbKeep)
+	}
+
+	_, _ = db.Exec(`INSERT INTO tool_software (id, category_id, name, latest_ver, status, source, source_software_id) VALUES (88, 10, 'KeepApp', '4.0.0', 1, 'winget', 'demo.keep')`)
+	for _, v := range []string{"1.0.0", "2.0.0", "3.0.0", "4.0.0", "5.0.0"} {
+		_, _ = db.Exec(`INSERT INTO tool_package (software_id, version, os, arch, size, size_bytes, sha256, local_file_path, local_file_name, file_status, tag_type, publish_time) VALUES (88, ?, 'Windows', 'x64', '1 B', 1, 'sha', ?, 'a.exe', 1, 1, '2026-12-09')`, v, "p_"+v+".exe")
+	}
+
+	// Global KeepVersionsDefault=4 should prune only 1.0.0, keeping 5.0.0..2.0.0
+	softwareSvc.PruneSupersededPackages(88)
+
+	pkgs, err := pkgSvc.List(88)
+	if err != nil {
+		t.Fatalf("PackageService.List failed: %v", err)
+	}
+	if len(pkgs) != 4 {
+		t.Fatalf("expected 4 retained versions inheriting global KeepVersionsDefault=4, got %d", len(pkgs))
+	}
+	if pkgs[0].Version != "5.0.0" || pkgs[3].Version != "2.0.0" {
+		t.Fatalf("expected SemVer descending order [5.0.0..2.0.0], got first=%s last=%s", pkgs[0].Version, pkgs[3].Version)
+	}
+
+	// SoftwareService.List should report TotalVersionsCount=4 and SourceSoftwareID='demo.keep'
+	swList, err := softwareSvc.List("", 0, false)
+	if err != nil || len(swList) != 1 {
+		t.Fatalf("SoftwareService.List failed: %v (len=%d)", err, len(swList))
+	}
+	if swList[0].TotalVersionsCount != 4 || swList[0].SourceSoftwareID != "demo.keep" {
+		t.Fatalf("expected TotalVersionsCount=4 and SourceSoftwareID='demo.keep', got %d / %q", swList[0].TotalVersionsCount, swList[0].SourceSoftwareID)
+	}
+}
+

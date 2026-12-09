@@ -111,6 +111,9 @@ func (s *PackageService) List(softwareID int64) ([]*model.Package, error) {
 		}
 		list = append(list, &p)
 	}
+	if softwareID > 0 && len(list) > 1 {
+		sortPackagesByVersionDesc(list)
+	}
 	return list, nil
 }
 

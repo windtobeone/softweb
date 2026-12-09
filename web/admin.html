@@ -612,6 +612,8 @@
           </div>
         </div>
 
+        <div id="packageRetentionBanner" class="mb-4 p-3 rounded flex items-center justify-between flex-wrap gap-2 text-xs" style="display: none; background: var(--bg-subtle); border: 1px solid var(--border-color); border-left: 4px solid var(--color-primary);"></div>
+
         <div class="table-container">
           <table>
             <thead>
@@ -1582,6 +1584,61 @@
     </div>
   </div>
 
+  <!-- Edit Package Modal -->
+  <div id="editPackageModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100010;">
+    <div class="modal-content" style="max-width: 44rem; width: 94%; border-radius: 1.15rem; padding: 2rem; box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12);">
+      <div class="flex items-center justify-between pb-3.5 mb-5 border-b" style="border-color: var(--border-color);">
+        <h3 class="text-lg font-bold" id="editPackageModalTitle">编辑版本包信息</h3>
+        <button class="btn btn-secondary btn-sm" style="border-radius: 0.5rem; padding: 0.25rem 0.6rem;" onclick="closeModal('editPackageModal')">✕</button>
+      </div>
+
+      <form id="editPackageForm" onsubmit="submitEditPackage(event)" class="flex flex-col gap-4" style="gap: 1.05rem;">
+        <input type="hidden" id="editPkgId">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="form-label font-semibold text-xs mb-1.5 block">版本号 *</label>
+            <input type="text" id="editPkgVersion" class="form-input w-full" required style="padding: 0.55rem 0.75rem;">
+          </div>
+          <div>
+            <label class="form-label font-semibold text-xs mb-1.5 block">版本状态 / 类型 *</label>
+            <select id="editPkgTagType" class="form-select w-full" style="padding: 0.55rem 0.75rem;">
+              <option value="1">1 - 稳定版 (推荐展示)</option>
+              <option value="2">2 - 测试版 (Beta)</option>
+              <option value="3">3 - 废弃版 (后台保留，前台隐藏)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label class="form-label font-semibold text-xs mb-1.5 block">适配系统 *</label>
+            <select id="editPkgOS" class="form-select w-full" style="padding: 0.55rem 0.75rem;" onchange="updateArchOptionsForOS(this.value, null, 'editPkgArch')">
+              <option value="Windows">Windows</option>
+              <option value="macOS">macOS</option>
+              <option value="Linux">Linux</option>
+              <option value="All">All 通用</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label font-semibold text-xs mb-1.5 block">硬件架构 *</label>
+            <select id="editPkgArch" class="form-select w-full" style="padding: 0.55rem 0.75rem;"></select>
+          </div>
+          <div>
+            <label class="form-label font-semibold text-xs mb-1.5 block">发布日期</label>
+            <input type="date" id="editPkgPublishTime" class="form-input w-full" style="padding: 0.55rem 0.75rem;">
+          </div>
+        </div>
+        <div>
+          <label class="form-label font-semibold text-xs mb-1.5 block">版本更新说明 (Changelog)</label>
+          <textarea id="editPkgChangelog" class="form-textarea w-full" rows="3" placeholder="版本变更说明..." style="padding: 0.55rem 0.75rem; line-height: 1.5;"></textarea>
+        </div>
+        <div class="flex justify-end pt-3" style="gap: 1rem; border-top: 1px solid var(--border-color); margin-top: 0.5rem;">
+          <button type="button" class="btn btn-secondary" style="min-width: 5.2rem; border-radius: 0.6rem; padding: 0.55rem 1.25rem;" onclick="closeModal('editPackageModal')">取消</button>
+          <button type="submit" class="btn btn-primary" style="min-width: 5.8rem; border-radius: 0.6rem; padding: 0.55rem 1.35rem; font-weight: 600;">保存修改</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Scan Local Files Modal -->
   <div id="scanLocalModal" class="modal-backdrop" style="display: none;">
     <div class="modal-content p-6" style="max-width: 62rem;">
@@ -1891,6 +1948,7 @@
     let adminCategories = [];
     let adminPackages = [];
     let adminNotices = [];
+    let adminRetentionConfig = { keepVersionsDefault: 3, displayVersionsLimit: 3 };
 
     function escapeHtml(str) {
       if (!str) return '';
@@ -1936,6 +1994,8 @@
       // Load all admin modules
       await Promise.all([
         loadStats(),
+        loadAdminRetentionConfig(),
+        loadSyncStatus(),
         loadAdminCategories(),
         initialTab !== 'software' ? loadAdminSoftwares() : Promise.resolve(),
         initialTab !== 'packages' ? loadAdminPackages() : Promise.resolve(),
@@ -2129,6 +2189,21 @@
       }
     }
 
+    async function loadAdminRetentionConfig() {
+      try {
+        const res = await fetchAPI('/api/v1/admin/config');
+        const c = res?.data;
+        if (c) {
+          adminRetentionConfig.keepVersionsDefault = Number(c.sync?.keep_versions_default) > 0 ? Number(c.sync.keep_versions_default) : 3;
+          const dl = c.portal?.display_versions_limit;
+          adminRetentionConfig.displayVersionsLimit = (dl !== undefined && dl !== null) ? Number(dl) : 3;
+          if (currentActiveTab === 'packages') renderAdminPackageTable();
+        }
+      } catch (e) {
+        console.warn('loadAdminRetentionConfig error:', e);
+      }
+    }
+
     // --- Software Management ---
     async function loadAdminSoftwares() {
       try {
@@ -2157,18 +2232,23 @@
           fallbackBadge;
 
         const ut = (sw.update_time && !sw.update_time.startsWith('0001')) ? sw.update_time.substring(0, 10) : '-';
+        const verCount = sw.total_versions_count || 0;
+        const verCellHtml = verCount > 0
+          ? `<div class="flex items-center gap-1.5 flex-wrap"><span class="badge badge-primary">${escapeHtml(sw.latest_ver || '-')}</span><button type="button" class="badge badge-info" style="cursor: pointer; border: none;" onclick="jumpToSoftwarePackages(${sw.id})" title="查看并管理该软件保留的 ${verCount} 个版本">${verCount} 版</button></div>`
+          : `<span class="badge badge-primary">${escapeHtml(sw.latest_ver || '-')}</span>`;
 
         tr.innerHTML = `
           <td>${sw.id}</td>
           <td>${iconTag}</td>
-          <td><b>${sw.name}</b></td>
-          <td><span class="badge badge-gray">${sw.category_name || '-'}</span></td>
-          <td><span class="badge badge-primary">${sw.latest_ver || '-'}</span></td>
+          <td><b>${escapeHtml(sw.name)}</b></td>
+          <td><span class="badge badge-gray">${escapeHtml(sw.category_name || '-')}</span></td>
+          <td>${verCellHtml}</td>
           <td>${sw.download_count}</td>
           <td>${sw.status === 1 ? '<span class="badge badge-success">正常展示</span>' : '<span class="badge badge-danger">已隐藏</span>'}</td>
           <td class="text-xs text-muted">${ut}</td>
           <td style="text-align: right; white-space: nowrap;">
             <div class="flex items-center justify-end gap-2">
+              <button class="btn btn-secondary btn-sm" onclick="jumpToSoftwarePackages(${sw.id})" title="查看并管理该软件的所有历史版本安装包">📦 版本(${verCount})</button>
               <button class="btn btn-primary btn-sm" onclick="openUploadPackageModal(${sw.id})" title="为该软件上传新版本安装包">📤 传新版</button>
               <button class="btn btn-secondary btn-sm" onclick="editSoftware(${sw.id})">编辑</button>
               <button class="btn btn-danger btn-sm" onclick="deleteSoftware(${sw.id})">删除</button>
@@ -2398,6 +2478,162 @@
     }
 
     // --- Package Management & Upload ---
+    async function jumpToSoftwarePackages(softwareId) {
+      await populateSoftwareSelects();
+      const filterSelect = document.getElementById('packageSoftwareFilter');
+      if (filterSelect) {
+        filterSelect.value = String(softwareId);
+      }
+      switchTab('packages', null, true, true);
+    }
+
+    function findSubscriptionForSoftware(sw) {
+      if (!sw) return null;
+      if (sw.source_software_id && subscribedMap.has(sw.source_software_id)) {
+        return subscribedMap.get(sw.source_software_id);
+      }
+      const lowerName = (sw.name || '').trim().toLowerCase();
+      if (!lowerName) return null;
+      for (const sub of subscribedMap.values()) {
+        if ((sub.software_name || '').trim().toLowerCase() === lowerName) {
+          return sub;
+        }
+      }
+      return null;
+    }
+
+    function compareVersionsDescJS(a, b) {
+      const parseParts = (v) => String(v || '').trim().replace(/^v/i, '').split(/[^a-zA-Z0-9]+/).filter(Boolean);
+      const pa = parseParts(a);
+      const pb = parseParts(b);
+      const len = Math.max(pa.length, pb.length);
+      for (let i = 0; i < len; i++) {
+        const x = pa[i] || '0';
+        const y = pb[i] || '0';
+        const nx = /^\d+$/.test(x) ? parseInt(x, 10) : NaN;
+        const ny = /^\d+$/.test(y) ? parseInt(y, 10) : NaN;
+        if (!Number.isNaN(nx) && !Number.isNaN(ny)) {
+          if (nx !== ny) return ny - nx;
+        } else if (x !== y) {
+          return y.localeCompare(x);
+        }
+      }
+      return 0;
+    }
+
+    function buildPackageLifecycleRankMap(packages) {
+      const grouped = new Map();
+      packages.forEach(p => {
+        if (p.file_status !== 1 || p.tag_type === 3) return;
+        if (!grouped.has(p.software_id)) grouped.set(p.software_id, []);
+        grouped.get(p.software_id).push(p);
+      });
+      const rankMap = new Map(); // softwareId -> Map(versionTrimmed -> 0-based rank)
+      grouped.forEach((list, swID) => {
+        const sorted = [...list].sort((a, b) => compareVersionsDescJS(a.version, b.version) || (a.tag_type - b.tag_type) || (b.id - a.id));
+        const verRank = new Map();
+        let idx = 0;
+        sorted.forEach(item => {
+          const v = (item.version || '').trim();
+          if (v && !verRank.has(v)) {
+            verRank.set(v, idx++);
+          }
+        });
+        rankMap.set(swID, verRank);
+      });
+      return rankMap;
+    }
+
+    function renderPackageRetentionBanner() {
+      const banner = document.getElementById('packageRetentionBanner');
+      if (!banner) return;
+      const filterVal = parseInt(document.getElementById('packageSoftwareFilter')?.value || '0', 10);
+      if (!filterVal || filterVal <= 0) {
+        banner.style.display = 'none';
+        banner.innerHTML = '';
+        return;
+      }
+
+      const sw = adminSoftwares.find(s => s.id === filterVal);
+      const distinctAll = new Set(adminPackages.map(p => (p.version || '').trim()).filter(Boolean));
+      const distinctActive = new Set(adminPackages.filter(p => p.file_status === 1 && p.tag_type !== 3).map(p => (p.version || '').trim()).filter(Boolean));
+      const globalKeep = adminRetentionConfig.keepVersionsDefault || 3;
+      const displayLimit = adminRetentionConfig.displayVersionsLimit ?? 3;
+      const sub = findSubscriptionForSoftware(sw);
+
+      let keepText = `保留上限 <b>${globalKeep}</b> 个版本（全局默认）`;
+      let actionHtml = `<button type="button" class="btn btn-secondary btn-sm" onclick="switchTab('config', null, false, true); switchConfigSubTab('sync', false);">⚙️ 修改全局默认</button>`;
+      if (sub) {
+        if (sub.keep_versions > 0) {
+          keepText = `保留上限 <b>${sub.keep_versions}</b> 个版本（订阅独立设置）`;
+        } else {
+          keepText = `保留上限 <b>${globalKeep}</b> 个版本（订阅继承全局默认）`;
+        }
+        actionHtml = `
+          <div class="flex items-center gap-2">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="editSubscriptionKeepVersions('${escapeHtml(sub.software_id)}')">🎚️ 调整此软件保留数</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openUploadPackageModal(${filterVal})">📤 传新版</button>
+          </div>
+        `;
+      } else {
+        actionHtml = `
+          <div class="flex items-center gap-2">
+            ${actionHtml}
+            <button type="button" class="btn btn-primary btn-sm" onclick="openUploadPackageModal(${filterVal})">📤 传新版</button>
+          </div>
+        `;
+      }
+
+      const displayText = displayLimit === 0 ? '展示<b>全部</b>可用版本' : `前台展示最新 <b>${displayLimit}</b> 个版本`;
+      banner.innerHTML = `
+        <div class="flex items-center gap-3 flex-wrap">
+          <span>📦 <b>${escapeHtml(sw ? sw.name : '软件#' + filterVal)}</b></span>
+          <span>当前保留 <b>${distinctAll.size}</b> 个版本号（其中可用 <b>${distinctActive.size}</b> 个 / 共 <b>${adminPackages.length}</b> 个安装包）</span>
+          <span>&bull;</span>
+          <span>${keepText}</span>
+          <span>&bull;</span>
+          <span>${displayText}</span>
+        </div>
+        ${actionHtml}
+      `;
+      banner.style.display = 'flex';
+    }
+
+    async function editSubscriptionKeepVersions(sourceSoftwareId) {
+      const sub = subscribedMap.get(sourceSoftwareId);
+      if (!sub) return;
+      const raw = await showPrompt({
+        title: `调整「${sub.software_name || sourceSoftwareId}」版本保留数`,
+        placeholder: '输入 0 表示跟随系统全局默认，或输入 1~100 指定独立保留数',
+        defaultValue: String(sub.keep_versions || 0),
+        tip: `💡 当前系统全局默认保留数为 ${adminRetentionConfig.keepVersionsDefault || 3} 个版本；填 0 可恢复跟随全局。`,
+        confirmText: '保存策略',
+        icon: '🎚️'
+      });
+      if (raw === null || raw === undefined || raw.trim() === '') return;
+      const val = parseInt(raw.trim(), 10);
+      if (Number.isNaN(val) || val < 0 || val > 100) {
+        showToast('请输入 0~100 之间的整数（0 表示跟随全局默认）', 'error');
+        return;
+      }
+      try {
+        await fetchAPI('/api/v1/admin/sync/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            software_id: sourceSoftwareId,
+            category_id: sub.category_id || 1,
+            keep_versions: val
+          })
+        });
+        showToast(val === 0 ? '已恢复为跟随系统全局保留数' : `已设置该软件独立保留 ${val} 个版本`, 'success');
+        await loadSyncStatus();
+        renderPackageRetentionBanner();
+      } catch (err) {
+        showToast('更新保留策略失败: ' + err.message, 'error');
+      }
+    }
+
     async function loadAdminPackages() {
       const swId = document.getElementById('packageSoftwareFilter').value;
       try {
@@ -2492,6 +2728,7 @@
     }
 
     function renderAdminPackageTable() {
+      renderPackageRetentionBanner();
       const tbody = document.getElementById('adminPackageTableBody');
       tbody.innerHTML = '';
 
@@ -2505,26 +2742,45 @@
         return;
       }
 
+      const rankMap = buildPackageLifecycleRankMap(adminPackages);
+      const displayLimit = adminRetentionConfig.displayVersionsLimit ?? 3;
+
       adminPackages.forEach(pkg => {
         const tr = document.createElement('tr');
         const shortSHA = pkg.sha256 ? `${pkg.sha256.substring(0, 8)}...${pkg.sha256.substring(pkg.sha256.length - 6)}` : '-';
         const tagBadgeHtml = (pkg.tag_type && pkg.tag_type > 1) ? ` ${getTagBadge(pkg.tag_type)}` : '';
 
+        let lifecycleBadgeHtml = '';
+        if (pkg.tag_type === 3) {
+          lifecycleBadgeHtml = ` <span class="badge badge-danger" style="font-size:0.68rem;">前台隐藏</span>`;
+        } else if (pkg.file_status === 1) {
+          const swRanks = rankMap.get(pkg.software_id);
+          const rank = swRanks ? swRanks.get((pkg.version || '').trim()) : undefined;
+          if (rank === 0) {
+            lifecycleBadgeHtml = ` <span class="badge badge-success" style="font-size:0.68rem;">当前最新</span>`;
+          } else if (rank !== undefined && (displayLimit === 0 || rank < displayLimit)) {
+            lifecycleBadgeHtml = ` <span class="badge badge-info" style="font-size:0.68rem;">前台可见</span>`;
+          } else if (rank !== undefined) {
+            lifecycleBadgeHtml = ` <span class="badge badge-gray" style="font-size:0.68rem;" title="已保留在后台历史库中，超出前台展示数量上限">历史归档</span>`;
+          }
+        }
+
         tr.innerHTML = `
           <td style="text-align: center;"><input type="checkbox" class="pkg-checkbox" value="${pkg.id}" onchange="updateSelectedPackageCount()"></td>
           <td><code>#${pkg.id}</code></td>
-          <td><b class="text-truncate" style="max-width: 160px; display: inline-block;" title="${pkg.software_name || ''}">${pkg.software_name || '软件#'+pkg.software_id}</b></td>
-          <td><b class="text-primary font-mono">${pkg.version}</b>${tagBadgeHtml}</td>
-          <td style="text-align: center;"><span class="badge badge-gray font-mono text-xs" style="white-space: nowrap;">${pkg.os} / ${pkg.arch}</span></td>
-          <td style="text-align: center; font-weight: 500; white-space: nowrap;">${pkg.size}</td>
+          <td><b class="text-truncate" style="max-width: 160px; display: inline-block;" title="${escapeHtml(pkg.software_name || '')}">${escapeHtml(pkg.software_name || '软件#'+pkg.software_id)}</b></td>
+          <td><div class="flex items-center gap-1 flex-wrap"><b class="text-primary font-mono">${escapeHtml(pkg.version)}</b>${tagBadgeHtml}${lifecycleBadgeHtml}</div></td>
+          <td style="text-align: center;"><span class="badge badge-gray font-mono text-xs" style="white-space: nowrap;">${escapeHtml(pkg.os)} / ${escapeHtml(pkg.arch)}</span></td>
+          <td style="text-align: center; font-weight: 500; white-space: nowrap;">${escapeHtml(pkg.size)}</td>
           <td style="text-align: center; white-space: nowrap;">${getFileStatusBadge(pkg.file_status)}</td>
           <td>
-            <button class="btn btn-secondary btn-sm font-mono text-xs" onclick="copySHA256('${pkg.sha256}', this)" title="点击复制完整哈希: ${pkg.sha256}" style="white-space: nowrap;">
+            <button class="btn btn-secondary btn-sm font-mono text-xs" onclick="copySHA256('${escapeHtml(pkg.sha256)}', this)" title="点击复制完整哈希: ${escapeHtml(pkg.sha256)}" style="white-space: nowrap;">
               📋 ${shortSHA}
             </button>
           </td>
-          <td style="text-align: right;">
+          <td style="text-align: right; white-space: nowrap;">
             <div class="flex items-center justify-end gap-1">
+              <button class="btn btn-secondary btn-sm" onclick="openEditPackageModal(${pkg.id})" title="编辑版本信息 / 切换废弃隐藏">✏️ 编辑</button>
               <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-secondary btn-sm" title="下载安装包">📥 下载</a>
               <button class="btn btn-secondary btn-sm" onclick="checkSinglePackageFile(${pkg.id})" title="单文件完整性检测">🔍 体检</button>
               <button class="btn btn-danger btn-sm" onclick="deletePackage(${pkg.id})" title="删除此版本包">🗑️</button>
@@ -2533,6 +2789,55 @@
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    function openEditPackageModal(pkgId) {
+      const pkg = adminPackages.find(p => p.id === pkgId);
+      if (!pkg) return;
+      document.getElementById('editPkgId').value = pkg.id;
+      document.getElementById('editPackageModalTitle').innerText = `编辑版本包 · ${pkg.software_name || '软件#' + pkg.software_id}`;
+      document.getElementById('editPkgVersion').value = pkg.version || '';
+      document.getElementById('editPkgTagType').value = String(pkg.tag_type || 1);
+
+      const osSel = document.getElementById('editPkgOS');
+      const matchedOS = ['Windows', 'macOS', 'Linux', 'All'].find(o => o.toLowerCase() === (pkg.os || '').toLowerCase()) || 'Windows';
+      if (osSel) osSel.value = matchedOS;
+      updateArchOptionsForOS(matchedOS, pkg.arch || 'x64', 'editPkgArch');
+
+      document.getElementById('editPkgPublishTime').value = (pkg.publish_time || '').substring(0, 10);
+      document.getElementById('editPkgChangelog').value = pkg.changelog || '';
+      document.getElementById('editPackageModal').style.display = 'flex';
+    }
+
+    async function submitEditPackage(e) {
+      e.preventDefault();
+      const id = parseInt(document.getElementById('editPkgId').value, 10);
+      const payload = {
+        id: id,
+        version: document.getElementById('editPkgVersion').value.trim(),
+        os: document.getElementById('editPkgOS').value,
+        arch: document.getElementById('editPkgArch').value,
+        tag_type: parseInt(document.getElementById('editPkgTagType').value, 10) || 1,
+        publish_time: document.getElementById('editPkgPublishTime').value,
+        changelog: document.getElementById('editPkgChangelog').value
+      };
+      if (!id || !payload.version) {
+        showToast('版本号不能为空', 'warning');
+        return;
+      }
+      try {
+        await fetchAPI('/api/v1/package', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        showToast('版本包信息已更新', 'success');
+        closeModal('editPackageModal');
+        await loadAdminPackages();
+        await loadAdminSoftwares();
+      } catch (err) {
+        showToast('更新失败: ' + err.message, 'error');
+      }
     }
 
 
@@ -2563,8 +2868,8 @@
       ]
     };
 
-    function updateArchOptionsForOS(os, selectedArch = null) {
-      const archSelect = document.getElementById('pkgFormArch');
+    function updateArchOptionsForOS(os, selectedArch = null, targetSelectId = 'pkgFormArch') {
+      const archSelect = document.getElementById(targetSelectId);
       if (!archSelect) return;
 
       const list = OS_ARCH_MAP[os] || OS_ARCH_MAP['Windows'];
@@ -4728,7 +5033,7 @@
           await fetchAPI('/api/v1/admin/sync/subscribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ software_id: id, category_id: 1, keep_versions: 2 })
+            body: JSON.stringify({ software_id: id, category_id: 1, keep_versions: 0 })
           });
           successCount++;
         } catch (_) {}
@@ -4758,7 +5063,7 @@
             body: JSON.stringify({
               software_id: softwareId,
               category_id: 1,
-              keep_versions: 2
+              keep_versions: 0
             })
           });
           showToast(`已成功订阅软件 [${softwareId}]`, 'success');
@@ -6004,6 +6309,8 @@
         });
 
         showToast(res.msg || '系统配置已保存并立即生效！', 'success');
+        adminRetentionConfig.keepVersionsDefault = keepVersions;
+        adminRetentionConfig.displayVersionsLimit = displayVersionsLimit;
         await refreshSourceFiltersUI();
       } catch (err) {
         showToast('保存配置失败: ' + err.message, 'error');

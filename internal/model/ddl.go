@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS tool_sync_subscription (
     software_id VARCHAR(100) PRIMARY KEY,
     enabled TINYINT NOT NULL DEFAULT 1,
     category_id INTEGER NOT NULL DEFAULT 1,
-    keep_versions INTEGER NOT NULL DEFAULT 2,
+    keep_versions INTEGER NOT NULL DEFAULT 0,
     last_sync_time DATETIME,
     last_sync_status VARCHAR(20) DEFAULT 'PENDING',
     error_msg TEXT DEFAULT '',

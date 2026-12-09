@@ -42,7 +42,7 @@ func NewSoftwareService(db *database.DB, storage *StorageService, cfgs ...*confi
 func (s *SoftwareService) List(keyword string, categoryID int64, onlyActive bool) ([]*model.Software, error) {
 	query := `
 		SELECT s.id, s.category_id, c.name as category_name, s.name, s.icon, s.desc, 
-		       s.latest_ver, s.download_count, s.remark, s.status, s.update_time
+		       s.latest_ver, s.download_count, s.remark, s.status, COALESCE(s.source, ''), COALESCE(s.source_software_id, ''), s.update_time
 		FROM tool_software s
 		LEFT JOIN tool_category c ON s.category_id = c.id
 		WHERE 1=1
@@ -86,7 +86,7 @@ func (s *SoftwareService) List(keyword string, categoryID int64, onlyActive bool
 
 		err := rows.Scan(
 			&sw.ID, &sw.CategoryID, &catName, &sw.Name, &sw.Icon, &sw.Desc,
-			&sw.LatestVer, &sw.DownloadCount, &sw.Remark, &sw.Status, &updateTimeStr,
+			&sw.LatestVer, &sw.DownloadCount, &sw.Remark, &sw.Status, &sw.Source, &sw.SourceSoftwareID, &updateTimeStr,
 		)
 		if err != nil {
 			return nil, err
@@ -133,7 +133,7 @@ func (s *SoftwareService) populatePackageSummaries(list []*model.Software, onlyA
 	}
 
 	query := fmt.Sprintf(`
-		SELECT software_id, os, size
+		SELECT software_id, os, size, version
 		FROM tool_package
 		WHERE software_id IN (%s)
 	`, strings.Join(placeholders, ","))
@@ -149,10 +149,11 @@ func (s *SoftwareService) populatePackageSummaries(list []*model.Software, onlyA
 	defer rows.Close()
 
 	seenPlatforms := make(map[int64]map[string]bool, len(list))
+	seenVersions := make(map[int64]map[string]bool, len(list))
 	for rows.Next() {
 		var swID int64
-		var osVal, sizeVal string
-		if err := rows.Scan(&swID, &osVal, &sizeVal); err != nil {
+		var osVal, sizeVal, verVal string
+		if err := rows.Scan(&swID, &osVal, &sizeVal, &verVal); err != nil {
 			return err
 		}
 		sw := swMap[swID]
@@ -169,6 +170,15 @@ func (s *SoftwareService) populatePackageSummaries(list []*model.Software, onlyA
 		if !seenPlatforms[swID][plat] {
 			seenPlatforms[swID][plat] = true
 			sw.Platforms = append(sw.Platforms, plat)
+		}
+		if trimmedVer := strings.TrimSpace(verVal); trimmedVer != "" {
+			if seenVersions[swID] == nil {
+				seenVersions[swID] = make(map[string]bool)
+			}
+			if !seenVersions[swID][trimmedVer] {
+				seenVersions[swID][trimmedVer] = true
+				sw.TotalVersionsCount++
+			}
 		}
 	}
 
