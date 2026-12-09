@@ -375,6 +375,17 @@
       border-color: var(--color-primary);
       font-weight: 600;
     }
+    .config-shell {
+      max-width: 58rem;
+    }
+    .form-input-compact {
+      width: 7.5rem !important;
+      max-width: 100%;
+    }
+    .form-input-medium {
+      width: 100%;
+      max-width: 28rem;
+    }
     .admin-content-panel {
       flex: 1 1 0%;
       min-width: 0;
@@ -1091,6 +1102,7 @@
 
       <!-- Tab 8: 系统配置中心 -->
       <div id="tab-config" class="tab-content" style="display: none;">
+        <div class="config-shell">
         <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
           <div>
             <h3 class="text-lg font-bold">⚙️ 系统运行与数据源配置中心</h3>
@@ -1098,7 +1110,7 @@
           </div>
           <div class="flex items-center gap-2">
             <button type="button" class="btn btn-secondary btn-sm" onclick="loadSystemConfig()">🔄 重新载入</button>
-            <button type="button" class="btn btn-primary" onclick="saveSystemConfig(event)">💾 保存并应用配置</button>
+            <button type="submit" form="systemConfigForm" class="btn btn-primary">💾 保存并应用配置</button>
           </div>
         </div>
 
@@ -1116,10 +1128,10 @@
             <h4 class="text-base font-bold mb-3 flex items-center gap-2">
               <span>⏰</span> 自动化同步与调度设置
             </h4>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="md:col-span-2" style="grid-column: 1 / -1;">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div style="grid-column: 1 / -1;">
                 <label class="form-label font-semibold">自动检查软件更新频率</label>
-                <div class="p-3.5 rounded flex flex-col gap-3" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 0.65rem;">
+                <div class="p-3.5 rounded flex flex-col gap-3" style="max-width: 46rem; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 0.65rem;">
                   <div class="flex items-center gap-3 flex-wrap">
                     <select id="cfgCronMode" class="form-select" style="width: auto; min-width: 11.5rem;" onchange="onCronModeChange()">
                       <option value="daily">每天固定时间检查</option>
@@ -1175,8 +1187,8 @@
                     </div>
 
                     <!-- 高级自定义 -->
-                    <div id="cfgCronCustomWrap" class="flex items-center gap-2 flex-1" style="display: none; min-width: 14rem;">
-                      <input type="text" id="cfgSyncCron" class="form-input font-mono" value="0 2 * * *" placeholder="0 2 * * *" oninput="updateCronHumanPreview()">
+                    <div id="cfgCronCustomWrap" class="flex items-center gap-2" style="display: none;">
+                      <input type="text" id="cfgSyncCron" class="form-input font-mono" style="width: 14rem; max-width: 100%;" value="0 2 * * *" placeholder="0 2 * * *" oninput="updateCronHumanPreview()">
                     </div>
                   </div>
 
@@ -1188,21 +1200,27 @@
               </div>
 
               <div>
-                <label class="form-label font-semibold">最大下载并发协程数</label>
-                <input type="number" id="cfgSyncConcurrency" class="form-input" min="1" max="10" placeholder="3" required>
-                <span class="text-xs text-muted">建议 3~5 并发，防止抢占局域网出口带宽或触发源站频控</span>
+                <label class="form-label font-semibold" for="cfgSyncConcurrency">最大下载并发协程数</label>
+                <div class="flex items-center gap-2">
+                  <input type="number" id="cfgSyncConcurrency" class="form-input form-input-compact" min="1" max="10" placeholder="3" required>
+                  <span class="text-sm text-muted">个并发</span>
+                </div>
+                <span class="text-xs text-muted mt-1 block">建议 3~5 并发，防止抢占局域网出口带宽或触发源站频控</span>
               </div>
 
               <div>
-                <label class="form-label font-semibold">历史版本默认保留数</label>
-                <input type="number" id="cfgSyncKeepVersions" class="form-input" min="1" max="100" placeholder="3" required>
-                <span class="text-xs text-muted">每个软件后端物理保留的最大独立版本号数（支持 1~100，如设为 10），超出自动淘汰老旧版本</span>
+                <label class="form-label font-semibold" for="cfgSyncKeepVersions">历史版本默认保留数</label>
+                <div class="flex items-center gap-2">
+                  <input type="number" id="cfgSyncKeepVersions" class="form-input form-input-compact" min="1" max="100" placeholder="3" required>
+                  <span class="text-sm text-muted">个版本</span>
+                </div>
+                <span class="text-xs text-muted mt-1 block">每个软件后端物理保留的最大独立版本号数（1~100），超出自动淘汰老旧版本</span>
               </div>
 
-              <div>
-                <label class="form-label font-semibold">网络代理配置 (可选)</label>
-                <input type="text" id="cfgSyncProxy" class="form-input font-mono" placeholder="如 http://127.0.0.1:7890，留空表示直连">
-                <span class="text-xs text-muted">用于拉取 GitHub Winget 或海外源时的可选代理</span>
+              <div style="grid-column: 1 / -1;">
+                <label class="form-label font-semibold" for="cfgSyncProxy">网络代理配置 (可选)</label>
+                <input type="text" id="cfgSyncProxy" class="form-input font-mono form-input-medium" placeholder="如 http://127.0.0.1:7890，留空表示直连">
+                <span class="text-xs text-muted mt-1 block">用于拉取 GitHub Winget 或海外源时的可选代理</span>
               </div>
             </div>
           </div>
@@ -1212,7 +1230,7 @@
             <h4 class="text-base font-bold mb-3 flex items-center gap-2">
               <span>🌐</span> 多平台官方数据源启闭开关
             </h4>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div class="flex items-center justify-between p-3 rounded" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
                 <div>
                   <div class="font-bold text-sm">360 软件宝库 (360Soft)</div>
@@ -1280,12 +1298,13 @@
             </div>
 
             <div class="mt-4 pt-4" style="border-top: 1px solid var(--border-color);">
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-                <div>
-                  <label class="form-label font-semibold" for="cfgPortalDisplayVersions">前台详情页展示版本数</label>
-                  <input type="number" id="cfgPortalDisplayVersions" class="form-input" min="0" max="100" placeholder="3" required>
-                  <span class="text-xs text-muted">按版本号从新到旧依次展示最新 N 个版本供用户选择下载（例如后台保留 10 个、前台展示最新 3 个；填 0 表示展示全部）</span>
+              <div>
+                <label class="form-label font-semibold" for="cfgPortalDisplayVersions">前台详情页展示版本数</label>
+                <div class="flex items-center gap-2">
+                  <input type="number" id="cfgPortalDisplayVersions" class="form-input form-input-compact" min="0" max="100" placeholder="3" required>
+                  <span class="text-sm text-muted">个最新版本</span>
                 </div>
+                <span class="text-xs text-muted mt-1 block">按版本号从新到旧依次展示最新 N 个版本供用户选择下载（例如后台保留 10 个、前台展示最新 3 个；填 0 表示展示全部）</span>
               </div>
             </div>
           </div>
@@ -1295,26 +1314,23 @@
             <h4 class="text-base font-bold mb-3 flex items-center gap-2">
               <span>🔔</span> 异常告警与自动化推送 Webhook
             </h4>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="flex flex-col gap-4">
               <div>
-                <label class="form-label font-semibold">企业微信群机器人 Webhook</label>
-                <input type="url" id="cfgNotifyWeCom" class="form-input font-mono" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
-                <span class="text-xs text-muted">同步失败或异常时自动向企业微信群推送告警卡片</span>
+                <label class="form-label font-semibold" for="cfgNotifyWeCom">企业微信群机器人 Webhook</label>
+                <input type="url" id="cfgNotifyWeCom" class="form-input font-mono form-input-medium" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
+                <span class="text-xs text-muted mt-1 block">同步失败或异常时自动向企业微信群推送告警卡片</span>
               </div>
 
               <div>
-                <label class="form-label font-semibold">钉钉群机器人 Webhook</label>
-                <input type="url" id="cfgNotifyDingTalk" class="form-input font-mono" placeholder="https://oapi.dingtalk.com/robot/send?access_token=...">
-                <span class="text-xs text-muted">同步失败或异常时自动向钉钉群推送通知</span>
+                <label class="form-label font-semibold" for="cfgNotifyDingTalk">钉钉群机器人 Webhook</label>
+                <input type="url" id="cfgNotifyDingTalk" class="form-input font-mono form-input-medium" placeholder="https://oapi.dingtalk.com/robot/send?access_token=...">
+                <span class="text-xs text-muted mt-1 block">同步失败或异常时自动向钉钉群推送通知</span>
               </div>
             </div>
           </div>
 
-          <div class="flex items-center justify-end gap-3">
-            <button type="submit" class="btn btn-primary">💾 保存并立即生效配置</button>
-          </div>
-
         </form>
+        </div>
       </div>
 
       </section>
@@ -1586,11 +1602,11 @@
         </div>
         <div>
           <label class="form-label">展示排序权重 (越小越靠前)</label>
-          <input type="number" id="catFormSort" class="form-input" value="0">
+          <input type="number" id="catFormSort" class="form-input form-input-compact" value="0">
         </div>
         <div>
           <label class="form-label">状态</label>
-          <select id="catFormStatus" class="form-select">
+          <select id="catFormStatus" class="form-select" style="width: 12rem; max-width: 100%;">
             <option value="1">1 - 启用</option>
             <option value="0">0 - 禁用</option>
           </select>
