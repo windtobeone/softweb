@@ -194,6 +194,11 @@ func (c *Config) Save() error {
 	if path == "" {
 		path = "config.yaml"
 	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return err
+		}
+	}
 	data, err := yaml.Marshal(c)
 	if err != nil {
 		return err
@@ -227,6 +232,20 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if trustProxy := os.Getenv("SOFTWEB_TRUST_PROXY"); trustProxy != "" {
 		cfg.Server.TrustProxyHeaders = strings.ToLower(trustProxy) == "true" || trustProxy == "1"
+	}
+	if cidrs := os.Getenv("SOFTWEB_ALLOWED_CIDRS"); cidrs != "" {
+		var parsed []string
+		for _, item := range strings.Split(cidrs, ",") {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				parsed = append(parsed, trimmed)
+			}
+		}
+		if len(parsed) > 0 {
+			cfg.Server.AllowedCIDRs = parsed
+		}
+	}
+	if wingetAPI := os.Getenv("SOFTWEB_WINGET_API_URL"); wingetAPI != "" {
+		cfg.Sources.Winget.APIURL = strings.TrimSpace(wingetAPI)
 	}
 	if user := os.Getenv("SOFTWEB_ADMIN_USER"); user != "" {
 		cfg.Auth.AdminUser = user

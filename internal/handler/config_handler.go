@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"softweb/internal/config"
@@ -160,6 +161,12 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	targetConfigPath := h.configPath
 	if targetConfigPath == "" {
 		targetConfigPath = "config.yaml"
+	}
+	if dir := filepath.Dir(targetConfigPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			ServerError(w, "failed to create config directory: "+err.Error())
+			return
+		}
 	}
 
 	if err := os.WriteFile(targetConfigPath, yamlBytes, 0644); err != nil {

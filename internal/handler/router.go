@@ -63,6 +63,12 @@ func (rt *Router) Setup() http.Handler {
 	mux := http.NewServeMux()
 
 	// 1. Public API Endpoints
+	healthHandler := func(w http.ResponseWriter, r *http.Request) {
+		Success(w, map[string]string{"status": "ok"})
+	}
+	mux.HandleFunc("/api/v1/health", healthHandler)
+	mux.HandleFunc("/healthz", healthHandler)
+
 	mux.HandleFunc("/api/v1/auth/login", rt.authHandler.Login)
 	mux.HandleFunc("/api/v1/auth/logout", rt.authHandler.Logout)
 	mux.HandleFunc("/api/v1/auth/me", rt.authHandler.CheckAuth)

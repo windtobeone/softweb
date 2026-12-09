@@ -1,19 +1,17 @@
 # ==============================================================================
-# 阶段 1: 纯 Go 原生静态编译环境 (零 CGO，纯静态可执行文件)
+# Stage 1: Pure Go static build (CGO_ENABLED=0, embedded web assets)
 # ==============================================================================
 FROM golang:1.23-alpine AS builder
 WORKDIR /src
 
-# 利用 Docker 构建缓存优化依赖下载
 COPY go.mod go.sum ./
 RUN go mod download
 
-# 复制全量源码并编译
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /bin/winget-builder ./cmd/winget-builder
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /bin/softweb ./cmd/server
 
 # ==============================================================================
-# 阶段 2: 生产环境纯净极简运行镜像 (包含 git 增量解析与 ca-certificates 信任链)
+# Stage 2: Minimal Alpine runtime (with git for Winget fallback & ca-certificates)
 # ==============================================================================
 FROM alpine:latest
 WORKDIR /app
@@ -21,7 +19,12 @@ WORKDIR /app
 RUN apk add --no-cache git ca-certificates tzdata curl
 ENV TZ=Asia/Shanghai
 
-COPY --from=builder /bin/winget-builder /app/winget-builder
+COPY --from=builder /bin/softweb /app/softweb
+COPY config.yaml /app/config.default.yaml
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod +x /app/softweb /app/docker-entrypoint.sh
 
-EXPOSE 8089
-ENTRYPOINT ["/app/winget-builder"]
+EXPOSE 8080
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["-config", "/app/config/config.yaml"]
+

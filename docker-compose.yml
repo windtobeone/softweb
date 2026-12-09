@@ -1,0 +1,30 @@
+name: softweb
+
+services:
+  softweb:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: softweb
+    restart: unless-stopped
+    ports:
+      - "18081:8080"
+    environment:
+      - TZ=Asia/Shanghai
+      - SOFTWEB_LOG_STDOUT=true
+      - SOFTWEB_SERVER_HOST=0.0.0.0
+      - SOFTWEB_SERVER_PORT=8080
+      - SOFTWEB_TRUST_PROXY=false
+      - SOFTWEB_STORAGE_ROOT=/app/storage/local-software-files
+      - SOFTWEB_INCOMING_DIR=/app/storage/incoming
+      - SOFTWEB_DB_PATH=/app/storage/db/soft.db
+    volumes:
+      - ./data/config:/app/config
+      - ./data/storage:/app/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+

@@ -68,9 +68,20 @@ func (p *program) Stop(s service.Service) error {
 	return nil
 }
 
+func isContainerStdoutMode() bool {
+	if v := os.Getenv("SOFTWEB_LOG_STDOUT"); v == "true" || v == "1" {
+		return true
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return true
+	}
+	return false
+}
+
 func (p *program) run() {
-	// 若作为后台 Windows/Linux 服务静默运行，自动将日志写入 logs/softweb.log
-	if !service.Interactive() {
+	// 容器环境下保留日志输出到 stdout 以便 docker logs 采集；
+	// 仅在非容器后台守护模式下将日志写入 logs/softweb.log
+	if !service.Interactive() && !isContainerStdoutMode() {
 		_ = os.MkdirAll("logs", 0755)
 		logFile, err := os.OpenFile(filepath.Join("logs", "softweb.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 		if err == nil {

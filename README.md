@@ -23,23 +23,30 @@
 ## 📁 目录结构
 
 ```text
-D:/dev/
+softweb/
 ├── cmd/
-│   └── server/
-│       └── main.go              # 程序主入口与服务启动
-├── config.yaml                  # 系统配置文件
+│   ├── server/
+│   │   └── main.go              # 主服务入口 (Web 门户 + 内置自动化同步引擎)
+│   └── soft-sync/
+│       └── main.go              # 独立 CLI 同步工具 (支持 --run-once / --sync-catalog)
+├── config.yaml                  # 默认系统配置模板
+├── Dockerfile                   # 多阶段纯静态 Linux 容器镜像构建
+├── docker-compose.yml           # Linux 容器化编排 (18081 -> 8080, 纯内网直连)
 ├── go.mod                       # Go 模块定义
 ├── internal/
-│   ├── config/                  # 配置加载与环境变量解析
-│   ├── database/                # SQLite 数据库初始化与自动迁移、初始数据填充
-│   ├── handler/                 # HTTP 接口控制器 (RESTful /api/v1)
+│   ├── bus/                     # 事件总线
+│   ├── config/                  # 配置加载与环境变量覆盖
+│   ├── coordinator/             # 同步任务协调器
+│   ├── database/                # SQLite 初始化、迁移与 FTS5 索引
+│   ├── downloader/              # 断点续传下载器与进度追踪
+│   ├── fetcher/                 # 多源获取器 (winget / brew_cask / qq_soft / soft360)
+│   ├── handler/                 # HTTP 接口控制器 (/api/v1)
 │   ├── middleware/              # IP 白名单拦截、管理员鉴权、请求日志
-│   ├── model/                   # 4张核心数据表模型与 DDL 定义
-│   └── service/                 # 业务逻辑层 (文件流、SHA256、健康检测等)
-├── storage/                     # 本地磁盘文件存储区 (运行后自动创建)
-│   ├── db/                      # SQLite 数据文件 (soft.db)
-│   ├── icons/                   # 自定义软件图标
-│   └── local-software-files/    # 分级软件安装包
+│   ├── model/                   # 核心数据表模型与 DDL 定义
+│   ├── parser/                  # 清单解析与 SemVer 版本过滤
+│   ├── scheduler/               # Cron 定时调度器
+│   ├── service/                 # 业务逻辑层 (文件流、SHA256、健康检测等)
+│   └── storage/                 # 物理文件归档与版本保留清理
 └── web/                         # 前端纯离线静态文件 (go:embed 内嵌)
     ├── embed.go
     ├── index.html               # 前台首页 (卡片展示、分类检索、公告)
@@ -53,29 +60,39 @@ D:/dev/
 
 ---
 
-## 🚀 快速启动与编译
+## 🐳 Linux Docker 容器化部署 (推荐)
 
-### 1. 本地运行 (需 Go 1.21+)
+> 说明：`winget-builder` 已彻底解耦为独立项目；`SoftWeb` 仅通过 `config.yaml` 中的 `sources.winget.api_url`（可选外部 HTTP Gzip JSON 聚合源，留空则回退本地 Git）与之对接。
+
+### 1. 一键构建并启动
 
 ```bash
-# 下载依赖
-go mod tidy
+docker compose up -d --build
+```
 
-# 启动服务 (默认端口 8080)
-go run cmd/server/main.go
+- **宿主机访问地址**：`http://<内网IP>:18081`
+- **管理控制台**：`http://<内网IP>:18081/admin.html`（默认账号 `admin` / 密码 `111111`，请登录后尽快修改）
+- **健康探针**：`GET http://127.0.0.1:18081/api/v1/health`
+- **持久化目录**：
+  - `./data/config` -> `/app/config`（首次启动自动初始化 `config.yaml`，后台改密/改配置持久保存）
+  - `./data/storage` -> `/app/storage`（包含 SQLite 数据库、安装包归档、临时目录、图标与缓存）
+
+---
+
+## 🚀 本地源码运行与编译
+
+### 1. 本地运行 (需 Go 1.23+)
+
+```bash
+go mod tidy
+go run ./cmd/server -config config.yaml
 ```
 
 ### 2. 编译单二进制可执行文件
 
 ```bash
-# 编译 Windows 单文件 (.exe)
-go build -ldflags="-s -w" -o softweb.exe ./cmd/server
-
-# 无 CGO 交叉编译 Linux 64位单文件
-SET CGO_ENABLED=0
-SET GOOS=linux
-SET GOARCH=amd64
-go build -ldflags="-s -w" -o softweb-linux ./cmd/server
+# 无 CGO 编译 Linux 64 位单文件
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o softweb ./cmd/server
 ```
 
 ---
@@ -85,12 +102,13 @@ go build -ldflags="-s -w" -o softweb-linux ./cmd/server
 - **前台门户**：`http://localhost:8080`
 - **管理控制台**：`http://localhost:8080/admin.html`
 - **默认管理员账号**：`admin`
-- **默认管理员密码**：`admin123`
+- **默认管理员密码**：`111111`（对应 `config.yaml` 默认值，请登录后在后台修改）
 
 ### 主要 API 接口
 
 | 接口 | 方法 | 权限 | 说明 |
 | :--- | :--- | :--- | :--- |
+| `/api/v1/health` | GET | 公开 | 容器与服务健康检查探针（别名 `/healthz`） |
 | `/api/v1/software/list` | GET | 公开 | 前台软件列表 (支持搜索与分类筛选) |
 | `/api/v1/software/detail` | GET | 公开 | 软件详情及正常可用版本包 |
 | `/api/v1/package/local-download` | GET | 公开 | 本地软件包流式下载 (支持 Range 断点续传) |

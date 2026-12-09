@@ -1,0 +1,13 @@
+.git
+data/
+storage/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.log
+*.exe
+softweb
+softweb-linux
+

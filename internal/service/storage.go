@@ -177,10 +177,11 @@ func (s *StorageService) SaveUploadedIcon(fileHeader *multipart.FileHeader) (str
 
 // ResolveAbsolutePath resolves absolute path from stored local_file_path
 func (s *StorageService) ResolveAbsolutePath(storedPath string) string {
-	if filepath.IsAbs(storedPath) {
-		return storedPath
+	normalized := filepath.FromSlash(strings.ReplaceAll(storedPath, "\\", "/"))
+	if filepath.IsAbs(normalized) {
+		return normalized
 	}
-	return filepath.Join(s.cfg.Storage.RootDir, storedPath)
+	return filepath.Join(s.cfg.Storage.RootDir, normalized)
 }
 
 // CheckFileIntegrity checks if file exists and validates SHA256
