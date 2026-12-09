@@ -401,166 +401,6 @@
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
     }
 
-    /* Spotlight Hero Section */
-    .spotlight-section {
-      margin-bottom: 2rem;
-    }
-
-    .spotlight-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 1.15rem;
-    }
-
-    .spotlight-grid.has-two {
-      grid-template-columns: 1fr;
-    }
-
-    .spotlight-card {
-      position: relative;
-      border-radius: 1.25rem;
-      padding: 1.6rem 1.75rem;
-      color: #ffffff;
-      cursor: pointer;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 210px;
-      box-shadow: var(--apple-shadow-lg);
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
-    }
-
-    .spotlight-card:hover {
-      transform: translateY(-3px);
-    }
-
-    .spotlight-primary {
-      background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 55%, #0284c7 100%);
-    }
-
-    .spotlight-secondary {
-      background: linear-gradient(135deg, #1e1b4b 0%, #6d28d9 60%, #9333ea 100%);
-    }
-
-    .spotlight-glow {
-      position: absolute;
-      right: -3.5rem;
-      top: -3.5rem;
-      width: 14rem;
-      height: 14rem;
-      border-radius: 9999px;
-      background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 70%);
-      pointer-events: none;
-    }
-
-    .spotlight-eyebrow {
-      font-size: 0.72rem;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: rgba(255, 255, 255, 0.78);
-      margin-bottom: 0.5rem;
-    }
-
-    .spotlight-body {
-      display: flex;
-      align-items: center;
-      gap: 1.2rem;
-      position: relative;
-      z-index: 1;
-    }
-
-    .spotlight-icon {
-      width: 4.5rem;
-      height: 4.5rem;
-      border-radius: 1.05rem;
-      flex-shrink: 0;
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      overflow: hidden;
-      background: rgba(255, 255, 255, 0.92);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .spotlight-icon img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      padding: 0.38rem;
-      box-sizing: border-box;
-      display: block;
-    }
-
-    .spotlight-title {
-      font-size: 1.45rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      line-height: 1.2;
-      margin-bottom: 0.35rem;
-    }
-
-    .spotlight-desc {
-      font-size: 0.86rem;
-      color: rgba(255, 255, 255, 0.84);
-      line-height: 1.45;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-
-    .spotlight-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-      margin-top: 1.35rem;
-      padding-top: 0.9rem;
-      border-top: 1px solid rgba(255, 255, 255, 0.16);
-      position: relative;
-      z-index: 1;
-    }
-
-    .spotlight-meta {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-      font-size: 0.76rem;
-      color: rgba(255, 255, 255, 0.86);
-    }
-
-    .spotlight-tag {
-      background: rgba(255, 255, 255, 0.16);
-      padding: 0.18rem 0.55rem;
-      border-radius: 9999px;
-      backdrop-filter: blur(8px);
-    }
-
-    .spotlight-get-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0.42rem 1.2rem;
-      border-radius: 9999px;
-      background: #ffffff;
-      color: #0066d6;
-      font-size: 0.82rem;
-      font-weight: 700;
-      text-decoration: none;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-      transition: transform 0.15s ease, background-color 0.15s ease;
-      flex-shrink: 0;
-    }
-
-    .spotlight-get-btn:hover {
-      background: #f0f6ff;
-      transform: scale(1.03);
-    }
-
     /* Section Title */
     .section-heading-row {
       display: flex;
@@ -807,10 +647,6 @@
       .stage-container {
         padding: 2rem 2.5rem 2.75rem;
       }
-
-      .spotlight-grid.has-two {
-        grid-template-columns: 1.38fr 1fr;
-      }
     }
 
     @media (min-width: 1024px) {
@@ -922,11 +758,6 @@
             <button type="button" class="segment-btn active" data-platform="all" onclick="selectPlatform('all', this)">全部</button>
           </div>
         </div>
-
-        <!-- Spotlight Editorial Showcase (Only in Discover default view) -->
-        <section id="spotlightSection" class="spotlight-section" style="display: none;">
-          <div class="spotlight-grid" id="spotlightGrid"></div>
-        </section>
 
         <!-- Software List Section -->
         <section>
@@ -1220,56 +1051,6 @@
       return `<div style="width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:${fontSizeCss};font-weight:700;">${escapeHtml(initials)}</div>`;
     }
 
-    function renderSpotlight(items) {
-      const section = document.getElementById('spotlightSection');
-      const grid = document.getElementById('spotlightGrid');
-      const shouldShow = currentView === 'discover' && currentCategoryId === 0 && currentPlatform === 'all' && !searchKeyword && items.length > 0;
-
-      if (!shouldShow) {
-        section.style.display = 'none';
-        grid.innerHTML = '';
-        return;
-      }
-
-      const featured = items.slice(0, 2);
-      grid.classList.toggle('has-two', featured.length > 1);
-      grid.innerHTML = featured.map((sw, idx) => {
-        const cardStyle = idx === 0 ? 'spotlight-primary' : 'spotlight-secondary';
-        const eyebrow = idx === 0 ? '编辑精选 · 最新发布' : '热门应用推荐';
-        const platforms = (sw.platforms && sw.platforms.length > 0)
-          ? sw.platforms.filter(p => p === 'All' || visiblePlatforms.includes(p))
-          : [];
-        const platTags = platforms.map(p => `<span class="spotlight-tag">${escapeHtml(p === 'All' ? '全平台' : p)}</span>`).join('');
-        const sizeTag = sw.latest_size ? `<span class="spotlight-tag">${escapeHtml(sw.latest_size)}</span>` : '';
-
-        return `
-          <div class="spotlight-card ${cardStyle}" onclick="if(!event.target.closest('a')) window.location.href='/detail.html?id=${sw.id}'">
-            <div class="spotlight-glow"></div>
-            <div>
-              <div class="spotlight-eyebrow">${eyebrow} &bull; ${escapeHtml(sw.category_name || '精选工具')}</div>
-              <div class="spotlight-body">
-                <div class="spotlight-icon">${buildSquircleIcon(sw, '4.5rem', '1.05rem', '1.5rem')}</div>
-                <div style="flex: 1; min-width: 0;">
-                  <div class="spotlight-title">${escapeHtml(sw.name)}</div>
-                  <div class="spotlight-desc">${escapeHtml(sw.desc || '局域网高速分发，支持断点续传与 SHA256 完整性校验')}</div>
-                </div>
-              </div>
-            </div>
-            <div class="spotlight-footer">
-              <div class="spotlight-meta">
-                <span class="spotlight-tag">v${escapeHtml((sw.latest_ver || '1.0').replace(/^v/i, ''))}</span>
-                ${platTags}
-                ${sizeTag}
-              </div>
-              <a href="/detail.html?id=${sw.id}" class="spotlight-get-btn">获取</a>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      section.style.display = 'block';
-    }
-
     function renderSoftwares() {
       const grid = document.getElementById('softwareGrid');
       const emptyState = document.getElementById('emptyState');
@@ -1311,7 +1092,6 @@
         else headingEl.innerText = `全部应用`;
       }
 
-      renderSpotlight(filtered);
       grid.innerHTML = '';
 
       if (filtered.length === 0) {
