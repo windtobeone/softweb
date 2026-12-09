@@ -740,27 +740,6 @@
         renderVersionSelectorAndSummary(sw);
         renderPackagesTable(sw);
         renderChangelogs(sw);
-
-        if (logs.length > 0) {
-          const changelogCard = document.getElementById('changelogCard');
-          const timeline = document.getElementById('changelogTimeline');
-          timeline.innerHTML = '';
-
-          logs.forEach(logItem => {
-            const itemDiv = document.createElement('div');
-            itemDiv.className = 'changelog-card';
-            itemDiv.innerHTML = `
-              <div class="flex items-center gap-2 mb-2">
-                <span class="font-bold text-sm">版本 ${escapeHtml(logItem.version)}</span>
-                ${getTagBadge(logItem.tag_type)}
-                <span class="text-xs font-mono" style="color: var(--apple-text-secondary); margin-left: auto;">${escapeHtml(logItem.publish_time || '')}</span>
-              </div>
-              <div class="text-xs leading-relaxed" style="white-space: pre-wrap; color: var(--apple-text-secondary);">${escapeHtml(logItem.changelog)}</div>
-            `;
-            timeline.appendChild(itemDiv);
-          });
-          changelogCard.style.display = 'block';
-        }
       } catch (err) {
         showToast('加载软件详情失败: ' + err.message, 'error');
       }
@@ -878,6 +857,8 @@
           timeline.appendChild(itemDiv);
         });
         changelogCard.style.display = 'block';
+      } else {
+        document.getElementById('changelogCard').style.display = 'none';
       }
     }
 
