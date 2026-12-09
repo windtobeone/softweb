@@ -21,6 +21,7 @@
       --apple-text-secondary: #6e6e73;
       --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.05);
       --apple-shadow-lg: 0 18px 40px -12px rgba(0, 0, 0, 0.14);
+      --apple-shadow-icon: 0 12px 30px -10px rgba(0, 0, 0, 0.16);
     }
 
     html.dark {
@@ -37,6 +38,7 @@
       --apple-text-secondary: #98989d;
       --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
       --apple-shadow-lg: 0 18px 40px -12px rgba(0, 0, 0, 0.45);
+      --apple-shadow-icon: 0 14px 30px -8px rgba(0, 0, 0, 0.55);
     }
 
     html {
@@ -639,6 +641,376 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
+
+    /* Master-Detail Inline Detail Stage */
+    .detail-inline-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      background: none;
+      border: none;
+      padding: 0 0 0.85rem;
+      color: var(--apple-blue);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    .detail-inline-back:hover {
+      opacity: 0.78;
+    }
+
+    .app-hero {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      padding-bottom: 1.75rem;
+      border-bottom: 1px solid var(--apple-hairline);
+    }
+
+    .app-hero-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 1.5rem;
+    }
+
+    .hero-squircle {
+      width: 6.25rem;
+      height: 6.25rem;
+      border-radius: 1.45rem;
+      flex-shrink: 0;
+      overflow: hidden;
+      border: 1px solid var(--apple-hairline);
+      box-shadow: var(--apple-shadow-icon);
+      background: var(--apple-surface);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hero-squircle img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      padding: 0.45rem;
+    }
+
+    .hero-meta-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+
+    .hero-title {
+      font-size: 1.85rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      color: var(--apple-text);
+    }
+
+    .hero-subline {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      font-size: 0.85rem;
+      color: var(--apple-text-secondary);
+    }
+
+    .apple-tag-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.14rem 0.6rem;
+      border-radius: 9999px;
+      background: var(--apple-surface);
+      border: 1px solid var(--apple-hairline);
+      font-size: 0.74rem;
+      font-weight: 500;
+      color: var(--apple-text-secondary);
+    }
+
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+      margin-top: 0.65rem;
+    }
+
+    .apple-btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      padding: 0.52rem 1.45rem;
+      border-radius: 9999px;
+      background: var(--apple-blue);
+      color: #ffffff;
+      font-size: 0.86rem;
+      font-weight: 600;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 122, 255, 0.28);
+      transition: background-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .apple-btn-primary:hover {
+      background: var(--apple-blue-hover);
+      transform: translateY(-1px);
+    }
+
+    .apple-btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.52rem 1.1rem;
+      border-radius: 9999px;
+      background: var(--apple-pill-bg);
+      color: var(--apple-blue);
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .apple-btn-secondary:hover {
+      background: var(--apple-surface-hover);
+    }
+
+    .info-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+      padding: 1.15rem 0;
+      border-bottom: 1px solid var(--apple-hairline);
+    }
+
+    .info-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 0.22rem;
+    }
+
+    .info-cell-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--apple-text-secondary);
+    }
+
+    .info-cell-value {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--apple-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .info-cell-sub {
+      font-size: 0.72rem;
+      color: var(--apple-text-secondary);
+    }
+
+    .detail-section {
+      padding: 1.5rem 0;
+      border-bottom: 1px solid var(--apple-hairline);
+    }
+
+    .detail-section:last-child {
+      border-bottom: none;
+    }
+
+    .section-title {
+      font-size: 1.18rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.75rem;
+    }
+
+    .section-subtitle {
+      font-size: 0.8rem;
+      color: var(--apple-text-secondary);
+      margin-top: -0.45rem;
+      margin-bottom: 1rem;
+    }
+
+    .desc-text {
+      font-size: 0.92rem;
+      line-height: 1.7;
+      color: var(--apple-text);
+      white-space: pre-wrap;
+    }
+
+    .remark-callout {
+      margin-top: 1rem;
+      padding: 0.9rem 1.1rem;
+      border-radius: 0.85rem;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.24);
+      font-size: 0.84rem;
+      line-height: 1.6;
+    }
+
+    .apple-table-wrap {
+      border-radius: 0.95rem;
+      border: 1px solid var(--apple-hairline);
+      background: var(--apple-card);
+      overflow-x: auto;
+      box-shadow: var(--apple-shadow-sm);
+    }
+
+    .apple-table-wrap table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    .apple-table-wrap th {
+      background: var(--apple-surface);
+      color: var(--apple-text-secondary);
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.72rem 1rem;
+      border-bottom: 1px solid var(--apple-hairline);
+      white-space: nowrap;
+    }
+
+    .apple-table-wrap td {
+      padding: 0.85rem 1rem;
+      border-bottom: 1px solid var(--apple-hairline);
+      font-size: 0.84rem;
+    }
+
+    .apple-table-wrap tr:last-child td {
+      border-bottom: none;
+    }
+
+    .apple-table-wrap tbody tr:hover {
+      background: var(--apple-surface);
+    }
+
+    .sha-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.62rem;
+      border-radius: 0.5rem;
+      background: var(--apple-surface);
+      border: 1px solid var(--apple-hairline);
+      color: var(--apple-text-secondary);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.74rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .sha-pill-btn:hover {
+      color: var(--apple-blue);
+      border-color: var(--apple-blue);
+    }
+
+    .row-get-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.32rem 0.9rem;
+      border-radius: 9999px;
+      background: var(--apple-pill-bg);
+      color: var(--apple-blue);
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-decoration: none;
+      transition: all 0.15s ease;
+    }
+
+    .row-get-btn:hover {
+      background: var(--apple-blue);
+      color: #ffffff;
+    }
+
+    .row-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.85rem;
+      height: 1.85rem;
+      border-radius: 9999px;
+      background: var(--apple-surface);
+      border: 1px solid var(--apple-hairline);
+      color: var(--apple-text-secondary);
+      cursor: pointer;
+      font-size: 0.78rem;
+      transition: all 0.15s ease;
+    }
+
+    .row-icon-btn:hover {
+      color: var(--apple-blue);
+      border-color: var(--apple-blue);
+    }
+
+    .changelog-card {
+      padding: 1rem 1.15rem;
+      border-radius: 0.9rem;
+      background: var(--apple-surface);
+      border: 1px solid var(--apple-hairline);
+    }
+
+    .version-filter-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 1rem;
+    }
+
+    .version-chip-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.34rem 0.85rem;
+      border-radius: 9999px;
+      border: 1px solid var(--apple-hairline);
+      background: var(--apple-surface);
+      color: var(--apple-text-secondary);
+      font-size: 0.78rem;
+      font-weight: 500;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .version-chip-btn:hover {
+      color: var(--apple-text);
+      border-color: var(--apple-blue);
+    }
+
+    .version-chip-btn.active {
+      background: var(--apple-blue);
+      color: #ffffff;
+      border-color: var(--apple-blue);
+      font-weight: 600;
+    }
+
+    @media (min-width: 640px) {
+      .info-strip {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+      .info-cell {
+        padding-right: 1rem;
+        border-right: 1px solid var(--apple-hairline);
+      }
+      .info-cell:last-child {
+        border-right: none;
+      }
+    }
   </style>
 </head>
 <body>
@@ -647,7 +1019,7 @@
     <!-- Left Frosted Sidebar -->
     <aside class="appstore-sidebar" aria-label="应用商店导航">
       <div class="sidebar-top-row">
-        <a href="/" class="brand-link">
+        <a href="/" class="brand-link" onclick="handleBrandClick(event)">
           <div class="brand-mark" aria-hidden="true">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/>
@@ -725,45 +1097,166 @@
     <main class="appstore-main">
       <div class="stage-container">
 
-        <!-- Notice Capsule -->
-        <div id="noticeBanner" class="notice-capsule">
-          <span style="flex-shrink: 0;">📢</span>
-          <div id="noticeContent" style="flex: 1; font-weight: 500;"></div>
-          <button type="button" class="notice-close" onclick="dismissNotice()" title="关闭公告">✕</button>
+        <!-- Stage View A: List View -->
+        <div id="listStageView">
+
+          <!-- Notice Capsule -->
+          <div id="noticeBanner" class="notice-capsule">
+            <span style="flex-shrink: 0;">📢</span>
+            <div id="noticeContent" style="flex: 1; font-weight: 500;"></div>
+            <button type="button" class="notice-close" onclick="dismissNotice()" title="关闭公告">✕</button>
+          </div>
+
+          <!-- Stage Header (Large Title + Segmented Platform Control) -->
+          <div class="stage-header">
+            <div>
+              <h1 id="currentViewTitle" class="large-title">探索</h1>
+              <div id="totalResultSummary" class="stage-subtitle">正在加载局域网软件库...</div>
+            </div>
+
+            <div class="segmented-control" id="platformControl" role="tablist" aria-label="系统平台筛选"></div>
+          </div>
+
+          <!-- Software List Section -->
+          <section>
+            <div class="section-heading-row" id="listHeadingRow">
+              <h2 class="section-heading" id="listSectionHeading">全部应用</h2>
+            </div>
+
+            <div id="softwareGrid" class="app-rows-grid">
+              <!-- Skeletons or App Store Rows -->
+            </div>
+
+            <!-- Empty State -->
+            <div id="emptyState" class="apple-empty" style="display: none;">
+              <div style="font-size: 3rem; margin-bottom: 0.7rem;">🔍</div>
+              <div style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.35rem;">未找到匹配的软件</div>
+              <div id="emptyStateDesc" style="font-size: 0.85rem; color: var(--apple-text-secondary); margin-bottom: 1.15rem;">请尝试更换搜索关键词或切换平台/分类筛选</div>
+              <button type="button" class="get-pill-btn" style="border: none; cursor: pointer; padding: 0.5rem 1.35rem;" onclick="clearSearch()">
+                重置全部筛选
+              </button>
+            </div>
+          </section>
+
         </div>
 
-        <!-- Stage Header (Large Title + Segmented Platform Control) -->
-        <div class="stage-header">
-          <div>
-            <h1 id="currentViewTitle" class="large-title">探索</h1>
-            <div id="totalResultSummary" class="stage-subtitle">正在加载局域网软件库...</div>
+        <!-- Stage View B: Inline Software Detail View (Replaces standalone detail topbar) -->
+        <div id="detailStageView" style="display: none;">
+          <button type="button" id="detailBackBtn" class="detail-inline-back" onclick="backToList()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 18l-6-6 6-6"/>
+            </svg>
+            <span id="detailBackText">返回探索</span>
+          </button>
+
+          <div id="detailLoadingState" style="padding: 1.5rem 0;">
+            <div class="flex items-start gap-5 mb-6">
+              <div class="skeleton" style="width: 6.25rem; height: 6.25rem; border-radius: 1.45rem; flex-shrink: 0;"></div>
+              <div class="flex-1">
+                <div class="skeleton mb-3" style="width: 14rem; height: 2rem;"></div>
+                <div class="skeleton mb-4" style="width: 10rem; height: 1.25rem;"></div>
+                <div class="skeleton" style="width: 12rem; height: 2.3rem; border-radius: 9999px;"></div>
+              </div>
+            </div>
+            <div class="skeleton mb-4" style="width: 100%; height: 4.5rem;"></div>
+            <div class="skeleton" style="width: 100%; height: 11rem;"></div>
           </div>
 
-          <div class="segmented-control" id="platformControl" role="tablist" aria-label="系统平台筛选">
-            <button type="button" class="segment-btn active" data-platform="all" onclick="selectPlatform('all', this)">全部</button>
+          <div id="detailLoadedBody" style="display: none;">
+            <section class="app-hero">
+              <div class="app-hero-top">
+                <div id="detailIconContainer" class="hero-squircle"></div>
+                <div class="hero-meta-col">
+                  <h1 id="detailName" class="hero-title">加载中...</h1>
+                  <div class="hero-subline">
+                    <span id="detailCategory" class="apple-tag-pill">分类</span>
+                    <span id="detailLatestVer" class="apple-tag-pill font-mono">v1.0</span>
+                  </div>
+                  <div class="hero-actions">
+                    <div id="detailQuickDownloadBtnContainer"></div>
+                    <button type="button" id="detailShareLinkBtn" class="apple-btn-secondary" style="display: none;">
+                      <span>🔗</span> <span>复制页面链接</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="info-strip" aria-label="应用概览信息">
+              <div class="info-cell">
+                <div class="info-cell-label">最新版本</div>
+                <div id="detailInfoVersion" class="info-cell-value font-mono">-</div>
+                <div class="info-cell-sub">当前推荐</div>
+              </div>
+              <div class="info-cell">
+                <div class="info-cell-label">安装包大小</div>
+                <div id="detailInfoSize" class="info-cell-value font-mono">-</div>
+                <div class="info-cell-sub">本地物理存储</div>
+              </div>
+              <div class="info-cell">
+                <div class="info-cell-label">累计下载</div>
+                <div id="detailDownloads" class="info-cell-value">-</div>
+                <div class="info-cell-sub">局域网分发</div>
+              </div>
+              <div class="info-cell">
+                <div class="info-cell-label">最近更新</div>
+                <div id="detailUpdateTime" class="info-cell-value font-mono">-</div>
+                <div class="info-cell-sub">入库时间</div>
+              </div>
+              <div class="info-cell">
+                <div class="info-cell-label">传输通道</div>
+                <div class="info-cell-value" style="color: #10b981;">LAN 直传</div>
+                <div class="info-cell-sub">支持断点续传</div>
+              </div>
+            </section>
+
+            <section class="detail-section">
+              <h2 class="section-title">简介</h2>
+              <p id="detailDesc" class="desc-text">暂无详细描述</p>
+              <div id="detailRemarkSection" class="remark-callout" style="display: none;">
+                <div style="font-weight: 700; color: #d97706; margin-bottom: 0.25rem;">⚠️ 内网使用与部署注意事项</div>
+                <div id="detailRemark"></div>
+              </div>
+            </section>
+
+            <section class="detail-section">
+              <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+                <h2 class="section-title" style="margin-bottom: 0;">可用安装包版本</h2>
+                <span id="detailVersionSummaryBadge" class="apple-tag-pill" style="display: none;"></span>
+              </div>
+              <div class="section-subtitle" style="margin-top: 0;">按版本号从新到旧排序，支持自选版本下载、多线程断点续传与 SHA256 完整性校验</div>
+
+              <div id="detailVersionSelectorBar" class="version-filter-bar" style="display: none;"></div>
+
+              <div class="apple-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width: 100px;">版本类型</th>
+                      <th style="width: 120px;">版本号</th>
+                      <th style="width: 110px;">操作系统</th>
+                      <th style="width: 105px;">架构</th>
+                      <th style="width: 100px;">大小</th>
+                      <th>SHA256 校验码（点击复制）</th>
+                      <th style="width: 130px;">发布日期</th>
+                      <th style="text-align: center; width: 148px;">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="detailPackageTableBody"></tbody>
+                </table>
+              </div>
+
+              <div id="detailNoPackagesMsg" style="display: none; padding: 2.5rem; text-align: center; color: var(--apple-text-secondary); font-size: 0.88rem;">
+                📦 该软件暂未收录本地可用安装包文件
+              </div>
+            </section>
+
+            <section class="detail-section" id="detailChangelogCard" style="display: none;">
+              <h2 class="section-title">版本更新日志</h2>
+              <div id="detailChangelogTimeline" class="flex flex-col gap-3"></div>
+            </section>
           </div>
         </div>
-
-        <!-- Software List Section -->
-        <section>
-          <div class="section-heading-row" id="listHeadingRow">
-            <h2 class="section-heading" id="listSectionHeading">全部应用</h2>
-          </div>
-
-          <div id="softwareGrid" class="app-rows-grid">
-            <!-- Skeletons or App Store Rows -->
-          </div>
-
-          <!-- Empty State -->
-          <div id="emptyState" class="apple-empty" style="display: none;">
-            <div style="font-size: 3rem; margin-bottom: 0.7rem;">🔍</div>
-            <div style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.35rem;">未找到匹配的软件</div>
-            <div id="emptyStateDesc" style="font-size: 0.85rem; color: var(--apple-text-secondary); margin-bottom: 1.15rem;">请尝试更换搜索关键词或切换平台/分类筛选</div>
-            <button type="button" class="get-pill-btn" style="border: none; cursor: pointer; padding: 0.5rem 1.35rem;" onclick="clearSearch()">
-              重置全部筛选
-            </button>
-          </div>
-        </section>
 
         <!-- Minimal Apple Footer -->
         <footer class="apple-footer">
@@ -784,6 +1277,9 @@
     let currentCategoryName = '探索';
     let currentPlatform = '';
     let searchKeyword = '';
+    let activeSoftwareId = 0;
+    let currentSoftwareDetail = null;
+    let selectedDetailOSFilter = 'all';
 
     function renderSkeletons() {
       const grid = document.getElementById('softwareGrid');
@@ -827,10 +1323,27 @@
         searchKeyword = e.target.value.trim().toLowerCase();
         const clearBtn = document.getElementById('clearSearchBtn');
         if (clearBtn) clearBtn.style.display = searchKeyword ? 'inline-block' : 'none';
-        renderSoftwares();
+        if (activeSoftwareId > 0) {
+          showListStage();
+        } else {
+          renderSoftwares();
+        }
+      });
+
+      window.addEventListener('popstate', () => {
+        const idParam = parseInt(new URLSearchParams(window.location.search).get('id') || '0', 10);
+        if (idParam > 0) {
+          openSoftwareDetail(idParam, { skipHistory: true });
+        } else {
+          showListStage({ skipHistory: true });
+        }
       });
 
       renderPlatformControl();
+      const initId = parseInt(new URLSearchParams(window.location.search).get('id') || '0', 10);
+      if (initId > 0) {
+        openSoftwareDetail(initId, { skipHistory: true });
+      }
       await Promise.all([loadPortalConfig(), loadNotices(), loadCategories(), loadSoftwares()]);
       updateCategoryCounts();
       renderSoftwares();
@@ -908,6 +1421,12 @@
       if (banner) banner.style.display = 'none';
     }
 
+    function handleBrandClick(e) {
+      if (e && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+      if (e) e.preventDefault();
+      clearSearch();
+    }
+
     function clearSearch() {
       searchKeyword = '';
       currentView = 'discover';
@@ -924,7 +1443,11 @@
       });
 
       updateCategoryCounts();
-      renderSoftwares();
+      if (activeSoftwareId > 0) {
+        showListStage();
+      } else {
+        renderSoftwares();
+      }
     }
 
     async function loadNotices() {
@@ -981,7 +1504,11 @@
       document.querySelectorAll('.sidebar-item').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       updateCategoryCounts();
-      renderSoftwares();
+      if (activeSoftwareId > 0) {
+        showListStage();
+      } else {
+        renderSoftwares();
+      }
     }
 
     function selectCategory(id, name, btn) {
@@ -990,7 +1517,11 @@
       currentCategoryName = name;
       document.querySelectorAll('.sidebar-item').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      renderSoftwares();
+      if (activeSoftwareId > 0) {
+        showListStage();
+      } else {
+        renderSoftwares();
+      }
     }
 
     function selectPlatform(platform, btn) {
@@ -999,7 +1530,11 @@
       document.querySelectorAll('#platformControl .segment-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       updateCategoryCounts();
-      renderSoftwares();
+      if (activeSoftwareId > 0) {
+        showListStage();
+      } else {
+        renderSoftwares();
+      }
     }
 
     async function loadSoftwares() {
@@ -1128,7 +1663,7 @@
         row.className = 'app-row';
         row.onclick = (e) => {
           if (e.target.closest('a') || e.target.closest('button')) return;
-          window.location.href = `/detail.html?id=${sw.id}`;
+          openSoftwareDetail(sw.id);
         };
 
         const nameHTML = PinyinUtil.highlight(sw.name, searchKeyword);
@@ -1148,7 +1683,7 @@
           <div class="squircle-icon">${buildSquircleIcon(sw, '3.85rem', '0.95rem', '1.25rem')}</div>
           <div class="app-row-info">
             <div class="app-row-title-line">
-              <a href="/detail.html?id=${sw.id}" class="app-row-title" title="${escapeHtml(sw.name)}">${nameHTML}</a>
+              <a href="/?id=${sw.id}" class="app-row-title" onclick="if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey){event.preventDefault();openSoftwareDetail(${sw.id});}" title="${escapeHtml(sw.name)}">${nameHTML}</a>
               <span class="app-ver-tag">${escapeHtml(sw.latest_ver || '1.0')}</span>
             </div>
             <div class="app-row-desc" title="${escapeHtml(sw.desc || '')}">${descHTML}</div>
@@ -1159,9 +1694,294 @@
               <span>${dlText}</span>
             </div>
           </div>
-          <a href="/detail.html?id=${sw.id}" class="get-pill-btn">获取</a>
+          <a href="/?id=${sw.id}" class="get-pill-btn" onclick="if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey){event.preventDefault();openSoftwareDetail(${sw.id});}">获取</a>
         `;
         grid.appendChild(row);
+      });
+    }
+
+    // --- Master-Detail Inline Software Detail ---
+    function normalizePkgOS(os) {
+      const o = (os || '').toLowerCase();
+      if (o.includes('mac') || o.includes('darwin')) return 'macOS';
+      if (o.includes('win')) return 'Windows';
+      if (o.includes('linux')) return 'Linux';
+      return 'All';
+    }
+
+    function getDetailArchBadge(arch) {
+      if (!arch) return '<span class="badge badge-gray">通用</span>';
+      const a = arch.toLowerCase();
+      if (a.includes('arm') || a.includes('apple') || a.includes('m1') || a.includes('m2') || a.includes('m3')) {
+        return `<span class="badge badge-purple">${escapeHtml(arch)}</span>`;
+      }
+      if (a.includes('x64') || a.includes('amd64') || a.includes('x86_64')) {
+        return `<span class="badge badge-info">${escapeHtml(arch)}</span>`;
+      }
+      return `<span class="badge badge-gray">${escapeHtml(arch)}</span>`;
+    }
+
+    function getDetailOSBadge(os) {
+      if (!os) return '<span class="badge badge-gray">通用</span>';
+      const o = os.toLowerCase();
+      if (o.includes('mac') || o.includes('darwin')) return '<span class="badge badge-purple">macOS</span>';
+      if (o.includes('win')) return '<span class="badge badge-primary">Windows</span>';
+      if (o.includes('linux')) return '<span class="badge badge-warning">Linux</span>';
+      return `<span class="badge badge-gray">${escapeHtml(os)}</span>`;
+    }
+
+    function showListStage(opts = {}) {
+      activeSoftwareId = 0;
+      currentSoftwareDetail = null;
+      document.title = 'SoftWeb App Store - 局域网软件分发中心';
+      const listStage = document.getElementById('listStageView');
+      const detailStage = document.getElementById('detailStageView');
+      if (detailStage) detailStage.style.display = 'none';
+      if (listStage) listStage.style.display = 'block';
+
+      if (!opts.skipHistory && new URLSearchParams(window.location.search).has('id')) {
+        history.pushState({}, '', '/');
+      }
+      renderSoftwares();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+
+    function backToList() {
+      showListStage();
+    }
+
+    async function openSoftwareDetail(id, opts = {}) {
+      const targetId = parseInt(id, 10);
+      if (!targetId) return;
+
+      activeSoftwareId = targetId;
+      selectedDetailOSFilter = 'all';
+
+      const listStage = document.getElementById('listStageView');
+      const detailStage = document.getElementById('detailStageView');
+      const loadingEl = document.getElementById('detailLoadingState');
+      const bodyEl = document.getElementById('detailLoadedBody');
+      const backTextEl = document.getElementById('detailBackText');
+
+      if (backTextEl) {
+        backTextEl.innerText = searchKeyword ? '返回搜索结果' : `返回${currentCategoryName || '探索'}`;
+      }
+      if (listStage) listStage.style.display = 'none';
+      if (detailStage) detailStage.style.display = 'block';
+      if (loadingEl) loadingEl.style.display = 'block';
+      if (bodyEl) bodyEl.style.display = 'none';
+
+      if (!opts.skipHistory && window.location.search !== `?id=${targetId}`) {
+        history.pushState({ softwareId: targetId }, '', `/?id=${targetId}`);
+      }
+      window.scrollTo({ top: 0, behavior: 'instant' });
+
+      try {
+        const res = await fetchAPI(`/api/v1/software/detail?id=${targetId}`);
+        if (activeSoftwareId !== targetId) return;
+        const sw = res.data;
+        if (!sw) throw new Error('未获取到软件信息');
+
+        currentSoftwareDetail = sw;
+        document.title = `${sw.name} - SoftWeb App Store`;
+        document.getElementById('detailName').innerText = sw.name;
+        document.getElementById('detailCategory').innerText = sw.category_name || '默认分类';
+        document.getElementById('detailLatestVer').innerText = `v${(sw.latest_ver || '1.0').replace(/^v/i, '')}`;
+        document.getElementById('detailInfoVersion').innerText = sw.latest_ver || '1.0';
+        document.getElementById('detailDownloads').innerText = sw.download_count > 0 ? `${sw.download_count} 次` : '首发收录';
+        document.getElementById('detailUpdateTime').innerText = (sw.update_time || '-').substring(0, 10);
+        document.getElementById('detailDesc').innerText = sw.desc || '暂无详细描述';
+
+        const remarkSec = document.getElementById('detailRemarkSection');
+        if (sw.remark) {
+          document.getElementById('detailRemark').innerText = sw.remark;
+          remarkSec.style.display = 'block';
+        } else {
+          remarkSec.style.display = 'none';
+        }
+
+        const shareBtn = document.getElementById('detailShareLinkBtn');
+        if (shareBtn) {
+          shareBtn.style.display = 'inline-flex';
+          shareBtn.onclick = (e) => copySharePageLink(e, sw.id, sw.name);
+        }
+
+        const iconContainer = document.getElementById('detailIconContainer');
+        const initials = getCleanInitials(sw.name);
+        const bgGrad = getAvatarGradient(sw.name);
+        if (sw.icon) {
+          iconContainer.innerHTML = `<img src="${escapeHtml(sw.icon)}" alt="${escapeHtml(sw.name)}" onerror="this.onerror=null;this.parentElement.innerHTML='<div style=\\'width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;\\'>${escapeHtml(initials)}</div>'">`;
+        } else {
+          iconContainer.innerHTML = `<div style="width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;">${escapeHtml(initials)}</div>`;
+        }
+
+        const tbody = document.getElementById('detailPackageTableBody');
+        const noPkgs = document.getElementById('detailNoPackagesMsg');
+        const quickDl = document.getElementById('detailQuickDownloadBtnContainer');
+        const summaryBadge = document.getElementById('detailVersionSummaryBadge');
+        const filterBar = document.getElementById('detailVersionSelectorBar');
+        tbody.innerHTML = '';
+
+        if (!sw.packages || sw.packages.length === 0) {
+          document.getElementById('detailInfoSize').innerText = '-';
+          quickDl.innerHTML = '';
+          summaryBadge.style.display = 'none';
+          filterBar.style.display = 'none';
+          noPkgs.style.display = 'block';
+          renderDetailChangelogs(sw);
+        } else {
+          noPkgs.style.display = 'none';
+          const visitorOS = detectVisitorPlatform();
+          const latestPkg = (visitorOS && sw.packages.find(p => normalizePkgOS(p.os) === visitorOS)) || sw.packages[0];
+          document.getElementById('detailInfoVersion').innerText = latestPkg.version || sw.latest_ver || '1.0';
+          document.getElementById('detailInfoSize').innerText = latestPkg.size || '-';
+          quickDl.innerHTML = `
+            <a href="/api/v1/package/local-download?package_id=${latestPkg.id}" class="apple-btn-primary">
+              <span>获取最新版本</span> <span style="opacity: 0.85; font-size: 0.78rem;">(${escapeHtml(latestPkg.version)})</span>
+            </a>
+          `;
+          renderDetailOSSummary(sw);
+          renderDetailPackagesTable(sw);
+          renderDetailChangelogs(sw);
+        }
+
+        if (loadingEl) loadingEl.style.display = 'none';
+        if (bodyEl) bodyEl.style.display = 'block';
+      } catch (err) {
+        showToast('加载软件详情失败: ' + err.message, 'error');
+        showListStage();
+      }
+    }
+
+    function renderDetailOSSummary(sw) {
+      const seenVer = new Set();
+      const seenOS = [];
+      (sw.packages || []).forEach(p => {
+        const v = (p.version || '').trim();
+        if (v) seenVer.add(v);
+        const norm = normalizePkgOS(p.os);
+        if (norm !== 'All' && !seenOS.includes(norm)) seenOS.push(norm);
+      });
+
+      const badge = document.getElementById('detailVersionSummaryBadge');
+      const bar = document.getElementById('detailVersionSelectorBar');
+
+      if (badge && seenVer.size > 0) {
+        const totalKept = sw.total_versions_count || seenVer.size;
+        badge.innerText = totalKept > seenVer.size
+          ? `展示最新 ${seenVer.size} 个版本（后台共保留 ${totalKept} 个历史版本）`
+          : `共 ${seenVer.size} 个可用版本`;
+        badge.style.display = 'inline-flex';
+      }
+
+      if (bar && seenOS.length >= 2) {
+        const items = [{ key: 'all', label: `全部系统 (${sw.packages.length})` }];
+        seenOS.forEach(osName => {
+          const cnt = sw.packages.filter(p => normalizePkgOS(p.os) === osName).length;
+          items.push({ key: osName, label: `${osName} (${cnt})` });
+        });
+        bar.innerHTML = items.map(it => `
+          <button type="button" class="version-chip-btn ${selectedDetailOSFilter === it.key ? 'active' : ''}" onclick="selectDetailOSFilter('${escapeHtml(it.key)}')">${escapeHtml(it.label)}</button>
+        `).join('');
+        bar.style.display = 'flex';
+      } else if (bar) {
+        bar.style.display = 'none';
+      }
+    }
+
+    function selectDetailOSFilter(osKey) {
+      selectedDetailOSFilter = osKey;
+      if (!currentSoftwareDetail) return;
+      renderDetailOSSummary(currentSoftwareDetail);
+      renderDetailPackagesTable(currentSoftwareDetail);
+    }
+
+    function renderDetailPackagesTable(sw) {
+      const tbody = document.getElementById('detailPackageTableBody');
+      tbody.innerHTML = '';
+
+      const pkgsToShow = selectedDetailOSFilter === 'all'
+        ? sw.packages
+        : sw.packages.filter(p => normalizePkgOS(p.os) === selectedDetailOSFilter);
+
+      pkgsToShow.forEach(pkg => {
+        const tr = document.createElement('tr');
+        const shortSHA = pkg.sha256 ? `${pkg.sha256.substring(0, 8)}...${pkg.sha256.substring(pkg.sha256.length - 8)}` : '-';
+        tr.innerHTML = `
+          <td>${getTagBadge(pkg.tag_type)}</td>
+          <td><b class="font-mono" style="color: var(--apple-blue);">${escapeHtml(pkg.version)}</b></td>
+          <td>${getDetailOSBadge(pkg.os)}</td>
+          <td>${getDetailArchBadge(pkg.arch)}</td>
+          <td class="font-mono text-xs font-medium">${escapeHtml(pkg.size || '-')}</td>
+          <td>
+            <button type="button" class="sha-pill-btn" onclick="copySHA256('${escapeHtml(pkg.sha256)}', this)" title="点击复制完整校验码: ${escapeHtml(pkg.sha256)}">
+              <span>📋</span> <span>${escapeHtml(shortSHA)}</span>
+            </button>
+          </td>
+          <td class="text-xs font-mono" style="color: var(--apple-text-secondary);">${escapeHtml((pkg.publish_time || '-').substring(0, 10))}</td>
+          <td style="text-align: center; white-space: nowrap;">
+            <div class="flex items-center justify-center gap-1.5">
+              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="row-get-btn" title="高速下载安装包">获取</a>
+              <button type="button" class="row-icon-btn" onclick="copyPackageDownloadLink(event, '${pkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(pkg.version)}')" title="复制文件下载直链">🔗</button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderDetailChangelogs(sw) {
+      const logs = [];
+      (sw.packages || []).forEach(pkg => {
+        if (pkg.changelog) {
+          logs.push({
+            version: pkg.version,
+            publish_time: pkg.publish_time,
+            changelog: pkg.changelog,
+            tag_type: pkg.tag_type
+          });
+        }
+      });
+      const changelogCard = document.getElementById('detailChangelogCard');
+      const timeline = document.getElementById('detailChangelogTimeline');
+      if (logs.length > 0) {
+        timeline.innerHTML = '';
+        logs.forEach(logItem => {
+          const itemDiv = document.createElement('div');
+          itemDiv.className = 'changelog-card';
+          itemDiv.innerHTML = `
+            <div class="flex items-center gap-2 mb-2">
+              <span class="font-bold text-sm">版本 ${escapeHtml(logItem.version)}</span>
+              ${getTagBadge(logItem.tag_type)}
+              <span class="text-xs font-mono" style="color: var(--apple-text-secondary); margin-left: auto;">${escapeHtml(logItem.publish_time || '')}</span>
+            </div>
+            <div class="text-xs leading-relaxed" style="white-space: pre-wrap; color: var(--apple-text-secondary);">${escapeHtml(logItem.changelog)}</div>
+          `;
+          timeline.appendChild(itemDiv);
+        });
+        changelogCard.style.display = 'block';
+      } else {
+        changelogCard.style.display = 'none';
+      }
+    }
+
+    function copyPackageDownloadLink(e, packageId, softwareName, version) {
+      if (e) { e.stopPropagation(); e.preventDefault(); }
+      const url = `${window.location.origin}/api/v1/package/local-download?package_id=${packageId}`;
+      copyToClipboard(url).then(() => {
+        showToast(`已复制 [${softwareName} v${version}] 的安装包下载直链！`, 'success');
+      }).catch(() => {
+        showToast(`文件直链: ${url}`, 'info');
+      });
+    }
+
+    function copySharePageLink(e, softwareId, softwareName) {
+      if (e) { e.stopPropagation(); e.preventDefault(); }
+      const url = `${window.location.origin}/?id=${softwareId}`;
+      copyToClipboard(url).then(() => {
+        showToast(`已复制 [${softwareName}] 的局域网页面分享链接！`, 'success');
+      }).catch(() => {
+        showToast(`页面地址: ${url}`, 'info');
       });
     }
   </script>
