@@ -187,12 +187,12 @@
 
       <div>
         <label style="display: block; font-size: 0.75rem; font-weight: 600; color: var(--apple-text-secondary); margin-bottom: 0.38rem;" for="username">管理员账号</label>
-        <input type="text" id="username" class="apple-input" required autofocus oninput="hideErrorAlert()" placeholder="请输入管理员账号（默认 admin）">
+        <input type="text" id="username" class="apple-input" required autofocus autocomplete="username" oninput="hideErrorAlert()" placeholder="请输入管理员账号">
       </div>
 
       <div>
         <label style="display: block; font-size: 0.75rem; font-weight: 600; color: var(--apple-text-secondary); margin-bottom: 0.38rem;" for="password">管理员密码</label>
-        <input type="password" id="password" class="apple-input" required oninput="hideErrorAlert()" placeholder="请输入管理员密码（初始 111111）">
+        <input type="password" id="password" class="apple-input" required autocomplete="current-password" oninput="hideErrorAlert()" placeholder="请输入管理员密码">
       </div>
 
       <button type="submit" id="loginBtn" class="apple-submit-btn" style="margin-top: 0.35rem;">
