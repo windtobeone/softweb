@@ -914,15 +914,73 @@
               <span>⏰</span> 自动化同步与调度设置
             </h4>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label class="form-label font-semibold">自动同步巡检周期 (Cron 表达式)</label>
-                <input type="text" id="cfgSyncCron" class="form-input font-mono" placeholder="0 2 * * *" required>
-                <div class="flex items-center gap-1 mt-2 flex-wrap text-xs">
-                  <span class="text-muted">快捷预设:</span>
-                  <button type="button" class="btn btn-secondary btn-sm py-0 px-2" style="font-size:0.75rem;" onclick="setCronPreset('0 2 * * *')">每天凌晨2点</button>
-                  <button type="button" class="btn btn-secondary btn-sm py-0 px-2" style="font-size:0.75rem;" onclick="setCronPreset('0 */4 * * *')">每4小时</button>
-                  <button type="button" class="btn btn-secondary btn-sm py-0 px-2" style="font-size:0.75rem;" onclick="setCronPreset('0 0,12 * * *')">每天两次(0点/12点)</button>
-                  <button type="button" class="btn btn-secondary btn-sm py-0 px-2" style="font-size:0.75rem;" onclick="setCronPreset('*/30 * * * *')">每30分钟</button>
+              <div class="md:col-span-2" style="grid-column: 1 / -1;">
+                <label class="form-label font-semibold">自动检查软件更新频率</label>
+                <div class="p-3.5 rounded flex flex-col gap-3" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 0.65rem;">
+                  <div class="flex items-center gap-3 flex-wrap">
+                    <select id="cfgCronMode" class="form-select" style="width: auto; min-width: 11.5rem;" onchange="onCronModeChange()">
+                      <option value="daily">每天固定时间检查</option>
+                      <option value="hourly">每隔几小时检查一次</option>
+                      <option value="minutes">每隔几分钟检查一次</option>
+                      <option value="weekly">每周固定一天检查</option>
+                      <option value="custom">高级自定义规则</option>
+                    </select>
+
+                    <!-- 每天 / 每周共用的时刻选择 -->
+                    <div id="cfgCronWeeklyWrap" class="flex items-center gap-2" style="display: none;">
+                      <select id="cfgCronWeekday" class="form-select" style="width: auto;" onchange="syncCronFromUI()">
+                        <option value="1">每周一</option>
+                        <option value="2">每周二</option>
+                        <option value="3">每周三</option>
+                        <option value="4">每周四</option>
+                        <option value="5">每周五</option>
+                        <option value="6">每周六</option>
+                        <option value="0">每周日</option>
+                      </select>
+                    </div>
+
+                    <div id="cfgCronTimeWrap" class="flex items-center gap-2">
+                      <select id="cfgCronHour" class="form-select" style="width: auto;" onchange="syncCronFromUI()"></select>
+                      <span class="text-sm text-muted">:</span>
+                      <select id="cfgCronMinute" class="form-select" style="width: auto;" onchange="syncCronFromUI()"></select>
+                    </div>
+
+                    <!-- 每隔几小时 -->
+                    <div id="cfgCronHourlyWrap" class="flex items-center gap-2" style="display: none;">
+                      <span class="text-sm text-muted">每</span>
+                      <select id="cfgCronHourStep" class="form-select" style="width: auto;" onchange="syncCronFromUI()">
+                        <option value="1">1 小时</option>
+                        <option value="2">2 小时</option>
+                        <option value="4">4 小时</option>
+                        <option value="6">6 小时</option>
+                        <option value="8">8 小时</option>
+                        <option value="12">12 小时</option>
+                      </select>
+                      <span class="text-sm text-muted">检查一次</span>
+                    </div>
+
+                    <!-- 每隔几分钟 -->
+                    <div id="cfgCronMinuteWrap" class="flex items-center gap-2" style="display: none;">
+                      <span class="text-sm text-muted">每</span>
+                      <select id="cfgCronMinuteStep" class="form-select" style="width: auto;" onchange="syncCronFromUI()">
+                        <option value="10">10 分钟</option>
+                        <option value="15">15 分钟</option>
+                        <option value="20">20 分钟</option>
+                        <option value="30">30 分钟</option>
+                      </select>
+                      <span class="text-sm text-muted">检查一次</span>
+                    </div>
+
+                    <!-- 高级自定义 -->
+                    <div id="cfgCronCustomWrap" class="flex items-center gap-2 flex-1" style="display: none; min-width: 14rem;">
+                      <input type="text" id="cfgSyncCron" class="form-input font-mono" value="0 2 * * *" placeholder="0 2 * * *" oninput="updateCronHumanPreview()">
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between flex-wrap gap-2 text-xs">
+                    <span id="cfgCronHumanDesc" class="text-primary font-medium">✅ 系统将在 每天 02:00 自动检查更新并下载最新版</span>
+                    <span class="text-muted">保存配置后立即按新时间生效，无需重启服务</span>
+                  </div>
                 </div>
               </div>
 
@@ -1563,6 +1621,7 @@
     let currentActiveTab = 'software';
 
     document.addEventListener('DOMContentLoaded', async () => {
+      applyCronToUI('0 2 * * *');
       // Check auth status
       try {
         await fetchAPI('/api/v1/auth/me');
@@ -5282,7 +5341,7 @@
         const c = res.data;
         if (!c) return;
 
-        if (document.getElementById('cfgSyncCron')) document.getElementById('cfgSyncCron').value = c.sync?.cron || '0 2 * * *';
+        applyCronToUI(c.sync?.cron || '0 2 * * *');
         if (document.getElementById('cfgSyncConcurrency')) document.getElementById('cfgSyncConcurrency').value = c.sync?.concurrency || 3;
         if (document.getElementById('cfgSyncKeepVersions')) document.getElementById('cfgSyncKeepVersions').value = c.sync?.keep_versions_default || 2;
         if (document.getElementById('cfgSyncProxy')) document.getElementById('cfgSyncProxy').value = c.sync?.proxy || '';
@@ -5308,18 +5367,165 @@
       }
     }
 
-    function setCronPreset(expr) {
-      const input = document.getElementById('cfgSyncCron');
-      if (input) {
-        input.value = expr;
-        showToast(`已设置调度周期: ${expr}`, 'info');
+    let cronPickerInitialized = false;
+
+    function ensureCronPickerInitialized() {
+      if (cronPickerInitialized) return;
+      const hourSel = document.getElementById('cfgCronHour');
+      const minSel = document.getElementById('cfgCronMinute');
+      if (hourSel && hourSel.options.length === 0) {
+        for (let h = 0; h < 24; h++) {
+          const opt = document.createElement('option');
+          opt.value = String(h);
+          opt.text = `${String(h).padStart(2, '0')} 点`;
+          hourSel.appendChild(opt);
+        }
+      }
+      if (minSel && minSel.options.length === 0) {
+        for (let m = 0; m < 60; m++) {
+          const opt = document.createElement('option');
+          opt.value = String(m);
+          opt.text = `${String(m).padStart(2, '0')} 分`;
+          minSel.appendChild(opt);
+        }
+      }
+      cronPickerInitialized = true;
+    }
+
+    function updateCronControlVisibility(mode) {
+      const weeklyWrap = document.getElementById('cfgCronWeeklyWrap');
+      const timeWrap = document.getElementById('cfgCronTimeWrap');
+      const hourlyWrap = document.getElementById('cfgCronHourlyWrap');
+      const minuteWrap = document.getElementById('cfgCronMinuteWrap');
+      const customWrap = document.getElementById('cfgCronCustomWrap');
+
+      if (weeklyWrap) weeklyWrap.style.display = mode === 'weekly' ? 'flex' : 'none';
+      if (timeWrap) timeWrap.style.display = (mode === 'daily' || mode === 'weekly') ? 'flex' : 'none';
+      if (hourlyWrap) hourlyWrap.style.display = mode === 'hourly' ? 'flex' : 'none';
+      if (minuteWrap) minuteWrap.style.display = mode === 'minutes' ? 'flex' : 'none';
+      if (customWrap) customWrap.style.display = mode === 'custom' ? 'flex' : 'none';
+    }
+
+    function onCronModeChange() {
+      ensureCronPickerInitialized();
+      const mode = document.getElementById('cfgCronMode')?.value || 'daily';
+      updateCronControlVisibility(mode);
+      if (mode !== 'custom') {
+        syncCronFromUI();
+      } else {
+        updateCronHumanPreview();
+      }
+    }
+
+    function syncCronFromUI() {
+      ensureCronPickerInitialized();
+      const mode = document.getElementById('cfgCronMode')?.value || 'daily';
+      const cronInput = document.getElementById('cfgSyncCron');
+      if (!cronInput) return;
+
+      let expr = '0 2 * * *';
+      if (mode === 'daily') {
+        const h = parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0;
+        const m = parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0;
+        expr = `${m} ${h} * * *`;
+      } else if (mode === 'weekly') {
+        const w = document.getElementById('cfgCronWeekday')?.value ?? '1';
+        const h = parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0;
+        const m = parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0;
+        expr = `${m} ${h} * * ${w}`;
+      } else if (mode === 'hourly') {
+        const step = parseInt(document.getElementById('cfgCronHourStep')?.value, 10) || 4;
+        expr = step === 1 ? '0 * * * *' : `0 */${step} * * *`;
+      } else if (mode === 'minutes') {
+        const step = parseInt(document.getElementById('cfgCronMinuteStep')?.value, 10) || 30;
+        expr = `*/${step} * * * *`;
+      } else {
+        expr = cronInput.value.trim() || '0 2 * * *';
+      }
+
+      cronInput.value = expr;
+      updateCronHumanPreview();
+    }
+
+    function applyCronToUI(expr) {
+      ensureCronPickerInitialized();
+      const raw = (expr || '0 2 * * *').trim();
+      const cronInput = document.getElementById('cfgSyncCron');
+      const modeSel = document.getElementById('cfgCronMode');
+      if (cronInput) cronInput.value = raw;
+
+      const parts = raw.split(/\s+/);
+      let matchedMode = 'custom';
+
+      if (parts.length === 5) {
+        const [min, hour, dom, mon, dow] = parts;
+        const isNum = v => /^\d+$/.test(v);
+
+        if (isNum(min) && isNum(hour) && dom === '*' && mon === '*' && dow === '*') {
+          matchedMode = 'daily';
+          document.getElementById('cfgCronHour').value = String(parseInt(hour, 10));
+          document.getElementById('cfgCronMinute').value = String(parseInt(min, 10));
+        } else if (isNum(min) && isNum(hour) && dom === '*' && mon === '*' && /^[0-7]$/.test(dow)) {
+          matchedMode = 'weekly';
+          const normalizedDow = dow === '7' ? '0' : dow;
+          document.getElementById('cfgCronWeekday').value = normalizedDow;
+          document.getElementById('cfgCronHour').value = String(parseInt(hour, 10));
+          document.getElementById('cfgCronMinute').value = String(parseInt(min, 10));
+        } else if (min === '0' && (hour === '*' || /^\*\/(1|2|4|6|8|12)$/.test(hour)) && dom === '*' && mon === '*' && dow === '*') {
+          matchedMode = 'hourly';
+          const step = hour === '*' ? '1' : hour.split('/')[1];
+          document.getElementById('cfgCronHourStep').value = step;
+        } else if (/^\*\/(10|15|20|30)$/.test(min) && hour === '*' && dom === '*' && mon === '*' && dow === '*') {
+          matchedMode = 'minutes';
+          document.getElementById('cfgCronMinuteStep').value = min.split('/')[1];
+        }
+      }
+
+      if (modeSel) modeSel.value = matchedMode;
+      updateCronControlVisibility(matchedMode);
+      updateCronHumanPreview();
+    }
+
+    function updateCronHumanPreview() {
+      const descEl = document.getElementById('cfgCronHumanDesc');
+      if (!descEl) return;
+      const mode = document.getElementById('cfgCronMode')?.value || 'daily';
+      const pad = n => String(n).padStart(2, '0');
+      const weekNames = { '0': '周日', '1': '周一', '2': '周二', '3': '周三', '4': '周四', '5': '周五', '6': '周六' };
+
+      if (mode === 'daily') {
+        const h = parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0;
+        const m = parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0;
+        descEl.innerText = `✅ 系统将在 每天 ${pad(h)}:${pad(m)} 自动检查更新并下载最新版`;
+      } else if (mode === 'weekly') {
+        const w = document.getElementById('cfgCronWeekday')?.value ?? '1';
+        const h = parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0;
+        const m = parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0;
+        descEl.innerText = `✅ 系统将在 每${weekNames[w] || '周一'} ${pad(h)}:${pad(m)} 自动检查更新并下载最新版`;
+      } else if (mode === 'hourly') {
+        const step = document.getElementById('cfgCronHourStep')?.value || '4';
+        descEl.innerText = `✅ 系统将在 每隔 ${step} 小时 整点自动检查更新并下载最新版`;
+      } else if (mode === 'minutes') {
+        const step = document.getElementById('cfgCronMinuteStep')?.value || '30';
+        descEl.innerText = `✅ 系统将在 每隔 ${step} 分钟 自动检查更新并下载最新版`;
+      } else {
+        const expr = document.getElementById('cfgSyncCron')?.value.trim() || '0 2 * * *';
+        descEl.innerText = `⚙️ 当前使用高级自定义规则 (${expr}) 自动巡检`;
       }
     }
 
     async function saveSystemConfig(e) {
       if (e) e.preventDefault();
 
+      const mode = document.getElementById('cfgCronMode')?.value || 'daily';
+      if (mode !== 'custom') {
+        syncCronFromUI();
+      }
       const cron = document.getElementById('cfgSyncCron')?.value.trim() || '0 2 * * *';
+      if (mode === 'custom' && cron.split(/\s+/).length !== 5) {
+        showToast('自定义规则需要包含 5 段有效字段（例如: 0 2 * * *）', 'error');
+        return;
+      }
       const concurrency = parseInt(document.getElementById('cfgSyncConcurrency')?.value) || 3;
       const keepVersions = parseInt(document.getElementById('cfgSyncKeepVersions')?.value) || 2;
       const proxy = document.getElementById('cfgSyncProxy')?.value.trim() || '';
