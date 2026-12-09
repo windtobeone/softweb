@@ -130,7 +130,7 @@
     .sidebar-search {
       width: 100%;
       height: 2.2rem;
-      padding: 0 3.2rem 0 2.05rem;
+      padding: 0 2rem 0 2.05rem;
       font-size: 0.82rem;
       color: var(--apple-text);
       background: rgba(120, 120, 128, 0.12);
@@ -1048,36 +1048,22 @@
         <input type="text" id="searchInput" class="sidebar-search" placeholder="搜索软件、版本或拼音...">
         <div class="search-shortcuts">
           <button id="clearSearchBtn" type="button" onclick="clearSearch()" style="display: none; background: none; border: none; color: var(--apple-text-secondary); cursor: pointer; font-size: 0.78rem; padding: 0.1rem 0.25rem;" title="清空搜索">✕</button>
-          <kbd title="按 / 或 Ctrl+K 快捷搜索">/</kbd>
         </div>
       </div>
 
       <!-- Navigation Sections -->
       <div class="sidebar-nav-scroll">
-        <div class="nav-section-group">
-          <div class="nav-section-label">发现</div>
-          <button type="button" class="sidebar-item active" data-view="discover" onclick="selectView('discover', this)">
+        <div class="nav-section-group" id="categoryTabs">
+          <div class="nav-section-label">软件分类</div>
+          <button type="button" class="sidebar-item active" data-view="all" onclick="selectAllSoftwares(this)">
             <span class="sidebar-item-left">
               <svg class="sidebar-item-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
               </svg>
-              <span>探索</span>
+              <span>全部软件</span>
             </span>
             <span class="sidebar-item-count" id="count-all">0</span>
           </button>
-          <button type="button" class="sidebar-item" data-view="charts" onclick="selectView('charts', this)">
-            <span class="sidebar-item-left">
-              <svg class="sidebar-item-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8"/>
-                <path stroke-linecap="round" stroke-linejoin="round" d="M17 7h4v4"/>
-              </svg>
-              <span>热门排行</span>
-            </span>
-          </button>
-        </div>
-
-        <div class="nav-section-group" id="categoryTabs">
-          <div class="nav-section-label">软件分类</div>
           <!-- Dynamic Categories -->
         </div>
       </div>
@@ -1110,7 +1096,7 @@
           <!-- Stage Header (Large Title + Segmented Platform Control) -->
           <div class="stage-header">
             <div>
-              <h1 id="currentViewTitle" class="large-title">探索</h1>
+              <h1 id="currentViewTitle" class="large-title">全部软件</h1>
               <div id="totalResultSummary" class="stage-subtitle">正在加载局域网软件库...</div>
             </div>
 
@@ -1120,7 +1106,7 @@
           <!-- Software List Section -->
           <section>
             <div class="section-heading-row" id="listHeadingRow">
-              <h2 class="section-heading" id="listSectionHeading">全部应用</h2>
+              <h2 class="section-heading" id="listSectionHeading">应用列表</h2>
             </div>
 
             <div id="softwareGrid" class="app-rows-grid">
@@ -1146,7 +1132,7 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
               <path d="M15 18l-6-6 6-6"/>
             </svg>
-            <span id="detailBackText">返回探索</span>
+            <span id="detailBackText">返回全部软件</span>
           </button>
 
           <div id="detailLoadingState" style="padding: 1.5rem 0;">
@@ -1272,9 +1258,9 @@
   <script>
     let allSoftwares = [];
     let visiblePlatforms = ['Windows', 'macOS'];
-    let currentView = 'discover'; // 'discover' | 'charts' | 'category'
+    let currentView = 'all'; // 'all' | 'category'
     let currentCategoryId = 0;
-    let currentCategoryName = '探索';
+    let currentCategoryName = '全部软件';
     let currentPlatform = '';
     let searchKeyword = '';
     let activeSoftwareId = 0;
@@ -1429,9 +1415,9 @@
 
     function clearSearch() {
       searchKeyword = '';
-      currentView = 'discover';
+      currentView = 'all';
       currentCategoryId = 0;
-      currentCategoryName = '探索';
+      currentCategoryName = '全部软件';
 
       const input = document.getElementById('searchInput');
       if (input) input.value = '';
@@ -1439,7 +1425,7 @@
       if (clearBtn) clearBtn.style.display = 'none';
 
       document.querySelectorAll('.sidebar-item').forEach(b => {
-        b.classList.toggle('active', b.dataset.view === 'discover');
+        b.classList.toggle('active', b.dataset.view === 'all');
       });
 
       updateCategoryCounts();
@@ -1497,12 +1483,12 @@
       }
     }
 
-    function selectView(view, btn) {
-      currentView = view;
+    function selectAllSoftwares(btn) {
+      currentView = 'all';
       currentCategoryId = 0;
-      currentCategoryName = view === 'charts' ? '热门排行' : '探索';
+      currentCategoryName = '全部软件';
       document.querySelectorAll('.sidebar-item').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      if (btn) btn.classList.add('active');
       updateCategoryCounts();
       if (activeSoftwareId > 0) {
         showListStage();
@@ -1621,10 +1607,6 @@
         return matchCategory && matchSearch;
       });
 
-      if (currentView === 'charts') {
-        filtered = [...filtered].sort((a, b) => (b.download_count || 0) - (a.download_count || 0) || b.id - a.id);
-      }
-
       if (summaryEl) {
         const platLabel = currentPlatform || '当前平台';
         summaryEl.innerText = filtered.length !== platList.length
@@ -1634,9 +1616,8 @@
 
       if (headingEl) {
         if (searchKeyword) headingEl.innerText = `搜索结果`;
-        else if (currentView === 'charts') headingEl.innerText = `下载排行榜`;
         else if (currentView === 'category') headingEl.innerText = `${currentCategoryName}列表`;
-        else headingEl.innerText = `全部应用`;
+        else headingEl.innerText = `应用列表`;
       }
 
       grid.innerHTML = '';
@@ -1658,7 +1639,7 @@
       grid.style.display = 'grid';
       emptyState.style.display = 'none';
 
-      filtered.forEach((sw, idx) => {
+      filtered.forEach((sw) => {
         const row = document.createElement('div');
         row.className = 'app-row';
         row.onclick = (e) => {
@@ -1669,17 +1650,12 @@
         const nameHTML = PinyinUtil.highlight(sw.name, searchKeyword);
         const descHTML = PinyinUtil.highlight(sw.desc || '暂无简介，点击查看详情与安装包校验信息', searchKeyword);
 
-        const rankHTML = currentView === 'charts'
-          ? `<div class="app-rank ${idx < 3 ? 'top-three' : ''}">${idx + 1}</div>`
-          : '';
-
         const sizeHTML = sw.latest_size ? `<span>${escapeHtml(sw.latest_size)}</span><span>&bull;</span>` : '';
         const dlText = (sw.download_count && sw.download_count > 0)
           ? `${sw.download_count} 次下载`
           : '本地已就绪';
 
         row.innerHTML = `
-          ${rankHTML}
           <div class="squircle-icon">${buildSquircleIcon(sw, '3.85rem', '0.95rem', '1.25rem')}</div>
           <div class="app-row-info">
             <div class="app-row-title-line">
@@ -1764,7 +1740,7 @@
       const backTextEl = document.getElementById('detailBackText');
 
       if (backTextEl) {
-        backTextEl.innerText = searchKeyword ? '返回搜索结果' : `返回${currentCategoryName || '探索'}`;
+        backTextEl.innerText = searchKeyword ? '返回搜索结果' : `返回${currentCategoryName || '全部软件'}`;
       }
       if (listStage) listStage.style.display = 'none';
       if (detailStage) detailStage.style.display = 'block';
