@@ -147,32 +147,43 @@ func (s *StorageService) SaveUploadedPackage(
 	return written, calculatedSHA256, relPath, localFileName, nil
 }
 
-// SaveUploadedIcon saves software icon
+// SaveUploadedIcon validates and atomically saves uploaded software icon into IconsDir
 func (s *StorageService) SaveUploadedIcon(fileHeader *multipart.FileHeader) (string, error) {
+	if fileHeader == nil {
+		return "", fmt.Errorf("未提供图标文件")
+	}
+	if fileHeader.Size > MaxIconSizeBytes {
+		return "", fmt.Errorf("图标文件体积超过 2MB 上限")
+	}
+
 	src, err := fileHeader.Open()
 	if err != nil {
 		return "", fmt.Errorf("failed to open icon file: %w", err)
 	}
 	defer src.Close()
 
-	ext := filepath.Ext(fileHeader.Filename)
-	if ext == "" {
-		ext = ".png"
-	}
-	iconFileName := fmt.Sprintf("icon_%d%s", time.Now().UnixNano(), ext)
-	fullPath := filepath.Join(s.cfg.Storage.IconsDir, iconFileName)
-
-	dst, err := os.Create(fullPath)
+	data, err := io.ReadAll(io.LimitReader(src, MaxIconSizeBytes+1))
 	if err != nil {
-		return "", fmt.Errorf("failed to create icon file: %w", err)
+		return "", fmt.Errorf("读取图标文件失败: %w", err)
 	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, src); err != nil {
-		return "", fmt.Errorf("failed to copy icon file: %w", err)
+	if len(data) == 0 {
+		return "", fmt.Errorf("图标文件内容为空")
+	}
+	if len(data) > MaxIconSizeBytes {
+		return "", fmt.Errorf("图标文件体积超过 2MB 上限")
 	}
 
-	return "/api/v1/icons/" + iconFileName, nil
+	ext, ok := DetectValidImageExt(data, filepath.Ext(fileHeader.Filename))
+	if !ok {
+		return "", fmt.Errorf("不支持的图标格式，仅允许 PNG/JPG/WebP/GIF/ICO/安全 SVG 图片")
+	}
+
+	iconFileName := fmt.Sprintf("icon_%d%s", time.Now().UnixNano(), ext)
+	if err := writeIconBytesAtomically(s.IconsDirPath(), iconFileName, data); err != nil {
+		return "", fmt.Errorf("保存图标文件失败: %w", err)
+	}
+
+	return IconRoutePrefix + iconFileName, nil
 }
 
 // ResolveAbsolutePath resolves absolute path from stored local_file_path

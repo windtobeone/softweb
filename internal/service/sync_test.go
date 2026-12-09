@@ -43,9 +43,14 @@ func TestSyncService_IngestPackage(t *testing.T) {
 	defer cleanup()
 
 	cfg := config.DefaultConfig()
+	cfg.Storage.IconsDir = t.TempDir()
 	storageSvc := NewStorageService(cfg)
 	softwareSvc := NewSoftwareService(db, storageSvc)
 	syncSvc := NewSyncService(db, storageSvc, softwareSvc)
+	if syncSvc.iconResolver != nil {
+		syncSvc.iconResolver.dashboardMetaURL = ""
+		syncSvc.iconResolver.itunesSearchURL = ""
+	}
 
 
 	req := &IngestPackageRequest{
@@ -91,9 +96,14 @@ func TestSyncService_CatalogAndSubscription(t *testing.T) {
 	defer cleanup()
 
 	cfg := config.DefaultConfig()
+	cfg.Storage.IconsDir = t.TempDir()
 	storageSvc := NewStorageService(cfg)
 	softwareSvc := NewSoftwareService(db, storageSvc)
 	syncSvc := NewSyncService(db, storageSvc, softwareSvc)
+	if syncSvc.iconResolver != nil {
+		syncSvc.iconResolver.dashboardMetaURL = ""
+		syncSvc.iconResolver.itunesSearchURL = ""
+	}
 
 	// 1. Save Catalog items
 	items := []*model.SyncCatalog{

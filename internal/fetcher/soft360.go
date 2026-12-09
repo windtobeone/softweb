@@ -9,8 +9,6 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -612,54 +610,4 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 
 	log.Printf("[Soft360Fetcher] Catalog sync completed successfully in %v. Total: %d apps.", time.Since(startTime), totalCollected)
 	return nil
-}
-
-// Download360IconAndSave 下载 360 Logo 图标并保存在本地 storage/icons 目录
-func (f *Soft360Fetcher) Download360IconAndSave(iconURL string, canonicalID string) (string, error) {
-	if iconURL == "" {
-		return "", nil
-	}
-
-	cleanID := strings.ReplaceAll(canonicalID, ".", "_")
-	iconsDir := f.cfg.Storage.IconsDir
-	if iconsDir == "" {
-		iconsDir = "./storage/icons"
-	}
-	_ = os.MkdirAll(iconsDir, 0755)
-
-	targetFilename := fmt.Sprintf("%s.png", cleanID)
-	targetFilePath := filepath.Join(iconsDir, targetFilename)
-
-	if _, err := os.Stat(targetFilePath); err == nil {
-		return fmt.Sprintf("/api/v1/software/icon/%s", targetFilename), nil
-	}
-
-	req, err := http.NewRequest("GET", iconURL, nil)
-	if err != nil {
-		return iconURL, err
-	}
-	f.setHeaders(req)
-
-	resp, err := f.client.Do(req)
-	if err != nil {
-		return iconURL, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return iconURL, fmt.Errorf("icon fetch status %d", resp.StatusCode)
-	}
-
-	outFile, err := os.Create(targetFilePath)
-	if err != nil {
-		return iconURL, err
-	}
-	defer outFile.Close()
-
-	_, err = io.Copy(outFile, resp.Body)
-	if err != nil {
-		return iconURL, err
-	}
-
-	return fmt.Sprintf("/api/v1/software/icon/%s", targetFilename), nil
 }

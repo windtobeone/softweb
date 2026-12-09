@@ -407,6 +407,9 @@ func LoadConfig(path string) (*Config, error) {
 	if incoming := os.Getenv("SOFTWEB_INCOMING_DIR"); incoming != "" {
 		cfg.Storage.IncomingDir = incoming
 	}
+	if iconsDir := os.Getenv("SOFTWEB_ICONS_DIR"); iconsDir != "" {
+		cfg.Storage.IconsDir = iconsDir
+	}
 	if db := os.Getenv("SOFTWEB_DB_PATH"); db != "" {
 		cfg.Storage.DBPath = db
 	}

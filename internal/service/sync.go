@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -14,10 +15,11 @@ import (
 )
 
 type SyncService struct {
-	db          *database.DB
-	storageSvc  *StorageService
-	softwareSvc *SoftwareService
-	cfg         *config.Config
+	db           *database.DB
+	storageSvc   *StorageService
+	softwareSvc  *SoftwareService
+	cfg          *config.Config
+	iconResolver *IconResolver
 }
 
 func NewSyncService(db *database.DB, storageSvc *StorageService, softwareSvc *SoftwareService, cfgs ...*config.Config) *SyncService {
@@ -25,11 +27,16 @@ func NewSyncService(db *database.DB, storageSvc *StorageService, softwareSvc *So
 	if len(cfgs) > 0 {
 		cfg = cfgs[0]
 	}
+	var resolver *IconResolver
+	if storageSvc != nil {
+		resolver = NewIconResolver(db, storageSvc, cfg)
+	}
 	return &SyncService{
-		db:          db,
-		storageSvc:  storageSvc,
-		softwareSvc: softwareSvc,
-		cfg:         cfg,
+		db:           db,
+		storageSvc:   storageSvc,
+		softwareSvc:  softwareSvc,
+		cfg:          cfg,
+		iconResolver: resolver,
 	}
 }
 
@@ -82,6 +89,29 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 		req.Arch = "x64"
 	}
 
+	// 0. 在开启 SQLite 写事务前先完成图标多级解析与本地化下载，防止网络 IO 阻塞数据库锁
+	resolvedIcon := strings.TrimSpace(req.IconURL)
+	existingLocalIcon := ""
+	if strings.TrimSpace(req.SourceSoftwareID) != "" {
+		_ = s.db.QueryRow(`SELECT COALESCE(icon, '') FROM tool_software WHERE source_software_id = ? LIMIT 1`, req.SourceSoftwareID).Scan(&existingLocalIcon)
+	}
+	if existingLocalIcon == "" {
+		_ = s.db.QueryRow(`SELECT COALESCE(icon, '') FROM tool_software WHERE name = ? LIMIT 1`, req.SoftwareName).Scan(&existingLocalIcon)
+	}
+	if strings.HasPrefix(existingLocalIcon, IconRoutePrefix) {
+		resolvedIcon = existingLocalIcon
+	} else if s.iconResolver != nil {
+		if localIcon := s.iconResolver.ResolveAndCacheIcon(context.Background(), IconLookupInput{
+			DirectIconURL:    resolvedIcon,
+			SoftwareName:     req.SoftwareName,
+			Source:           req.Source,
+			SourceSoftwareID: req.SourceSoftwareID,
+			OS:               req.OS,
+		}); localIcon != "" {
+			resolvedIcon = localIcon
+		}
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
@@ -107,15 +137,8 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 		}
 	}
 
-	// 2. 解析图标 URL (若未传则尝试从大盘表中反查)
-	finalIcon := req.IconURL
-	if finalIcon == "" {
-		_ = tx.QueryRow(`
-			SELECT icon_url FROM tool_sync_catalog 
-			WHERE (LOWER(name) = LOWER(?) OR id = ?) AND icon_url != '' 
-			ORDER BY CASE WHEN source = 'qq_soft' THEN 1 ELSE 2 END LIMIT 1
-		`, req.SoftwareName, req.SoftwareName).Scan(&finalIcon)
-	}
+	// 2. 使用预处理后的本地化图标路径
+	finalIcon := resolvedIcon
 
 	// 3. 查找或创建软件主表记录 (优先按 source_software_id 精确匹配，再按名称回退)
 	var softwareID int64
@@ -148,7 +171,7 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 		return nil, fmt.Errorf("failed to query software: %w", err)
 	} else {
 		updateIcon := currentIcon
-		if updateIcon == "" && finalIcon != "" {
+		if (updateIcon == "" || strings.HasPrefix(updateIcon, "http://") || strings.HasPrefix(updateIcon, "https://")) && finalIcon != "" {
 			updateIcon = finalIcon
 		}
 		updateSrc := currentSrc

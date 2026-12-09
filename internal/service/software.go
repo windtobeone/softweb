@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
@@ -17,9 +18,10 @@ import (
 )
 
 type SoftwareService struct {
-	db      *database.DB
-	storage *StorageService
-	cfg     *config.Config
+	db           *database.DB
+	storage      *StorageService
+	cfg          *config.Config
+	iconResolver *IconResolver
 }
 
 func NewSoftwareService(db *database.DB, storage *StorageService, cfgs ...*config.Config) *SoftwareService {
@@ -29,7 +31,11 @@ func NewSoftwareService(db *database.DB, storage *StorageService, cfgs ...*confi
 	} else if storage != nil && storage.cfg != nil {
 		cfg = storage.cfg
 	}
-	return &SoftwareService{db: db, storage: storage, cfg: cfg}
+	var resolver *IconResolver
+	if storage != nil {
+		resolver = NewIconResolver(db, storage, cfg)
+	}
+	return &SoftwareService{db: db, storage: storage, cfg: cfg, iconResolver: resolver}
 }
 
 // List retrieves softwares with optional keyword & category filters
@@ -302,18 +308,24 @@ func (s *SoftwareService) Create(sw *model.Software) (*model.Software, error) {
 }
 
 func (s *SoftwareService) Update(sw *model.Software) error {
+	var oldIcon string
+	_ = s.db.QueryRow("SELECT COALESCE(icon, '') FROM tool_software WHERE id = ?", sw.ID).Scan(&oldIcon)
+
 	now := time.Now().Format("2006-01-02 15:04:05")
 	_, err := s.db.Exec(`
 		UPDATE tool_software 
 		SET category_id = ?, name = ?, icon = ?, desc = ?, latest_ver = ?, remark = ?, status = ?, update_time = ?
 		WHERE id = ?
 	`, sw.CategoryID, sw.Name, sw.Icon, sw.Desc, sw.LatestVer, sw.Remark, sw.Status, now, sw.ID)
+	if err == nil && oldIcon != "" && oldIcon != sw.Icon {
+		s.cleanupUnusedLocalIcon(oldIcon, sw.ID)
+	}
 	return err
 }
 
 func (s *SoftwareService) Delete(id int64, deletePhysicalFiles bool) error {
-	var sourceSoftwareID string
-	_ = s.db.QueryRow("SELECT COALESCE(source_software_id, '') FROM tool_software WHERE id = ?", id).Scan(&sourceSoftwareID)
+	var sourceSoftwareID, oldIcon string
+	_ = s.db.QueryRow("SELECT COALESCE(source_software_id, ''), COALESCE(icon, '') FROM tool_software WHERE id = ?", id).Scan(&sourceSoftwareID, &oldIcon)
 
 	if deletePhysicalFiles {
 		// Get all packages
@@ -340,7 +352,88 @@ func (s *SoftwareService) Delete(id int64, deletePhysicalFiles bool) error {
 	if strings.TrimSpace(sourceSoftwareID) != "" {
 		_, _ = s.db.Exec("DELETE FROM tool_sync_subscription WHERE software_id = ?", sourceSoftwareID)
 	}
+	if oldIcon != "" {
+		s.cleanupUnusedLocalIcon(oldIcon, id)
+	}
 	return nil
+}
+
+func (s *SoftwareService) cleanupUnusedLocalIcon(iconPath string, excludeSoftwareID int64) {
+	if s.storage == nil || s.db == nil || !strings.HasPrefix(iconPath, IconRoutePrefix) {
+		return
+	}
+	var refCount int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM tool_software WHERE icon = ? AND id != ?", iconPath, excludeSoftwareID).Scan(&refCount); err != nil || refCount > 0 {
+		return
+	}
+	fileName := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(iconPath, IconRoutePrefix)))
+	iconsDir := s.storage.IconsDirPath()
+	fullPath := filepath.Join(iconsDir, fileName)
+	if config.IsPathWithinBase(fullPath, iconsDir) {
+		if err := os.Remove(fullPath); err == nil {
+			log.Printf("[IconGC] 🗑️ 已清理无主本地图标文件: %s", fileName)
+		}
+	}
+}
+
+// BackfillMissingIcons 扫描未本地化（空或仍为外网 http 链接）的软件记录，通过多级图标流水线补全并缓存到本地。
+func (s *SoftwareService) BackfillMissingIcons(ctx context.Context) (int, int) {
+	if s == nil || s.db == nil || s.iconResolver == nil {
+		return 0, 0
+	}
+	type targetRow struct {
+		id         int64
+		name       string
+		icon       string
+		source     string
+		srcSoftID  string
+	}
+	rows, err := s.db.Query(`
+		SELECT id, name, COALESCE(icon, ''), COALESCE(source, ''), COALESCE(source_software_id, '')
+		FROM tool_software
+		WHERE icon IS NULL OR icon = '' OR icon LIKE 'http://%' OR icon LIKE 'https://%'
+	`)
+	if err != nil {
+		return 0, 0
+	}
+	var targets []targetRow
+	for rows.Next() {
+		var r targetRow
+		if err := rows.Scan(&r.id, &r.name, &r.icon, &r.source, &r.srcSoftID); err == nil {
+			targets = append(targets, r)
+		}
+	}
+	rows.Close()
+
+	updated, failed := 0, 0
+	for _, item := range targets {
+		if ctx != nil && ctx.Err() != nil {
+			break
+		}
+		var osName string
+		_ = s.db.QueryRow(`SELECT COALESCE(os, '') FROM tool_package WHERE software_id = ? LIMIT 1`, item.id).Scan(&osName)
+
+		resolved := s.iconResolver.ResolveAndCacheIcon(ctx, IconLookupInput{
+			DirectIconURL:    item.icon,
+			SoftwareName:     item.name,
+			Source:           item.source,
+			SourceSoftwareID: item.srcSoftID,
+			OS:               osName,
+		})
+		if resolved != "" && resolved != item.icon {
+			if _, err := s.db.Exec(`UPDATE tool_software SET icon = ? WHERE id = ?`, resolved, item.id); err == nil {
+				updated++
+			} else {
+				failed++
+			}
+		} else if resolved == "" {
+			failed++
+		}
+	}
+	if updated > 0 {
+		log.Printf("[IconBackfill] 🖼️ 已成功为 %d 款软件自动补全/本地化高清图标 (未命中 %d 款)", updated, failed)
+	}
+	return updated, failed
 }
 
 func (s *SoftwareService) RefreshLatestVersion(softwareID int64) {

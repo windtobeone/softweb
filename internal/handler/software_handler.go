@@ -153,12 +153,25 @@ func (h *SoftwareHandler) UploadIcon(w http.ResponseWriter, r *http.Request) {
 
 	iconURL, err := h.storageService.SaveUploadedIcon(header)
 	if err != nil {
-		ServerError(w, err.Error())
+		BadRequest(w, err.Error())
 		return
 	}
 
 	SuccessMsg(w, "图标上传成功", map[string]string{
 		"url": iconURL,
+	})
+}
+
+func (h *SoftwareHandler) RefreshMissingIcons(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	updated, failed := h.softwareService.BackfillMissingIcons(r.Context())
+	SuccessMsg(w, fmt.Sprintf("图标补全执行完毕：成功本地化 %d 款，暂未命中 %d 款", updated, failed), map[string]int{
+		"updated": updated,
+		"failed":  failed,
 	})
 }
 

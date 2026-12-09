@@ -17,6 +17,7 @@ services:
       - SOFTWEB_TRUST_PROXY=false
       - SOFTWEB_STORAGE_ROOT=/app/storage/local-software-files
       - SOFTWEB_INCOMING_DIR=/app/storage/incoming
+      - SOFTWEB_ICONS_DIR=/app/storage/icons
       - SOFTWEB_DB_PATH=/app/storage/db/soft.db
     volumes:
       - ./data/config:/app/config

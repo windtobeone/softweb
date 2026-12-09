@@ -569,6 +569,7 @@
             <input type="text" id="adminSoftwareSearch" class="form-input" placeholder="搜索软件名称/备注..." style="width: 16rem;" oninput="renderAdminSoftwareTable()">
           </div>
           <div class="flex items-center gap-2">
+            <button class="btn btn-secondary" id="refreshIconsBtn" onclick="refreshMissingIcons()">🖼️ 补全本地图标</button>
             <button class="btn btn-secondary" onclick="cleanupEmptySoftwares()">🧹 一键清理空壳软件</button>
             <button class="btn btn-primary" onclick="openSoftwareModal()">+ 新建软件</button>
           </div>
@@ -2123,9 +2124,10 @@
       filtered.forEach(sw => {
         const tr = document.createElement('tr');
         const iconSrc = sw.icon || '';
+        const fallbackBadge = `<div style="width: 2rem; height: 2rem; border-radius: 0.25rem; background: var(--bg-subtle); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: bold;">${escapeHtml((sw.name || 'SW').substring(0,2))}</div>`;
         const iconTag = iconSrc ? 
-          `<img src="${iconSrc}" style="width: 2rem; height: 2rem; border-radius: 0.25rem; object-fit: contain;">` :
-          `<div style="width: 2rem; height: 2rem; border-radius: 0.25rem; background: var(--bg-subtle); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: bold;">${sw.name.substring(0,2)}</div>`;
+          `<img src="${escapeHtml(iconSrc)}" style="width: 2rem; height: 2rem; border-radius: 0.25rem; object-fit: contain;" onerror="this.onerror=null;this.outerHTML='<div style=\\'width:2rem;height:2rem;border-radius:0.25rem;background:var(--bg-subtle);display:flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:bold;\\'>${escapeHtml((sw.name || 'SW').substring(0,2))}</div>'">` :
+          fallbackBadge;
 
         const ut = (sw.update_time && !sw.update_time.startsWith('0001')) ? sw.update_time.substring(0, 10) : '-';
 
@@ -2257,6 +2259,27 @@
         showToast('图标上传成功', 'success');
       } catch (err) {
         showToast('图标上传失败: ' + err.message, 'error');
+      }
+    }
+
+    async function refreshMissingIcons() {
+      const btn = document.getElementById('refreshIconsBtn');
+      const oldText = btn ? btn.innerText : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = '⏳ 正在补全图标...';
+      }
+      try {
+        const res = await fetchAPI('/api/v1/admin/software/refresh-icons', { method: 'POST' });
+        showToast(res.msg || '图标补全执行完毕', 'success');
+        await loadAdminSoftwares();
+      } catch (err) {
+        showToast('图标补全失败: ' + err.message, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = oldText || '🖼️ 补全本地图标';
+        }
       }
     }
 

@@ -131,6 +131,11 @@ func (p *program) run() {
 	statsSvc := svc.NewStatsService(db, storageSvc)
 	syncSvc := svc.NewSyncService(db, storageSvc, softwareSvc, cfg)
 
+	// 异步后台补全/本地化存量软件缺失或外网遗留图标
+	go func() {
+		softwareSvc.BackfillMissingIcons(context.Background())
+	}()
+
 	// 4. Initialize EventBus & Automated Sync Pipeline
 	eb := bus.NewEventBus(cfg.Sync.Concurrency * 10)
 	p.eb = eb

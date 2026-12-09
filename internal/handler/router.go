@@ -105,6 +105,9 @@ func (rt *Router) Setup() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("Cache-Control", "public, max-age=604800")
 		http.ServeFile(w, r, fullPath)
 	})
 
@@ -134,6 +137,7 @@ func (rt *Router) Setup() http.Handler {
 	// Admin Software
 	mux.Handle("/api/v1/admin/software/list", adminAuth(http.HandlerFunc(rt.softwareHandler.ListAdmin)))
 	mux.Handle("/api/v1/admin/software/cleanup-empty", adminAuth(http.HandlerFunc(rt.softwareHandler.CleanupEmpty)))
+	mux.Handle("/api/v1/admin/software/refresh-icons", adminAuth(http.HandlerFunc(rt.softwareHandler.RefreshMissingIcons)))
 	mux.Handle("/api/v1/software", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		switch r.Method {
