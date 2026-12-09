@@ -664,6 +664,22 @@
       return `<span class="badge badge-gray">${escapeHtml(arch)}</span>`;
     }
 
+    function normalizePkgOS(os) {
+      const o = (os || '').toLowerCase();
+      if (o.includes('mac') || o.includes('darwin')) return 'macOS';
+      if (o.includes('win')) return 'Windows';
+      if (o.includes('linux')) return 'Linux';
+      return 'All';
+    }
+
+    function detectVisitorPlatform() {
+      const ua = navigator.userAgent || '';
+      if (/Mac OS X|Macintosh/i.test(ua)) return 'macOS';
+      if (/Windows/i.test(ua)) return 'Windows';
+      if (/Linux|X11/i.test(ua) && !/Android/i.test(ua)) return 'Linux';
+      return null;
+    }
+
     function getOSBadge(os) {
       if (!os) return '<span class="badge badge-gray">通用</span>';
       const o = os.toLowerCase();
@@ -729,7 +745,9 @@
         currentSoftwareDetail = sw;
         selectedVersionFilter = 'all';
 
-        const latestPkg = sw.packages[0];
+        const visitorOS = detectVisitorPlatform();
+        const latestPkg = (visitorOS && sw.packages.find(p => normalizePkgOS(p.os) === visitorOS)) || sw.packages[0];
+        document.getElementById('infoVersion').innerText = latestPkg.version || sw.latest_ver || '1.0';
         document.getElementById('infoSize').innerText = latestPkg.size || '-';
         document.getElementById('quickDownloadBtnContainer').innerHTML = `
           <a href="/api/v1/package/local-download?package_id=${latestPkg.id}" class="apple-btn-primary">
@@ -758,8 +776,22 @@
       return ordered;
     }
 
+    function getDistinctOSes(packages) {
+      const seen = new Set();
+      const ordered = [];
+      (packages || []).forEach(p => {
+        const norm = normalizePkgOS(p.os);
+        if (norm !== 'All' && !seen.has(norm)) {
+          seen.add(norm);
+          ordered.push(norm);
+        }
+      });
+      return ordered;
+    }
+
     function renderVersionSelectorAndSummary(sw) {
       const versions = getDistinctVersions(sw.packages);
+      const distinctOSes = getDistinctOSes(sw.packages);
       const badge = document.getElementById('versionSummaryBadge');
       const bar = document.getElementById('versionSelectorBar');
 
@@ -771,10 +803,12 @@
         badge.style.display = 'inline-flex';
       }
 
-      if (bar && versions.length > 1) {
-        const items = [{ key: 'all', label: `全部展示 (${versions.length})` }];
-        versions.forEach((v, idx) => {
-          items.push({ key: v, label: idx === 0 ? `${v} (最新)` : v });
+      // 仅当同一软件同时包含 >=2 种操作系统包时显示系统筛选胶囊，去除冗余的逐版本号过滤按钮
+      if (bar && distinctOSes.length >= 2) {
+        const items = [{ key: 'all', label: `全部系统 (${sw.packages.length})` }];
+        distinctOSes.forEach(osName => {
+          const cnt = sw.packages.filter(p => normalizePkgOS(p.os) === osName).length;
+          items.push({ key: osName, label: `${osName} (${cnt})` });
         });
         bar.innerHTML = items.map(it => `
           <button type="button" class="version-chip-btn ${selectedVersionFilter === it.key ? 'active' : ''}" onclick="selectVersionFilter('${escapeHtml(it.key)}')">${escapeHtml(it.label)}</button>
@@ -785,8 +819,8 @@
       }
     }
 
-    function selectVersionFilter(ver) {
-      selectedVersionFilter = ver;
+    function selectVersionFilter(osKey) {
+      selectedVersionFilter = osKey;
       if (!currentSoftwareDetail) return;
       renderVersionSelectorAndSummary(currentSoftwareDetail);
       renderPackagesTable(currentSoftwareDetail);
@@ -798,7 +832,7 @@
 
       const pkgsToShow = selectedVersionFilter === 'all'
         ? sw.packages
-        : sw.packages.filter(p => (p.version || '').trim() === selectedVersionFilter);
+        : sw.packages.filter(p => normalizePkgOS(p.os) === selectedVersionFilter);
 
       pkgsToShow.forEach(pkg => {
         const tr = document.createElement('tr');

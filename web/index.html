@@ -532,16 +532,52 @@
     .platform-chip {
       display: inline-flex;
       align-items: center;
-      padding: 0.05rem 0.42rem;
-      border-radius: 0.32rem;
-      background: rgba(0, 122, 255, 0.09);
+      padding: 0.05rem 0.44rem;
+      border-radius: 0.34rem;
+      background: rgba(0, 122, 255, 0.1);
       color: var(--apple-blue);
-      font-weight: 500;
+      font-weight: 600;
       font-size: 0.68rem;
     }
 
+    .platform-chip.os-win {
+      background: rgba(0, 122, 255, 0.1);
+      color: #0071e3;
+    }
+
+    .platform-chip.os-mac {
+      background: rgba(168, 85, 247, 0.12);
+      color: #9333ea;
+    }
+
+    .platform-chip.os-linux {
+      background: rgba(245, 158, 11, 0.14);
+      color: #d97706;
+    }
+
+    .platform-chip.os-all {
+      background: rgba(16, 185, 129, 0.12);
+      color: #059669;
+    }
+
     html.dark .platform-chip {
-      background: rgba(10, 132, 255, 0.18);
+      background: rgba(10, 132, 255, 0.2);
+      color: #60a5fa;
+    }
+
+    html.dark .platform-chip.os-mac {
+      background: rgba(192, 132, 252, 0.2);
+      color: #c084fc;
+    }
+
+    html.dark .platform-chip.os-linux {
+      background: rgba(251, 191, 36, 0.2);
+      color: #fbbf24;
+    }
+
+    html.dark .platform-chip.os-all {
+      background: rgba(52, 211, 153, 0.2);
+      color: #34d399;
     }
 
     .get-pill-btn {
@@ -851,6 +887,16 @@
       renderSoftwares();
     });
 
+    const PLATFORM_PREF_KEY = 'softweb_selected_platform';
+
+    function detectVisitorPlatform() {
+      const ua = navigator.userAgent || '';
+      if (/Mac OS X|Macintosh/i.test(ua)) return 'macOS';
+      if (/Windows/i.test(ua)) return 'Windows';
+      if (/Linux|X11/i.test(ua) && !/Android/i.test(ua)) return 'Linux';
+      return null;
+    }
+
     async function loadPortalConfig() {
       try {
         const res = await fetchAPI('/api/v1/portal/config');
@@ -859,6 +905,15 @@
         }
       } catch (err) {
         console.error('Failed to load portal config:', err);
+      }
+      const savedPref = sessionStorage.getItem(PLATFORM_PREF_KEY);
+      if (savedPref && (savedPref === 'all' || visiblePlatforms.includes(savedPref))) {
+        currentPlatform = savedPref;
+      } else if (!savedPref) {
+        const detected = detectVisitorPlatform();
+        if (detected && visiblePlatforms.includes(detected)) {
+          currentPlatform = detected;
+        }
       }
       renderPlatformControl();
     }
@@ -900,6 +955,7 @@
       currentCategoryId = 0;
       currentCategoryName = '探索';
       currentPlatform = 'all';
+      sessionStorage.setItem(PLATFORM_PREF_KEY, 'all');
 
       const input = document.getElementById('searchInput');
       if (input) input.value = '';
@@ -985,6 +1041,7 @@
 
     function selectPlatform(platform, btn) {
       currentPlatform = platform;
+      sessionStorage.setItem(PLATFORM_PREF_KEY, platform);
       document.querySelectorAll('#platformControl .segment-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       renderSoftwares();
@@ -1129,7 +1186,13 @@
         const platforms = Array.isArray(sw.platforms)
           ? sw.platforms.filter(p => p === 'All' || visiblePlatforms.includes(p))
           : [];
-        const platHTML = platforms.map(p => `<span class="platform-chip">${escapeHtml(p === 'All' ? '全平台' : p)}</span>`).join('');
+        const getPlatformChipClass = (p) => {
+          if (p === 'Windows') return 'os-win';
+          if (p === 'macOS') return 'os-mac';
+          if (p === 'Linux') return 'os-linux';
+          return 'os-all';
+        };
+        const platHTML = platforms.map(p => `<span class="platform-chip ${getPlatformChipClass(p)}">${escapeHtml(p === 'All' ? '全平台' : p)}</span>`).join('');
         const sizeHTML = sw.latest_size ? `<span>${escapeHtml(sw.latest_size)}</span><span>&bull;</span>` : '';
         const dlText = (sw.download_count && sw.download_count > 0)
           ? `${sw.download_count} 次下载`

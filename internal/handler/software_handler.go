@@ -202,3 +202,29 @@ func (h *SoftwareHandler) CleanupEmpty(w http.ResponseWriter, r *http.Request) {
 	msg := fmt.Sprintf("清理完成：成功移除 %d 个失效缺失版本包，清理 %d 个无可用包的空壳软件", result.DeletedPackages, result.DeletedSoftwares)
 	SuccessMsg(w, msg, result)
 }
+
+func (h *SoftwareHandler) Merge(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		BadRequest(w, "Method not allowed")
+		return
+	}
+
+	var req struct {
+		SourceID int64 `json:"source_id"`
+		TargetID int64 `json:"target_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		BadRequest(w, "无效的合并请求参数: "+err.Error())
+		return
+	}
+	if req.SourceID <= 0 || req.TargetID <= 0 || req.SourceID == req.TargetID {
+		BadRequest(w, "请选择两个不同的有效软件进行合并")
+		return
+	}
+
+	if err := h.softwareService.MergeSoftware(req.SourceID, req.TargetID); err != nil {
+		ServerError(w, "合并失败: "+err.Error())
+		return
+	}
+	SuccessMsg(w, "软件合并成功，已迁移版本包与累计下载量并刷新最新版本", nil)
+}

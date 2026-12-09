@@ -565,8 +565,15 @@
       <!-- Tab 1: 软件管理 -->
       <div id="tab-software" class="tab-content">
         <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
-          <div class="flex items-center gap-2">
-            <input type="text" id="adminSoftwareSearch" class="form-input" placeholder="搜索软件名称/备注..." style="width: 16rem;" oninput="renderAdminSoftwareTable()">
+          <div class="flex items-center gap-2 flex-wrap">
+            <input type="text" id="adminSoftwareSearch" class="form-input" placeholder="搜索软件名称/备注..." style="width: 15rem;" oninput="renderAdminSoftwareTable()">
+            <select id="adminSoftwarePlatformFilter" class="form-select" style="width: 9.5rem;" onchange="renderAdminSoftwareTable()">
+              <option value="all">全部系统平台</option>
+              <option value="Windows">Windows</option>
+              <option value="macOS">macOS</option>
+              <option value="Linux">Linux</option>
+              <option value="All">通用/未分配</option>
+            </select>
           </div>
           <div class="flex items-center gap-2">
             <button class="btn btn-secondary" id="refreshIconsBtn" onclick="refreshMissingIcons()">🖼️ 补全本地图标</button>
@@ -1644,6 +1651,36 @@
     </div>
   </div>
 
+  <!-- Merge Software Modal -->
+  <div id="mergeSoftwareModal" class="modal-backdrop" style="display: none; align-items: center; justify-content: center; z-index: 100015;">
+    <div class="modal-content" style="max-width: 38rem; width: 94%; border-radius: 1.15rem; padding: 1.85rem; box-shadow: 0 25px 45px -8px rgba(0, 0, 0, 0.32), 0 12px 16px -6px rgba(0, 0, 0, 0.12);">
+      <div class="flex items-center justify-between pb-3.5 mb-4 border-b" style="border-color: var(--border-color);">
+        <h3 class="text-lg font-bold">🔗 合并冗余软件条目</h3>
+        <button class="btn btn-secondary btn-sm" style="border-radius: 0.5rem; padding: 0.25rem 0.6rem;" onclick="closeModal('mergeSoftwareModal')">✕</button>
+      </div>
+      <form onsubmit="submitMergeSoftware(event)" class="flex flex-col gap-4">
+        <input type="hidden" id="mergeSourceId">
+        <div class="p-3 rounded-lg text-xs leading-relaxed" style="background: var(--bg-subtle); border-left: 3px solid var(--color-primary);">
+          <div class="text-muted mb-1">待并出并删除的源软件：</div>
+          <div id="mergeSourceSummary" class="font-bold text-sm"></div>
+        </div>
+        <div>
+          <label class="form-label font-semibold text-xs mb-1.5 block">并入到目标主软件（建议同系统平台合并） *</label>
+          <select id="mergeTargetSelect" class="form-select w-full" required style="padding: 0.55rem 0.75rem;" onchange="updateMergeTargetWarning()"></select>
+          <div id="mergeTargetWarning" class="text-xs mt-1.5" style="color: #d97706; display: none;"></div>
+        </div>
+        <div class="text-xs text-muted leading-relaxed p-2.5 rounded" style="background: rgba(59, 130, 246, 0.06);">
+          • 源软件名下的全部版本安装包将迁移至目标主软件（同版本号与系统架构冲突时自动叠加下载量并保留正常有效文件）。<br>
+          • 累计下载次数将累加至目标软件，缺失本地图标与简介时自动从源软件继承补全，合并后源软件条目将被移除。
+        </div>
+        <div class="flex justify-end pt-3" style="gap: 1rem; border-top: 1px solid var(--border-color);">
+          <button type="button" class="btn btn-secondary" style="border-radius: 0.6rem; padding: 0.5rem 1.2rem;" onclick="closeModal('mergeSoftwareModal')">取消</button>
+          <button type="submit" id="mergeSubmitBtn" class="btn btn-primary" style="border-radius: 0.6rem; padding: 0.5rem 1.35rem; font-weight: 600;">确认合并</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Scan Local Files Modal -->
   <div id="scanLocalModal" class="modal-backdrop" style="display: none;">
     <div class="modal-content p-6" style="max-width: 62rem;">
@@ -2221,12 +2258,49 @@
       }
     }
 
+    function renderAdminPlatformBadges(platforms) {
+      const list = Array.isArray(platforms) ? platforms : [];
+      if (list.length === 0) {
+        return `<span class="badge badge-gray" style="font-size: 0.66rem; padding: 0.1rem 0.38rem;">待传包</span>`;
+      }
+      return list.map(p => {
+        let style = 'background: rgba(16, 185, 129, 0.12); color: #059669;';
+        if (p === 'Windows') style = 'background: rgba(0, 122, 255, 0.12); color: #0071e3;';
+        else if (p === 'macOS') style = 'background: rgba(168, 85, 247, 0.14); color: #9333ea;';
+        else if (p === 'Linux') style = 'background: rgba(245, 158, 11, 0.15); color: #d97706;';
+        const label = p === 'All' ? '通用' : p;
+        return `<span class="badge" style="${style} font-size: 0.66rem; padding: 0.1rem 0.38rem; font-weight: 600;">${escapeHtml(label)}</span>`;
+      }).join('');
+    }
+
+    function formatAdminSourceTag(source) {
+      const s = (source || '').trim();
+      if (!s) return '';
+      const labelMap = {
+        qq_soft: '腾讯源',
+        '360_soft': '360源',
+        winget: 'Winget',
+        brew_cask: 'Homebrew',
+        custom: '自定义源',
+        manual: '手工录入'
+      };
+      return `<span class="badge badge-gray" style="font-size: 0.66rem; padding: 0.1rem 0.38rem; opacity: 0.85;">${escapeHtml(labelMap[s] || s)}</span>`;
+    }
+
     function renderAdminSoftwareTable() {
       const tbody = document.getElementById('adminSoftwareTableBody');
       const search = (document.getElementById('adminSoftwareSearch').value || '').trim().toLowerCase();
+      const platFilter = (document.getElementById('adminSoftwarePlatformFilter')?.value || 'all');
       tbody.innerHTML = '';
 
-      const filtered = adminSoftwares.filter(s => !search || s.name.toLowerCase().includes(search) || (s.remark && s.remark.toLowerCase().includes(search)));
+      const filtered = adminSoftwares.filter(s => {
+        const matchSearch = !search || s.name.toLowerCase().includes(search) || (s.remark && s.remark.toLowerCase().includes(search));
+        if (!matchSearch) return false;
+        if (platFilter === 'all') return true;
+        const plats = Array.isArray(s.platforms) ? s.platforms : [];
+        if (platFilter === 'All') return plats.length === 0 || plats.includes('All');
+        return plats.includes(platFilter);
+      });
 
       filtered.forEach(sw => {
         const tr = document.createElement('tr');
@@ -2242,10 +2316,16 @@
           ? `<div class="flex items-center gap-1.5 flex-wrap"><span class="badge badge-primary">${escapeHtml(sw.latest_ver || '-')}</span><button type="button" class="badge badge-info" style="cursor: pointer; border: none;" onclick="jumpToSoftwarePackages(${sw.id})" title="查看并管理该软件保留的 ${verCount} 个版本">${verCount} 版</button></div>`
           : `<span class="badge badge-primary">${escapeHtml(sw.latest_ver || '-')}</span>`;
 
+        const platTagsHtml = renderAdminPlatformBadges(sw.platforms);
+        const srcTagHtml = formatAdminSourceTag(sw.source);
+
         tr.innerHTML = `
           <td>${sw.id}</td>
           <td>${iconTag}</td>
-          <td><b>${escapeHtml(sw.name)}</b></td>
+          <td>
+            <div class="font-bold">${escapeHtml(sw.name)}</div>
+            <div class="flex items-center gap-1 flex-wrap mt-1">${platTagsHtml}${srcTagHtml}</div>
+          </td>
           <td><span class="badge badge-gray">${escapeHtml(sw.category_name || '-')}</span></td>
           <td>${verCellHtml}</td>
           <td>${sw.download_count}</td>
@@ -2255,6 +2335,7 @@
             <div class="flex items-center justify-end gap-2">
               <button class="btn btn-secondary btn-sm" onclick="jumpToSoftwarePackages(${sw.id})" title="查看并管理该软件的所有历史版本安装包">📦 版本(${verCount})</button>
               <button class="btn btn-primary btn-sm" onclick="openUploadPackageModal(${sw.id})" title="为该软件上传新版本安装包">📤 传新版</button>
+              <button class="btn btn-secondary btn-sm" onclick="openMergeSoftwareModal(${sw.id})" title="将该软件合并到另一同平台主软件中">🔗 合并</button>
               <button class="btn btn-secondary btn-sm" onclick="editSoftware(${sw.id})">编辑</button>
               <button class="btn btn-danger btn-sm" onclick="deleteSoftware(${sw.id})">删除</button>
             </div>
@@ -2351,6 +2432,89 @@
     function editSoftware(id) {
       const sw = adminSoftwares.find(s => s.id === id);
       if (sw) openSoftwareModal(sw);
+    }
+
+    function openMergeSoftwareModal(sourceId) {
+      const src = adminSoftwares.find(s => s.id === sourceId);
+      if (!src) return;
+      const others = adminSoftwares.filter(s => s.id !== sourceId);
+      if (others.length === 0) {
+        showToast('暂无可并入的其他目标软件', 'warning');
+        return;
+      }
+
+      document.getElementById('mergeSourceId').value = String(src.id);
+      const srcPlats = (Array.isArray(src.platforms) && src.platforms.length > 0) ? src.platforms.join('/') : '待传包';
+      document.getElementById('mergeSourceSummary').innerText = `#${src.id} ${src.name} [${srcPlats}] · ${src.total_versions_count || 0} 个版本 · ${src.download_count || 0} 次下载`;
+
+      const srcPlatSet = new Set(Array.isArray(src.platforms) ? src.platforms : []);
+      const hasSamePlatform = (item) => {
+        const plats = Array.isArray(item.platforms) ? item.platforms : [];
+        if (srcPlatSet.size === 0 || plats.length === 0) return true;
+        return plats.some(p => srcPlatSet.has(p));
+      };
+
+      const sortedTargets = [...others].sort((a, b) => {
+        const aSame = hasSamePlatform(a) ? 0 : 1;
+        const bSame = hasSamePlatform(b) ? 0 : 1;
+        if (aSame !== bSame) return aSame - bSame;
+        return a.id - b.id;
+      });
+
+      const select = document.getElementById('mergeTargetSelect');
+      select.innerHTML = sortedTargets.map(item => {
+        const plats = (Array.isArray(item.platforms) && item.platforms.length > 0) ? item.platforms.join('/') : '待传包';
+        const tag = hasSamePlatform(item) ? '[同平台推荐]' : '[跨平台 ⚠️]';
+        return `<option value="${item.id}" data-same-plat="${hasSamePlatform(item) ? '1' : '0'}">${escapeHtml(`${tag} #${item.id} ${item.name} (${plats} · ${item.latest_ver || '-'})`)}</option>`;
+      }).join('');
+
+      updateMergeTargetWarning();
+      document.getElementById('mergeSoftwareModal').style.display = 'flex';
+    }
+
+    function updateMergeTargetWarning() {
+      const select = document.getElementById('mergeTargetSelect');
+      const warn = document.getElementById('mergeTargetWarning');
+      if (!select || !warn) return;
+      const opt = select.options[select.selectedIndex];
+      if (opt && opt.dataset.samePlat === '0') {
+        warn.innerText = '⚠️ 所选目标软件与源软件操作系统不一致！常规场景建议保持 Windows 与 macOS 分端独立展示。';
+        warn.style.display = 'block';
+      } else {
+        warn.style.display = 'none';
+      }
+    }
+
+    async function submitMergeSoftware(e) {
+      e.preventDefault();
+      const sourceId = parseInt(document.getElementById('mergeSourceId').value, 10);
+      const targetId = parseInt(document.getElementById('mergeTargetSelect').value, 10);
+      if (!sourceId || !targetId || sourceId === targetId) return;
+
+      const btn = document.getElementById('mergeSubmitBtn');
+      const oldText = btn ? btn.innerText : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = '合并中...';
+      }
+      try {
+        const res = await fetchAPI('/api/v1/admin/software/merge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source_id: sourceId, target_id: targetId })
+        });
+        showToast(res.msg || '软件合并成功', 'success');
+        closeModal('mergeSoftwareModal');
+        await Promise.all([loadAdminSoftwares(), loadStats()]);
+        if (currentActiveTab === 'packages') loadAdminPackages();
+      } catch (err) {
+        showToast('合并失败: ' + err.message, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = oldText || '确认合并';
+        }
+      }
     }
 
     async function uploadSoftwareIcon(input, targetInputId = 'swFormIcon') {

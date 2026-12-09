@@ -420,3 +420,153 @@ func TestSubscription_KeepVersionsInheritsGlobalAndPackageListSemVer(t *testing.
 	}
 }
 
+func TestSyncService_IngestPackage_CrossSourceSameOSMergeAndCrossOSIsolation(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	cfg := config.DefaultConfig()
+	cfg.Storage.RootDir = t.TempDir()
+	cfg.Sync.KeepVersionsDefault = 10
+	storageSvc := NewStorageService(cfg)
+	softwareSvc := NewSoftwareService(db, storageSvc, cfg)
+	syncSvc := NewSyncService(db, storageSvc, softwareSvc, cfg)
+	syncSvc.iconResolver = nil // avoid external HTTP calls in unit test
+
+	// 1. 腾讯源拉取 Windows 版「微信」4.0.1
+	pkg1, err := syncSvc.IngestPackage(&IngestPackageRequest{
+		SoftwareName:     "微信",
+		Source:           "qq_soft",
+		SourceSoftwareID: "qqsoft.100",
+		CategoryName:     "社交通讯",
+		Version:          "4.0.1",
+		OS:               "Windows",
+		Arch:             "x64",
+		SHA256:           "sha111",
+		SizeBytes:        1048576,
+		LocalFilePath:    "Windows/WeChat/4.0.1/x64/WeChatSetup.exe",
+		LocalFileName:    "WeChatSetup.exe",
+	})
+	if err != nil {
+		t.Fatalf("ingest qq_soft wechat failed: %v", err)
+	}
+
+	// 2. Winget 源拉取 Windows 版「WeChat」4.0.5 -> 同平台(Windows)跨源不同中英文名，应自动合并到同一软件主体
+	pkg2, err := syncSvc.IngestPackage(&IngestPackageRequest{
+		SoftwareName:     "WeChat",
+		Source:           "winget",
+		SourceSoftwareID: "Tencent.WeChat",
+		CategoryName:     "社交通讯",
+		Version:          "4.0.5",
+		OS:               "Windows",
+		Arch:             "x64",
+		SHA256:           "sha222",
+		SizeBytes:        2097152,
+		LocalFilePath:    "Windows/WeChat/4.0.5/x64/WeChatWin.exe",
+		LocalFileName:    "WeChatWin.exe",
+	})
+	if err != nil {
+		t.Fatalf("ingest winget wechat failed: %v", err)
+	}
+	if pkg2.SoftwareID != pkg1.SoftwareID {
+		t.Fatalf("expected winget Windows WeChat to merge into qq_soft software_id=%d, got software_id=%d", pkg1.SoftwareID, pkg2.SoftwareID)
+	}
+
+	// 3. Homebrew 源拉取 macOS 版「WeChat」4.2.1 -> 不同操作系统，必须严格分端独立入库
+	pkg3, err := syncSvc.IngestPackage(&IngestPackageRequest{
+		SoftwareName:     "WeChat",
+		Source:           "brew_cask",
+		SourceSoftwareID: "homebrew.cask.wechat",
+		CategoryName:     "社交通讯",
+		Version:          "4.2.1",
+		OS:               "macOS",
+		Arch:             "arm64",
+		SHA256:           "sha333",
+		SizeBytes:        5242880,
+		LocalFilePath:    "macOS/WeChat/4.2.1/arm64/WeChat.dmg",
+		LocalFileName:    "WeChat.dmg",
+	})
+	if err != nil {
+		t.Fatalf("ingest brew_cask wechat failed: %v", err)
+	}
+	if pkg3.SoftwareID == pkg1.SoftwareID {
+		t.Fatalf("expected macOS WeChat to stay separate from Windows WeChat (both got software_id=%d)", pkg3.SoftwareID)
+	}
+
+	list, err := softwareSvc.List("", 0, false)
+	if err != nil {
+		t.Fatalf("SoftwareService.List failed: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("expected 2 distinct OS softwares (Windows merged + macOS separate), got %d", len(list))
+	}
+
+	winSw, err := softwareSvc.GetByID(pkg1.SoftwareID, false)
+	if err != nil {
+		t.Fatalf("GetByID failed: %v", err)
+	}
+	if winSw.LatestVer != "4.0.5" || len(winSw.Packages) != 2 {
+		t.Fatalf("expected merged Windows WeChat LatestVer=4.0.5 with 2 packages, got ver=%q pkgs=%d", winSw.LatestVer, len(winSw.Packages))
+	}
+}
+
+func TestSoftwareService_MergeSoftware_AndLatestSizeSemVer(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	cfg := config.DefaultConfig()
+	cfg.Storage.RootDir = t.TempDir()
+	cfg.Sync.KeepVersionsDefault = 10
+	storageSvc := NewStorageService(cfg)
+	softwareSvc := NewSoftwareService(db, storageSvc, cfg)
+
+	_, err := db.Exec(`INSERT INTO tool_category (id, name, sort, status) VALUES (10, '办公工具', 1, 1)`)
+	if err != nil {
+		t.Fatalf("insert category failed: %v", err)
+	}
+	// 创建两条同平台冗余软件：101(旧/并出) 与 102(主/保留)
+	_, err = db.Exec(`
+		INSERT INTO tool_software (id, category_id, name, icon, desc, latest_ver, download_count, status, source, source_software_id)
+		VALUES
+			(101, 10, '++乐-360源', '/api/v1/icons/local_a.png', '补充简介', '0.9.5.0', 7, 1, '360_soft', '360soft.101'),
+			(102, 10, '++乐', '', '', '1.0.0.0', 3, 1, 'manual', '')
+	`)
+	if err != nil {
+		t.Fatalf("insert softwares failed: %v", err)
+	}
+	// 注意先插入 1.0.0.0 (id=10, 677.71 KB) 再插入 0.9.5.0 (id=11, 245 B)，验证 SemVer 优先级高于 id 倒序
+	_, err = db.Exec(`
+		INSERT INTO tool_package (id, software_id, version, os, arch, size, size_bytes, sha256, local_file_path, local_file_name, file_status, tag_type, download_count, publish_time)
+		VALUES
+			(10, 102, '1.0.0.0', 'Windows', 'x64', '677.71 KB', 693975, 'sha10', 'Windows/a/1.0.0.0/setup.exe', 'setup.exe', 1, 1, 2, '2026-12-09'),
+			(11, 101, '0.9.5.0', 'Windows', 'x64', '245 B', 245, 'sha11', 'Windows/a/0.9.5.0/setup_old.exe', 'setup_old.exe', 1, 1, 5, '2026-12-01'),
+			(12, 101, '1.0.0.0', 'Windows', 'x64', '677.71 KB', 693975, 'sha10', 'Windows/a/1.0.0.0/setup.exe', 'setup.exe', 1, 1, 4, '2026-12-09')
+	`)
+	if err != nil {
+		t.Fatalf("insert packages failed: %v", err)
+	}
+
+	if err := softwareSvc.MergeSoftware(101, 102); err != nil {
+		t.Fatalf("MergeSoftware failed: %v", err)
+	}
+
+	// 101 应被删除
+	if _, err := softwareSvc.GetByID(101, false); err == nil {
+		t.Fatalf("expected source software 101 to be deleted after merge")
+	}
+
+	// 102 应累计下载量(7+3=10)、继承图标/简介，并在 List 中按 SemVer 1.0.0.0 返回 677.71 KB（而非 id 更高的 0.9.5.0 的 245 B）
+	swList, err := softwareSvc.List("", 0, false)
+	if err != nil || len(swList) != 1 {
+		t.Fatalf("expected 1 software after merge, got err=%v len=%d", err, len(swList))
+	}
+	got := swList[0]
+	if got.ID != 102 || got.DownloadCount != 10 || got.Icon != "/api/v1/icons/local_a.png" || got.Desc != "补充简介" {
+		t.Fatalf("unexpected merged software metadata: %+v", got)
+	}
+	if got.LatestVer != "1.0.0.0" || got.LatestSize != "677.71 KB" || got.TotalVersionsCount != 2 {
+		t.Fatalf("expected LatestVer=1.0.0.0, LatestSize=677.71 KB, TotalVersionsCount=2, got ver=%q size=%q count=%d",
+			got.LatestVer, got.LatestSize, got.TotalVersionsCount)
+	}
+}
+
+

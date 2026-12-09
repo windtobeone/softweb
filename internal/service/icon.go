@@ -409,6 +409,108 @@ func normalizeTokenKey(raw string) string {
 	return b.String()
 }
 
+var (
+	aliasEquivOnce sync.Once
+	aliasEquivMap  map[string][]string
+)
+
+func getAliasEquivMap() map[string][]string {
+	aliasEquivOnce.Do(func() {
+		// 构建基于 builtinIconAliases 的无向连通分量映射，使中英文别名（如 微信 <-> WeChat）双向互通
+		adj := make(map[string]map[string]bool)
+		addEdge := func(a, b string) {
+			if a == "" || b == "" {
+				return
+			}
+			if adj[a] == nil {
+				adj[a] = make(map[string]bool)
+			}
+			if adj[b] == nil {
+				adj[b] = make(map[string]bool)
+			}
+			adj[a][b] = true
+			adj[b][a] = true
+		}
+		for k, vals := range builtinIconAliases {
+			nk := normalizeTokenKey(k)
+			for _, v := range vals {
+				nv := normalizeTokenKey(v)
+				addEdge(nk, nv)
+			}
+		}
+		aliasEquivMap = make(map[string][]string, len(adj))
+		for start := range adj {
+			if _, done := aliasEquivMap[start]; done {
+				continue
+			}
+			// BFS collecting full connected component
+			comp := []string{start}
+			visited := map[string]bool{start: true}
+			for i := 0; i < len(comp); i++ {
+				cur := comp[i]
+				for nb := range adj[cur] {
+					if !visited[nb] {
+						visited[nb] = true
+						comp = append(comp, nb)
+					}
+				}
+			}
+			for _, node := range comp {
+				aliasEquivMap[node] = comp
+			}
+		}
+	})
+	return aliasEquivMap
+}
+
+func isGenericSegmentToken(norm string) bool {
+	switch norm {
+	case "", "win", "windows", "mac", "macos", "osx", "linux", "all",
+		"x64", "x86", "arm64", "amd64", "32bit", "64bit", "x8664", "universal":
+		return true
+	default:
+		return false
+	}
+}
+
+// equivalentSoftwareNameKeys 生成软件名的归一化匹配键集合（含双向中英文别名），用于同平台跨源自动归并。
+func equivalentSoftwareNameKeys(names ...string) map[string]bool {
+	keys := make(map[string]bool)
+	equiv := getAliasEquivMap()
+	addKey := func(raw string) {
+		norm := normalizeTokenKey(raw)
+		if isGenericSegmentToken(norm) {
+			return
+		}
+		keys[norm] = true
+		if group, ok := equiv[norm]; ok {
+			for _, g := range group {
+				if !isGenericSegmentToken(g) {
+					keys[g] = true
+				}
+			}
+		}
+	}
+
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		addKey(name)
+		if idx := strings.Index(name, "("); idx > 0 {
+			addKey(name[:idx])
+			if end := strings.Index(name[idx:], ")"); end > 1 {
+				addKey(name[idx+1 : idx+end])
+			}
+		}
+		for _, part := range strings.Split(name, "/") {
+			addKey(part)
+		}
+	}
+	return keys
+}
+
 func toKebabSlug(raw string) string {
 	lower := strings.ToLower(strings.TrimSpace(raw))
 	var b strings.Builder

@@ -141,6 +141,7 @@ func (rt *Router) Setup() http.Handler {
 	mux.Handle("/api/v1/admin/software/cleanup-empty", adminAuth(http.HandlerFunc(rt.softwareHandler.CleanupEmpty)))
 	mux.Handle("/api/v1/admin/software/refresh-icons", adminAuth(http.HandlerFunc(rt.softwareHandler.RefreshMissingIcons)))
 	mux.Handle("/api/v1/admin/software/upload-icon", adminAuth(http.HandlerFunc(rt.softwareHandler.UploadIcon)))
+	mux.Handle("/api/v1/admin/software/merge", adminAuth(http.HandlerFunc(rt.softwareHandler.Merge)))
 	mux.Handle("/api/v1/software", adminAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		switch r.Method {
