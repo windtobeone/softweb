@@ -608,3 +608,6 @@ tbody tr:hover {
 .tab-content {
   min-height: 480px;
 }
+
+.relative { position: relative; }
+.absolute { position: absolute; }
