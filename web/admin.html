@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>控制台 - SoftWeb 局域网本地软件分发站</title>
-  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=3.0">
+  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=3.2">
   <script src="/static/js/app.js?v=3.1"></script>
 
   <style>
@@ -302,14 +302,17 @@
       box-shadow: var(--apple-shadow-sm);
     }
     .card:hover {
-      border-color: rgba(0, 122, 255, 0.28);
+      border-color: rgba(0, 122, 255, 0.24);
     }
     .btn {
-      border-radius: 0.58rem;
-      font-weight: 500;
+      border-radius: 0.62rem;
+      font-weight: 550;
     }
     .btn-sm {
-      border-radius: 0.48rem;
+      border-radius: 0.52rem;
+    }
+    .btn-pill {
+      border-radius: 9999px !important;
     }
     .btn-secondary {
       background-color: var(--apple-surface);
@@ -321,7 +324,7 @@
     .form-input, .form-select, .form-textarea {
       background-color: var(--apple-surface);
       border-color: var(--apple-hairline);
-      border-radius: 0.58rem;
+      border-radius: 0.62rem;
     }
     .form-input:focus, .form-select:focus, .form-textarea:focus {
       background-color: var(--apple-card);
@@ -329,13 +332,18 @@
       box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16);
     }
     .table-container {
-      border-radius: 0.85rem;
-      border-color: var(--apple-hairline);
+      background: var(--apple-card);
+      border: 1px solid var(--apple-hairline);
+      border-radius: 0.95rem;
+      box-shadow: var(--apple-shadow-sm);
+      overflow-x: auto;
     }
     th {
       background-color: var(--apple-surface);
       color: var(--apple-text-secondary);
       border-bottom-color: var(--apple-hairline);
+      font-size: 0.74rem;
+      font-weight: 600;
     }
     td {
       border-bottom-color: var(--apple-hairline);
@@ -461,10 +469,12 @@
       background: rgba(10, 132, 255, 0.22);
     }
     .appstore-sidebar .tab-icon {
-      font-size: 0.92rem;
-      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       width: 1.15rem;
-      text-align: center;
+      height: 1.15rem;
+      color: var(--apple-blue);
       flex-shrink: 0;
     }
     .admin-subnav {
@@ -538,6 +548,9 @@
     .util-btn:hover {
       background: var(--apple-surface-hover);
     }
+    .util-btn:active, .util-icon-btn:active {
+      transform: scale(0.96);
+    }
     .util-icon-btn {
       display: inline-flex;
       align-items: center;
@@ -605,11 +618,94 @@
     .admin-content-panel {
       flex: 1 1 0%;
       min-width: 0;
-      padding: 1.4rem 1.5rem;
-      border-radius: 1rem;
+      padding: 0;
+      border: none;
+      background: transparent;
+      box-shadow: none;
+    }
+    .apple-search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .apple-search-wrap .apple-search-icon {
+      position: absolute;
+      left: 0.72rem;
+      width: 0.9rem;
+      height: 0.9rem;
+      color: var(--apple-text-secondary);
+      pointer-events: none;
+    }
+    .apple-search-wrap .form-input {
+      padding-left: 2.15rem;
+      padding-right: 1.9rem;
+    }
+    .apple-search-clear {
+      position: absolute;
+      right: 0.5rem;
+      width: 1.2rem;
+      height: 1.2rem;
+      border: none;
+      border-radius: 9999px;
+      background: rgba(120, 120, 128, 0.16);
+      color: var(--apple-text-secondary);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 0.68rem;
+      line-height: 1;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .apple-search-clear:hover {
+      background: rgba(120, 120, 128, 0.28);
+      color: var(--apple-text);
+    }
+    .sync-overview-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.35rem;
+      padding: 0.4rem;
+      margin-bottom: 1rem;
+      background: var(--apple-card);
       border: 1px solid var(--apple-hairline);
-      background: var(--bg-card, var(--apple-card));
+      border-radius: 0.95rem;
       box-shadow: var(--apple-shadow-sm);
+    }
+    @media (min-width: 1024px) {
+      .sync-overview-strip {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+        align-items: stretch;
+      }
+    }
+    .sync-overview-cell {
+      padding: 0.52rem 0.85rem;
+      border-radius: 0.68rem;
+      border: 1px solid transparent;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .sync-overview-cell.is-clickable {
+      cursor: pointer;
+    }
+    .sync-overview-cell.is-clickable:hover {
+      background: var(--apple-surface);
+    }
+    .sync-overview-action {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0.35rem 0.55rem;
+    }
+    @media (min-width: 1024px) {
+      .sync-overview-action {
+        grid-column: auto;
+        padding: 0.35rem 0.55rem 0.35rem 0.9rem;
+        border-left: 1px solid var(--apple-hairline);
+      }
     }
     .config-shell {
       max-width: 48rem;
@@ -735,48 +831,62 @@
         </a>
 
         <div class="desktop-account-actions">
-          <button type="button" class="util-icon-btn" onclick="openChangePasswordModal()" title="修改管理员登录密码">🔑</button>
-          <button type="button" class="util-icon-btn danger" onclick="handleLogout()" title="退出控制台登录">🚪</button>
+          <button type="button" class="util-icon-btn" onclick="openChangePasswordModal()" title="修改管理员登录密码">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+          </button>
+          <button type="button" class="util-icon-btn danger" onclick="handleLogout()" title="退出控制台登录">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
         </div>
 
         <div class="mobile-actions">
-          <button type="button" class="util-btn" onclick="toggleTheme()" title="切换外观">🌓</button>
-          <a href="/" class="util-btn" title="返回前台商店">🏠</a>
-          <button type="button" class="util-btn" onclick="openChangePasswordModal()" title="修改密码">🔑</button>
-          <button type="button" class="util-btn" onclick="handleLogout()" title="退出登录">🚪</button>
+          <button type="button" class="util-btn" onclick="toggleTheme()" title="切换外观">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 1-9-9z"/></svg>
+          </button>
+          <a href="/" class="util-btn" title="返回前台商店">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          </a>
+          <button type="button" class="util-btn" onclick="openChangePasswordModal()" title="修改密码">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/></svg>
+          </button>
+          <button type="button" class="util-btn" onclick="handleLogout()" title="退出登录">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
         </div>
       </div>
 
       <div class="sidebar-nav-scroll">
         <div class="admin-nav-group">
           <div class="admin-nav-group-label">资产与内容</div>
-          <button type="button" class="tab-btn active" data-tab="software" onclick="switchTab('software', this)"><span class="tab-icon">📦</span><span>软件管理</span></button>
-          <button type="button" class="tab-btn" data-tab="packages" onclick="switchTab('packages', this)"><span class="tab-icon">🚀</span><span>版本包上传与管理</span></button>
-          <button type="button" class="tab-btn" data-tab="health" onclick="switchTab('health', this)"><span class="tab-icon">🔍</span><span>本地文件健康体检</span></button>
-          <button type="button" class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)"><span class="tab-icon">🗂️</span><span>分类管理</span></button>
-          <button type="button" class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)"><span class="tab-icon">📢</span><span>公告管理</span></button>
+          <button type="button" class="tab-btn active" data-tab="software" onclick="switchTab('software', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span>软件管理</span></button>
+          <button type="button" class="tab-btn" data-tab="packages" onclick="switchTab('packages', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></span><span>版本包上传与管理</span></button>
+          <button type="button" class="tab-btn" data-tab="health" onclick="switchTab('health', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span><span>本地文件健康体检</span></button>
+          <button type="button" class="tab-btn" data-tab="categories" onclick="switchTab('categories', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span><span>分类管理</span></button>
+          <button type="button" class="tab-btn" data-tab="notices" onclick="switchTab('notices', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span><span>公告管理</span></button>
         </div>
         <div class="admin-nav-group">
           <div class="admin-nav-group-label">自动化与系统</div>
-          <button type="button" class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)"><span class="tab-icon">🔄</span><span>自动化同步大盘</span></button>
-          <button type="button" class="tab-btn" data-tab="stats" onclick="switchTab('stats', this)"><span class="tab-icon">📊</span><span>数据统计</span></button>
-          <button type="button" class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)"><span class="tab-icon">📜</span><span>日志与审计中心</span></button>
-          <button type="button" class="tab-btn" data-tab="config" onclick="switchTab('config', this)"><span class="tab-icon">⚙️</span><span>系统配置中心</span></button>
+          <button type="button" class="tab-btn" data-tab="sync" onclick="switchTab('sync', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span><span>自动化同步大盘</span></button>
+          <button type="button" class="tab-btn" data-tab="stats" onclick="switchTab('stats', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span><span>数据统计</span></button>
+          <button type="button" class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span><span>日志与审计中心</span></button>
+          <button type="button" class="tab-btn" data-tab="config" onclick="switchTab('config', this)"><span class="tab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span>系统配置中心</span></button>
           <div id="configSidebarSubmenu" class="admin-subnav" aria-label="系统配置子分类">
-            <button type="button" class="config-sub-btn" data-config-sub="sync" onclick="switchConfigSubTab('sync')"><span>⏰</span><span>同步与调度</span></button>
-            <button type="button" class="config-sub-btn" data-config-sub="sources" onclick="switchConfigSubTab('sources')"><span>🌐</span><span>官方数据源</span></button>
-            <button type="button" class="config-sub-btn" data-config-sub="portal" onclick="switchConfigSubTab('portal')"><span>🖥️</span><span>前台展示策略</span></button>
-            <button type="button" class="config-sub-btn" data-config-sub="notify" onclick="switchConfigSubTab('notify')"><span>🔔</span><span>告警通知</span></button>
+            <button type="button" class="config-sub-btn" data-config-sub="sync" onclick="switchConfigSubTab('sync')"><span>同步与调度</span></button>
+            <button type="button" class="config-sub-btn" data-config-sub="sources" onclick="switchConfigSubTab('sources')"><span>官方数据源</span></button>
+            <button type="button" class="config-sub-btn" data-config-sub="portal" onclick="switchConfigSubTab('portal')"><span>前台展示策略</span></button>
+            <button type="button" class="config-sub-btn" data-config-sub="notify" onclick="switchConfigSubTab('notify')"><span>告警通知</span></button>
           </div>
         </div>
       </div>
 
       <div class="sidebar-footer">
         <button type="button" class="util-btn" onclick="toggleTheme()" title="切换亮色 / 暗黑模式">
-          <span>🌓</span> <span>外观</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 1-9-9z"/></svg>
+          <span>外观</span>
         </button>
         <a href="/" class="util-btn" title="切换回局域网软件商店前台">
-          <span>🌐</span> <span>软件商店</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          <span>软件商店</span>
         </a>
       </div>
     </aside>
@@ -798,34 +908,37 @@
       <div id="tab-stats" class="tab-content" style="display: none;">
         <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
           <div class="text-sm text-muted">实时汇总局域网软件库资产数量、累计分发下载量与物理磁盘占用。</div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="loadStats()">🔄 刷新统计</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="loadStats()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span>刷新统计</span>
+          </button>
         </div>
         <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
           <div class="card p-5">
             <div class="flex items-center justify-between text-xs text-muted mb-1.5">
-              <span>📦 软件总数</span>
-              <span id="statActiveSoftwareSub" class="badge badge-primary" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">前台: -</span>
+              <span>软件总数</span>
+              <span id="statActiveSoftwareSub" class="badge badge-primary" style="font-size: 0.65rem; padding: 0.1rem 0.42rem;">前台: -</span>
             </div>
-            <div class="text-2xl font-bold text-primary" id="statSoftwareCount">-</div>
+            <div class="text-2xl font-bold text-primary font-mono" id="statSoftwareCount">-</div>
           </div>
           <div class="card p-5">
             <div class="flex items-center justify-between text-xs text-muted mb-1.5">
-              <span>💾 版本包总数</span>
-              <span id="statNormalPackageSub" class="badge badge-success" style="font-size: 0.65rem; padding: 0.1rem 0.35rem;">正常: -</span>
+              <span>版本包总数</span>
+              <span id="statNormalPackageSub" class="badge badge-success" style="font-size: 0.65rem; padding: 0.1rem 0.42rem;">正常: -</span>
             </div>
-            <div class="text-2xl font-bold text-success" id="statPackageCount">-</div>
+            <div class="text-2xl font-bold text-success font-mono" id="statPackageCount">-</div>
           </div>
           <div class="card p-5">
-            <div class="text-xs text-muted mb-1.5">🗂️ 启用分类</div>
-            <div class="text-2xl font-bold" id="statCategoryCount">-</div>
+            <div class="text-xs text-muted mb-1.5">启用分类</div>
+            <div class="text-2xl font-bold font-mono" id="statCategoryCount">-</div>
           </div>
           <div class="card p-5">
-            <div class="text-xs text-muted mb-1.5">📥 累计下载量</div>
-            <div class="text-2xl font-bold text-warning" id="statTotalDownloads">-</div>
+            <div class="text-xs text-muted mb-1.5">累计下载量</div>
+            <div class="text-2xl font-bold text-warning font-mono" id="statTotalDownloads">-</div>
           </div>
           <div class="card p-5">
-            <div class="text-xs text-muted mb-1.5">📊 正常文件总容量</div>
-            <div class="text-2xl font-bold" id="statTotalSize">-</div>
+            <div class="text-xs text-muted mb-1.5">正常文件总容量</div>
+            <div class="text-2xl font-bold font-mono" id="statTotalSize">-</div>
           </div>
         </div>
       </div>
@@ -833,9 +946,13 @@
       <!-- Tab 1: 软件管理 -->
       <div id="tab-software" class="tab-content">
         <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
-          <div class="flex items-center gap-2 flex-wrap">
-            <input type="text" id="adminSoftwareSearch" class="form-input" placeholder="搜索软件名称/备注..." style="width: 15rem;" oninput="renderAdminSoftwareTable()">
-            <select id="adminSoftwarePlatformFilter" class="form-select" style="width: 9.5rem;" onchange="renderAdminSoftwareTable()">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <div class="apple-search-wrap" style="width: 16.5rem;">
+              <svg class="apple-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" id="adminSoftwareSearch" class="form-input" placeholder="搜索软件名称或备注..." oninput="toggleClearSearchBtn('adminSoftwareSearch','clearAdminSoftwareSearch'); renderAdminSoftwareTable()">
+              <button type="button" id="clearAdminSoftwareSearch" class="apple-search-clear" onclick="clearSearchInputValue('adminSoftwareSearch','clearAdminSoftwareSearch', renderAdminSoftwareTable)" title="清空搜索">✕</button>
+            </div>
+            <select id="adminSoftwarePlatformFilter" class="form-select" style="width: auto; min-width: 9.5rem;" onchange="renderAdminSoftwareTable()">
               <option value="all">全部系统平台</option>
               <option value="Windows">Windows</option>
               <option value="macOS">macOS</option>
@@ -843,10 +960,19 @@
               <option value="All">通用/未分配</option>
             </select>
           </div>
-          <div class="flex items-center gap-2">
-            <button class="btn btn-secondary" id="refreshIconsBtn" onclick="refreshMissingIcons()">🖼️ 补全本地图标</button>
-            <button class="btn btn-secondary" onclick="cleanupEmptySoftwares()">🧹 一键清理空壳软件</button>
-            <button class="btn btn-primary" onclick="openSoftwareModal()">+ 新建软件</button>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button class="btn btn-secondary" id="refreshIconsBtn" onclick="refreshMissingIcons()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>补全图标</span>
+            </button>
+            <button class="btn btn-secondary" onclick="cleanupEmptySoftwares()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+              <span>清理空壳</span>
+            </button>
+            <button class="btn btn-primary" onclick="openSoftwareModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>新建软件</span>
+            </button>
           </div>
         </div>
 
@@ -877,13 +1003,20 @@
             <select id="packageSoftwareFilter" class="form-select" style="width: 14rem;" onchange="loadAdminPackages()">
               <option value="0">全部软件的版本包</option>
             </select>
-            <button id="batchDeletePackagesBtn" class="btn btn-danger btn-sm" style="display: none;" onclick="batchDeleteSelectedPackages()">
-              🗑️ 批量删除 (<span id="selectedPkgCount">0</span>)
+            <button id="batchDeletePackagesBtn" class="btn btn-danger-tinted btn-sm" style="display: none;" onclick="batchDeleteSelectedPackages()">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/></svg>
+              <span>批量删除 (<span id="selectedPkgCount">0</span>)</span>
             </button>
           </div>
-          <div class="flex items-center gap-2">
-            <button class="btn btn-secondary" onclick="openScanLocalModal()">📂 扫盘导入已有文件</button>
-            <button class="btn btn-primary" onclick="openUploadPackageModal()">⚡ 本地上传安装包 (最大4GB)</button>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button class="btn btn-secondary" onclick="openScanLocalModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>扫盘导入</span>
+            </button>
+            <button class="btn btn-primary" onclick="openUploadPackageModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>上传安装包 (4GB)</span>
+            </button>
           </div>
         </div>
 
@@ -910,18 +1043,18 @@
 
       <!-- Tab 3: 本地文件健康体检 -->
       <div id="tab-health" class="tab-content" style="display: none;">
-        <div class="p-4 mb-4 rounded" style="background: var(--bg-subtle); border-left: 4px solid var(--color-primary);">
+        <div class="card p-5 mb-4">
           <div class="font-bold text-sm mb-1">局域网本地物理文件完整性自检</div>
-          <div class="text-xs text-muted leading-relaxed">
+          <div class="text-xs text-muted leading-relaxed mb-4">
             系统将实时遍历磁盘存储路径，重新计算所有安装包的 SHA256 哈希值，核验本地文件是否存在、是否遭异常篡改或损坏，并自动同步更新数据字典状态。
           </div>
-        </div>
-
-        <div class="flex items-center gap-4 mb-6">
-          <button class="btn btn-primary" id="startHealthCheckBtn" onclick="runHealthCheck()">
-            ▶️ 开始全量文件体检
-          </button>
-          <span id="healthCheckStatus" class="text-xs text-muted"></span>
+          <div class="flex items-center gap-4">
+            <button class="btn btn-primary" id="startHealthCheckBtn" onclick="runHealthCheck()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              <span>开始全量文件体检</span>
+            </button>
+            <span id="healthCheckStatus" class="text-xs text-muted"></span>
+          </div>
         </div>
 
         <div id="healthResultsContainer" class="grid grid-cols-1 md:grid-cols-4 gap-4" style="display: none;">
@@ -948,7 +1081,10 @@
       <div id="tab-categories" class="tab-content" style="display: none;">
         <div class="flex items-center justify-between mb-4">
           <div class="text-sm font-semibold">软件分类列表</div>
-          <button class="btn btn-primary" onclick="openCategoryModal()">+ 新建分类</button>
+          <button class="btn btn-primary" onclick="openCategoryModal()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>新建分类</span>
+          </button>
         </div>
 
         <div class="table-container">
@@ -971,7 +1107,10 @@
       <div id="tab-notices" class="tab-content" style="display: none;">
         <div class="flex items-center justify-between mb-4">
           <div class="text-sm font-semibold">内网通知与公告</div>
-          <button class="btn btn-primary" onclick="openNoticeModal()">+ 发布公告</button>
+          <button class="btn btn-primary" onclick="openNoticeModal()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>发布公告</span>
+          </button>
         </div>
 
         <div class="table-container">
@@ -992,50 +1131,56 @@
 
       <!-- Tab 6: 自动化同步大盘 -->
       <div id="tab-sync" class="tab-content" style="display: none;">
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-4">
-          <!-- 卡片 1: 进行中任务 -->
-          <div id="syncOngoingSlot" class="card p-3 cursor-pointer hover:border-primary transition-all select-none flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;" onclick="toggleOnlyActiveTasksFilter()" title="点击筛选正在进行与排队中的下载任务">
+        <div class="sync-overview-strip">
+          <!-- 格 1: 进行中任务 -->
+          <div id="syncOngoingSlot" class="sync-overview-cell is-clickable" onclick="toggleOnlyActiveTasksFilter()" title="点击筛选正在进行与排队中的下载任务">
             <div class="flex items-center justify-between text-xs text-muted">
-              <span class="font-medium">🔄 进行中任务</span>
+              <span class="font-medium">进行中任务</span>
               <span class="text-[11px] text-primary font-bold hover:underline" id="syncActiveViewIndicatorOngoing" style="display: none;">返回大盘 ➔</span>
               <span id="syncOngoingDot" class="inline-block w-2 h-2 rounded-full" style="background: #10b981;"></span>
             </div>
-            <div class="text-lg font-bold mt-1 tracking-tight" id="syncOngoingCount" style="color: var(--text-color);">0 <span class="text-xs font-normal text-muted">款</span></div>
+            <div class="text-lg font-bold mt-1 tracking-tight font-mono" id="syncOngoingCount" style="color: var(--text-color);">0 <span class="text-xs font-normal text-muted">款</span></div>
           </div>
 
-          <!-- 卡片 2: 失败待办 -->
-          <div id="syncFailedSlot" class="card p-3 cursor-pointer hover:border-danger transition-all select-none flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;" onclick="toggleOnlyFailedTasksFilter()" title="点击查看失败任务并一键重试">
+          <!-- 格 2: 失败待办 -->
+          <div id="syncFailedSlot" class="sync-overview-cell is-clickable" onclick="toggleOnlyFailedTasksFilter()" title="点击查看失败任务并一键重试">
             <div class="flex items-center justify-between text-xs text-muted">
-              <span class="font-medium">⚠️ 失败待办</span>
+              <span class="font-medium">失败待办</span>
               <span class="text-[11px] text-primary font-bold hover:underline" id="syncActiveViewIndicatorFailed" style="display: none;">返回大盘 ➔</span>
               <span id="syncFailedDot" class="inline-block w-2 h-2 rounded-full" style="background: #9ca3af;"></span>
             </div>
-            <div class="text-lg font-bold mt-1 tracking-tight" id="syncFailedCount" style="color: var(--text-color);">0 <span class="text-xs font-normal text-muted">款</span></div>
+            <div class="text-lg font-bold mt-1 tracking-tight font-mono" id="syncFailedCount" style="color: var(--text-color);">0 <span class="text-xs font-normal text-muted">款</span></div>
           </div>
 
-          <!-- 卡片 3: 全平台大盘总收录 -->
-          <div class="card p-3 cursor-pointer select-none hover:border-primary transition-all flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;" onclick="clearSyncTaskFilters()" title="点击切换回全平台大盘总收录">
-            <div class="text-xs text-muted font-medium">🌐 全平台大盘总收录</div>
-            <div class="text-lg font-bold text-primary mt-1 tracking-tight" id="syncCatalogTotalCount">- 款</div>
+          <!-- 格 3: 全平台大盘总收录 -->
+          <div class="sync-overview-cell is-clickable" onclick="clearSyncTaskFilters()" title="点击切换回全平台大盘总收录">
+            <div class="text-xs text-muted font-medium">全平台大盘总收录</div>
+            <div class="text-lg font-bold text-primary mt-1 tracking-tight font-mono" id="syncCatalogTotalCount">- 款</div>
           </div>
 
-          <!-- 卡片 4: 已订阅自动更新 -->
-          <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;">
-            <div class="text-xs text-muted font-medium">📌 已订阅自动更新</div>
-            <div class="text-lg font-bold text-warning mt-1 tracking-tight" id="syncSubscribedCount">- 款</div>
+          <!-- 格 4: 已订阅自动更新 -->
+          <div class="sync-overview-cell">
+            <div class="text-xs text-muted font-medium">已订阅自动更新</div>
+            <div class="text-lg font-bold text-warning mt-1 tracking-tight font-mono" id="syncSubscribedCount">- 款</div>
           </div>
 
-          <!-- 卡片 5: 批量操作 -->
-          <div class="card p-3 flex flex-col justify-between" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); height: 76px;">
-            <div class="text-xs text-muted font-medium">⚡ 批量操作</div>
-            <button class="btn btn-primary btn-sm mt-1 w-full" onclick="triggerManualSync()" style="height: 28px; font-size: 0.75rem; padding: 0 0.5rem;">🚀 立即触发全量同步</button>
+          <!-- 格 5: 全局同步唯一主动作 -->
+          <div class="sync-overview-action">
+            <button class="btn btn-primary btn-pill" onclick="triggerManualSync()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span>立即触发全量同步</span>
+            </button>
           </div>
         </div>
 
         <div class="flex items-center justify-between mb-4 gap-3 flex-wrap" style="padding: 3px 2px;">
           <!-- 左侧：搜索与下拉过滤区（自适应弹性伸展，绝不裁切边框与文字） -->
-          <div class="flex items-center gap-3 flex-wrap" style="flex: 1 1 28rem; min-width: 0;">
-            <input type="text" id="syncSearchKeyword" class="form-input" placeholder="搜索软件 ID、名称、发行商..." style="flex: 1 1 15rem; min-width: 190px;" oninput="debounceLoadSyncCatalog()">
+          <div class="flex items-center gap-2.5 flex-wrap" style="flex: 1 1 28rem; min-width: 0;">
+            <div class="apple-search-wrap" style="flex: 1 1 15rem; min-width: 190px;">
+              <svg class="apple-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" id="syncSearchKeyword" class="form-input" placeholder="搜索软件 ID、名称、发行商..." oninput="toggleClearSearchBtn('syncSearchKeyword','clearSyncSearchKeyword'); debounceLoadSyncCatalog()">
+              <button type="button" id="clearSyncSearchKeyword" class="apple-search-clear" onclick="clearSearchInputValue('syncSearchKeyword','clearSyncSearchKeyword', () => loadSyncCatalog(1))" title="清空搜索">✕</button>
+            </div>
             <select id="syncOSFilter" class="form-select" style="width: auto; min-width: 8.75rem; flex: 0 0 auto;" onchange="loadSyncCatalog(1)">
               <option value="">全部操作系统</option>
               <option value="Windows">Windows</option>
@@ -1056,34 +1201,37 @@
             <div id="syncDefaultActionsGroup" class="flex items-center gap-2 flex-wrap">
               <!-- 进行中视图默认按钮 -->
               <div id="defaultActiveTasksButtons" class="flex items-center gap-2" style="display: none;">
-                <button class="btn btn-secondary btn-sm" onclick="pauseAllActiveTasks()" title="暂停所有进行中的下载任务">⏸️ 全部暂停</button>
-                <button class="btn btn-secondary btn-sm" onclick="resumeAllActiveTasks()" title="恢复所有已暂停的下载任务">▶️ 全部继续</button>
+                <button class="btn btn-secondary btn-sm" onclick="pauseAllActiveTasks()" title="暂停所有进行中的下载任务">全部暂停</button>
+                <button class="btn btn-tinted btn-sm" onclick="resumeAllActiveTasks()" title="恢复所有已暂停的下载任务">全部继续</button>
               </div>
               <!-- 失败视图默认按钮 -->
               <div id="defaultFailedTasksButtons" class="flex items-center gap-2" style="display: none;">
-                <button class="btn btn-primary btn-sm" onclick="retryAllFailedSyncTasks()" title="一键全部重试当前失败任务">🔄 一键全部重试</button>
-                <button class="btn btn-secondary btn-sm" onclick="clearAllFailedSyncTasks()" title="清空所有失败记录">🗑️ 清空失败记录</button>
+                <button class="btn btn-tinted btn-sm" onclick="retryAllFailedSyncTasks()" title="一键全部重试当前失败任务">全部重试</button>
+                <button class="btn btn-danger-tinted btn-sm" onclick="clearAllFailedSyncTasks()" title="清空所有失败记录">清空失败</button>
               </div>
-              <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">🔄 刷新表格</button>
+              <button class="btn btn-secondary btn-sm" onclick="loadSyncCatalog(1)" title="刷新当前大盘表格">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span>刷新表格</span>
+              </button>
             </div>
 
             <!-- 2. 勾选专属批量操作组（勾选 ≥1 款软件时联动替换显示，根据大盘/进行中/失败视图智能切换按钮） -->
             <div id="syncBatchActionsGroup" class="flex items-center gap-2 flex-wrap" style="display: none;">
               <span class="badge badge-primary font-mono text-xs" style="padding: 0.35rem 0.6rem;">已选 <strong id="selectedSyncCount">0</strong> 款</span>
               <div id="batchCatalogButtons" class="flex items-center gap-2">
-                <button class="btn btn-primary btn-sm" onclick="batchTriggerSelectedSync()">📥 批量下载上架</button>
-                <button class="btn btn-secondary btn-sm" onclick="batchSubscribeSelectedSync()">📌 批量订阅更新</button>
+                <button class="btn btn-primary btn-sm" onclick="batchTriggerSelectedSync()">批量下载上架</button>
+                <button class="btn btn-secondary btn-sm" onclick="batchSubscribeSelectedSync()">批量订阅更新</button>
               </div>
               <div id="batchActiveTasksButtons" class="flex items-center gap-2" style="display: none;">
-                <button class="btn btn-warning btn-sm" onclick="batchPauseSelectedSync()">⏸️ 批量暂停</button>
-                <button class="btn btn-primary btn-sm" onclick="batchResumeSelectedSync()">▶️ 批量继续</button>
-                <button class="btn btn-danger btn-sm" onclick="batchCancelSelectedSync()">⏹️ 批量取消</button>
+                <button class="btn btn-secondary btn-sm" onclick="batchPauseSelectedSync()">批量暂停</button>
+                <button class="btn btn-tinted btn-sm" onclick="batchResumeSelectedSync()">批量继续</button>
+                <button class="btn btn-danger-tinted btn-sm" onclick="batchCancelSelectedSync()">批量取消</button>
               </div>
               <div id="batchFailedTasksButtons" class="flex items-center gap-2" style="display: none;">
-                <button class="btn btn-primary btn-sm" onclick="batchRetrySelectedFailed()">🔄 批量重试</button>
-                <button class="btn btn-secondary btn-sm" onclick="batchClearSelectedFailed()">🗑️ 清除失败记录</button>
+                <button class="btn btn-tinted btn-sm" onclick="batchRetrySelectedFailed()">批量重试</button>
+                <button class="btn btn-danger-tinted btn-sm" onclick="batchClearSelectedFailed()">清除记录</button>
               </div>
-              <button class="btn btn-secondary btn-sm" onclick="clearAllSyncSelections()" title="取消所有勾选">✖ 取消所选</button>
+              <button class="btn btn-secondary btn-sm" onclick="clearAllSyncSelections()" title="取消所有勾选">取消所选</button>
             </div>
           </div>
         </div>
@@ -1558,11 +1706,12 @@
 
             <div class="mt-4 pt-4 flex items-center justify-between flex-wrap gap-3" style="border-top: 1px solid var(--border-color);">
               <div>
-                <div class="font-bold text-sm flex items-center gap-1.5"><span>📡</span> 官方大盘元数据采集</div>
+                <div class="font-bold text-sm">官方大盘元数据采集</div>
                 <div class="text-xs text-muted mt-0.5">启用并保存上方官方源后，可在此手动抓取各源最新软件目录索引（仅更新元数据，不直接下载安装包）</div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm flex items-center gap-1.5" onclick="openCatalogRefreshModal()" title="打开官方大盘元数据采集控制台">
-                <span>📡</span> 抓取官方大盘元数据
+              <button type="button" class="btn btn-tinted flex items-center gap-1.5" onclick="openCatalogRefreshModal()" title="打开官方大盘元数据采集控制台">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+                <span>抓取官方大盘元数据</span>
               </button>
             </div>
           </div>
@@ -1632,8 +1781,14 @@
           </div>
 
           <div class="flex items-center gap-3 mt-1">
-            <button type="submit" class="btn btn-primary">💾 保存并应用配置</button>
-            <button type="button" class="btn btn-secondary" onclick="loadSystemConfig()">🔄 重新载入</button>
+            <button type="submit" class="btn btn-primary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              <span>保存并应用配置</span>
+            </button>
+            <button type="button" class="btn btn-secondary" onclick="loadSystemConfig()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span>重新载入</span>
+            </button>
           </div>
 
         </form>
@@ -2495,6 +2650,40 @@
     }
 
 
+    function appleIcon(name, size = 13) {
+      const s = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"`;
+      switch (name) {
+        case 'download': return `<svg ${s}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+        case 'refresh': return `<svg ${s}><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`;
+        case 'pin': return `<svg ${s}><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
+        case 'check': return `<svg ${s}><polyline points="20 6 9 17 4 12"/></svg>`;
+        case 'alert': return `<svg ${s}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+        case 'upload': return `<svg ${s}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+        case 'package': return `<svg ${s}><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`;
+        case 'edit': return `<svg ${s}><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
+        case 'trash': return `<svg ${s}><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+        case 'search': return `<svg ${s}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`;
+        case 'link': return `<svg ${s}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
+        default: return '';
+      }
+    }
+
+    function toggleClearSearchBtn(inputId, btnId) {
+      const inp = document.getElementById(inputId);
+      const btn = document.getElementById(btnId);
+      if (btn) btn.style.display = (inp && inp.value.trim()) ? 'inline-flex' : 'none';
+    }
+
+    function clearSearchInputValue(inputId, btnId, callback) {
+      const inp = document.getElementById(inputId);
+      if (inp) {
+        inp.value = '';
+        inp.focus();
+      }
+      toggleClearSearchBtn(inputId, btnId);
+      if (typeof callback === 'function') callback();
+    }
+
     function closeModal(id) {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
@@ -2597,9 +2786,9 @@
       filtered.forEach(sw => {
         const tr = document.createElement('tr');
         const iconSrc = sw.icon || '';
-        const fallbackBadge = `<div style="width: 2rem; height: 2rem; border-radius: 0.25rem; background: var(--bg-subtle); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: bold;">${escapeHtml((sw.name || 'SW').substring(0,2))}</div>`;
+        const fallbackBadge = `<div style="width: 2.25rem; height: 2.25rem; border-radius: 0.58rem; border: 1px solid var(--apple-hairline); background: var(--apple-surface); display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; color: var(--apple-text-secondary);">${escapeHtml((sw.name || 'SW').substring(0,2))}</div>`;
         const iconTag = iconSrc ? 
-          `<img src="${escapeHtml(iconSrc)}" style="width: 2rem; height: 2rem; border-radius: 0.25rem; object-fit: contain;" onerror="this.onerror=null;this.outerHTML='<div style=\\'width:2rem;height:2rem;border-radius:0.25rem;background:var(--bg-subtle);display:flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:bold;\\'>${escapeHtml((sw.name || 'SW').substring(0,2))}</div>'">` :
+          `<img src="${escapeHtml(iconSrc)}" style="width: 2.25rem; height: 2.25rem; border-radius: 0.58rem; border: 1px solid var(--apple-hairline); background: var(--apple-surface); padding: 0.15rem; object-fit: contain;" onerror="this.onerror=null;this.outerHTML='<div style=\\'width:2.25rem;height:2.25rem;border-radius:0.58rem;border:1px solid var(--apple-hairline);background:var(--apple-surface);display:flex;align-items:center;justify-content:center;font-size:0.72rem;font-weight:700;color:var(--apple-text-secondary);\\'>${escapeHtml((sw.name || 'SW').substring(0,2))}</div>'">` :
           fallbackBadge;
 
         const ut = (sw.update_time && !sw.update_time.startsWith('0001')) ? sw.update_time.substring(0, 10) : '-';
@@ -2624,12 +2813,12 @@
           <td>${sw.status === 1 ? '<span class="badge badge-success">正常展示</span>' : '<span class="badge badge-danger">已隐藏</span>'}</td>
           <td class="text-xs text-muted">${ut}</td>
           <td style="text-align: right; white-space: nowrap;">
-            <div class="flex items-center justify-end gap-2">
-              <button class="btn btn-secondary btn-sm" onclick="jumpToSoftwarePackages(${sw.id})" title="查看并管理该软件的所有历史版本安装包">📦 版本(${verCount})</button>
-              <button class="btn btn-primary btn-sm" onclick="openUploadPackageModal(${sw.id})" title="为该软件上传新版本安装包">📤 传新版</button>
-              <button class="btn btn-secondary btn-sm" onclick="openMergeSoftwareModal(${sw.id})" title="将该软件合并到另一同平台主软件中">🔗 合并</button>
+            <div class="flex items-center justify-end gap-1.5">
+              <button class="btn btn-secondary btn-sm" onclick="jumpToSoftwarePackages(${sw.id})" title="查看并管理该软件的所有历史版本安装包">${appleIcon('package', 12)}<span>版本 (${verCount})</span></button>
+              <button class="btn btn-tinted btn-sm" onclick="openUploadPackageModal(${sw.id})" title="为该软件上传新版本安装包">${appleIcon('upload', 12)}<span>传新版</span></button>
+              <button class="btn btn-secondary btn-sm" onclick="openMergeSoftwareModal(${sw.id})" title="将该软件合并到另一同平台主软件中">${appleIcon('link', 12)}<span>合并</span></button>
               <button class="btn btn-secondary btn-sm" onclick="editSoftware(${sw.id})">编辑</button>
-              <button class="btn btn-danger btn-sm" onclick="deleteSoftware(${sw.id})">删除</button>
+              <button class="btn btn-danger-tinted btn-sm" onclick="deleteSoftware(${sw.id})">删除</button>
             </div>
           </td>
         `;
@@ -3231,10 +3420,10 @@
           <td style="text-align: center; white-space: nowrap;">${getFileStatusBadge(pkg.file_status)}</td>
           <td style="text-align: right; white-space: nowrap;">
             <div class="flex items-center justify-end gap-1.5">
-              <button class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.55rem;" onclick="openEditPackageModal(${pkg.id})" title="编辑版本信息 / 切换废弃隐藏 / 查看 SHA256">✏️ 编辑</button>
-              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.48rem;" title="下载安装包">📥</a>
-              <button class="btn btn-secondary btn-sm" style="padding: 0.28rem 0.48rem;" onclick="checkSinglePackageFile(${pkg.id})" title="单文件完整性检测">🔍</button>
-              <button class="btn btn-danger btn-sm" style="padding: 0.28rem 0.48rem;" onclick="deletePackage(${pkg.id})" title="删除此版本包">🗑️</button>
+              <button class="btn btn-secondary btn-sm" style="padding: 0 0.58rem;" onclick="openEditPackageModal(${pkg.id})" title="编辑版本信息 / 切换废弃隐藏 / 查看 SHA256">${appleIcon('edit', 12)}<span>编辑</span></button>
+              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="btn btn-tinted btn-sm" style="padding: 0 0.5rem;" title="下载安装包">${appleIcon('download', 12)}</a>
+              <button class="btn btn-secondary btn-sm" style="padding: 0 0.5rem;" onclick="checkSinglePackageFile(${pkg.id})" title="单文件完整性检测">${appleIcon('search', 12)}</button>
+              <button class="btn btn-danger-tinted btn-sm" style="padding: 0 0.5rem;" onclick="deletePackage(${pkg.id})" title="删除此版本包">${appleIcon('trash', 12)}</button>
             </div>
           </td>
         `;
@@ -3923,7 +4112,7 @@
           <td style="text-align: right;">
             <div class="flex items-center justify-end gap-2">
               <button class="btn btn-secondary btn-sm" onclick="editCategory(${c.id})">编辑</button>
-              <button class="btn btn-danger btn-sm" onclick="deleteCategory(${c.id})">删除</button>
+              <button class="btn btn-danger-tinted btn-sm" onclick="deleteCategory(${c.id})">删除</button>
             </div>
           </td>
         `;
@@ -4023,7 +4212,7 @@
           <td style="text-align: right;">
             <div class="flex items-center justify-end gap-2">
               <button class="btn btn-secondary btn-sm" onclick="editNotice(${n.id})">编辑</button>
-              <button class="btn btn-danger btn-sm" onclick="deleteNotice(${n.id})">删除</button>
+              <button class="btn btn-danger-tinted btn-sm" onclick="deleteNotice(${n.id})">删除</button>
             </div>
           </td>
         `;
@@ -4367,6 +4556,21 @@
       }
     }
 
+    function buildSyncSubBtnHtml(softwareId, isSubscribed) {
+      if (isSubscribed) {
+        return `<button class="btn btn-secondary btn-pill btn-sm" onclick="toggleSyncSubscription('${softwareId}', false)" style="background: rgba(255, 149, 0, 0.12); border-color: rgba(255, 149, 0, 0.32); color: #c25e00;" title="已加入每日定时自动更新计划，点击取消订阅">${appleIcon('pin', 12)}<span>已订阅</span></button>`;
+      }
+      return `<button class="btn btn-secondary btn-pill btn-sm" onclick="toggleSyncSubscription('${softwareId}', true)" title="点击加入每日定时自动更新计划">${appleIcon('pin', 12)}<span>订阅</span></button>`;
+    }
+
+    function buildSyncIdleActionHtml(softwareId, isDownloaded) {
+      if (isDownloaded) {
+        return `<span class="badge badge-success">${appleIcon('check', 11)}<span>已上架</span></span>
+                <button class="btn btn-secondary btn-pill btn-sm" title="强制重新校验与下载最新安装包" onclick="triggerManualSync('${softwareId}')">${appleIcon('refresh', 12)}<span>重同步</span></button>`;
+      }
+      return `<button class="btn btn-tinted btn-pill btn-sm" title="立即下载并上架到本地分发库" onclick="triggerManualSync('${softwareId}')">${appleIcon('download', 12)}<span>下载</span></button>`;
+    }
+
     function renderRowActionOrProgress(softwareId, task) {
       const container = document.getElementById(`sync-action-${sanitizeSoftwareDomId(softwareId)}`);
       if (!container) return;
@@ -4383,14 +4587,8 @@
         container.dataset.domType = targetDomType;
         container.dataset.subscribed = String(isSubscribed);
 
-        let subBtnHtml = isSubscribed 
-          ? `<button class="btn btn-secondary btn-sm text-xs" onclick="toggleSyncSubscription('${softwareId}', false)" style="border-color: var(--color-warning); color: var(--color-warning);" title="已加入每日定时自动更新计划，点击取消订阅">📌 已订阅</button>` 
-          : `<button class="btn btn-secondary btn-sm text-xs" onclick="toggleSyncSubscription('${softwareId}', true)" title="点击加入每日定时自动更新计划">📌 订阅更新</button>`;
-
-        let actionBtnHtml = isDownloaded
-          ? `<span class="badge badge-success text-xs py-1 px-2">✅ 已上架</span>
-             <button class="btn btn-secondary btn-sm text-xs" title="强制重新校验与下载最新安装包" onclick="triggerManualSync('${softwareId}')">🔄 重新同步</button>`
-          : `<button class="btn btn-primary btn-sm text-xs" title="立即下载并上架到本地分发库" onclick="triggerManualSync('${softwareId}')">📥 立即下载</button>`;
+        const subBtnHtml = buildSyncSubBtnHtml(softwareId, isSubscribed);
+        const actionBtnHtml = buildSyncIdleActionHtml(softwareId, isDownloaded);
 
         container.innerHTML = `
           <div class="sync-action-cell-box">
@@ -4413,13 +4611,13 @@
           if (task.version) {
             const verDiv = tr.querySelector('td:nth-child(4) div:first-child');
             if (verDiv) {
-              verDiv.innerHTML = `<span class="badge badge-secondary font-mono">${escapeHtml(task.version)}</span>`;
+              verDiv.innerHTML = `<span class="font-mono text-xs font-semibold">${escapeHtml(task.version)}</span>`;
             }
           }
           if (task.downloaded_bytes > 0) {
             const sizeDiv = tr.querySelector('td:nth-child(4) div:last-child');
             if (sizeDiv) {
-              sizeDiv.innerHTML = `<span class="badge badge-success" title="局域网本地已缓存物理安装包">💾 ${formatBytes(task.downloaded_bytes)}</span>`;
+              sizeDiv.innerHTML = `<span class="badge badge-success" title="局域网本地已缓存物理安装包">${appleIcon('check', 10)}<span>${formatBytes(task.downloaded_bytes)}</span></span>`;
             }
           }
         }
@@ -4428,16 +4626,14 @@
         container.dataset.domType = 'success';
         container.dataset.subscribed = String(isSubscribed);
 
-        let subBtnHtml = isSubscribed 
-          ? `<button class="btn btn-secondary btn-sm text-xs" onclick="toggleSyncSubscription('${softwareId}', false)" style="border-color: var(--color-warning); color: var(--color-warning);" title="已加入每日定时自动更新计划，点击取消订阅">📌 已订阅</button>` 
-          : `<button class="btn btn-secondary btn-sm text-xs" onclick="toggleSyncSubscription('${softwareId}', true)" title="点击加入每日定时自动更新计划">📌 订阅更新</button>`;
+        const subBtnHtml = buildSyncSubBtnHtml(softwareId, isSubscribed);
+        const actionBtnHtml = buildSyncIdleActionHtml(softwareId, true);
 
         container.innerHTML = `
           <div class="sync-action-cell-box">
             <div class="flex items-center justify-end gap-1.5">
               ${subBtnHtml}
-              <span class="badge badge-success text-xs py-1 px-2">✅ 已上架</span>
-              <button class="btn btn-secondary btn-sm text-xs" title="强制重新校验与下载最新安装包" onclick="triggerManualSync('${softwareId}')">🔄 重新同步</button>
+              ${actionBtnHtml}
             </div>
           </div>
         `;
@@ -4450,8 +4646,8 @@
         container.innerHTML = `
           <div class="sync-action-cell-box">
             <div class="flex items-center justify-end gap-1.5">
-              <button class="btn btn-danger btn-sm text-xs" onclick="openSyncErrorModal('${softwareId}')" title="点击查看完整失败原因">❌ 失败详情</button>
-              <button class="btn btn-secondary btn-sm text-xs" onclick="triggerManualSync('${softwareId}')" title="重试下载此软件">🔄 重试</button>
+              <button class="btn btn-danger-tinted btn-pill btn-sm" onclick="openSyncErrorModal('${softwareId}')" title="点击查看完整失败原因">${appleIcon('alert', 12)}<span>失败详情</span></button>
+              <button class="btn btn-tinted btn-pill btn-sm" onclick="triggerManualSync('${softwareId}')" title="重试下载此软件">${appleIcon('refresh', 12)}<span>重试</span></button>
             </div>
           </div>
         `;
@@ -4706,12 +4902,12 @@
         ongoingDot.style.display = (syncFilterMode === 'active') ? 'none' : 'inline-block';
 
         if (syncFilterMode === 'active') {
-          ongoingSlot.style.borderColor = 'var(--primary-color, #3b82f6)';
-          ongoingSlot.style.background = 'rgba(59, 130, 246, 0.1)';
-          ongoingSlot.style.boxShadow = '0 0 0 2px rgba(59, 130, 246, 0.2)';
+          ongoingSlot.style.borderColor = 'var(--apple-blue)';
+          ongoingSlot.style.background = 'rgba(0, 122, 255, 0.1)';
+          ongoingSlot.style.boxShadow = '0 0 0 2px rgba(0, 122, 255, 0.18)';
         } else {
-          ongoingSlot.style.borderColor = 'var(--border-color)';
-          ongoingSlot.style.background = 'rgba(255, 255, 255, 0.03)';
+          ongoingSlot.style.borderColor = 'transparent';
+          ongoingSlot.style.background = 'transparent';
           ongoingSlot.style.boxShadow = 'none';
         }
       }
@@ -4733,10 +4929,10 @@
         if (syncFilterMode === 'failed') {
           failedSlot.style.borderColor = '#ef4444';
           failedSlot.style.background = 'rgba(239, 68, 68, 0.1)';
-          failedSlot.style.boxShadow = '0 0 0 2px rgba(239, 68, 68, 0.2)';
+          failedSlot.style.boxShadow = '0 0 0 2px rgba(239, 68, 68, 0.18)';
         } else {
-          failedSlot.style.borderColor = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-color)';
-          failedSlot.style.background = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.03)' : 'rgba(255, 255, 255, 0.03)';
+          failedSlot.style.borderColor = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.35)' : 'transparent';
+          failedSlot.style.background = failedTasks.length > 0 ? 'rgba(239, 68, 68, 0.04)' : 'transparent';
           failedSlot.style.boxShadow = 'none';
         }
       }
@@ -4945,12 +5141,12 @@
 
     function getCatalogPackageSizeBadge(item) {
       if (item.downloaded_size) {
-        return `<span class="badge badge-success" title="局域网本地已缓存物理安装包">💾 ${item.downloaded_size}</span>`;
+        return `<span class="badge badge-success" title="局域网本地已缓存物理安装包">${appleIcon('check', 10)}<span>${item.downloaded_size}</span></span>`;
       }
       if (item.upstream_size) {
-        return `<span class="badge badge-secondary" title="官方声明安装包体积" style="background: rgba(148, 163, 184, 0.2); color: inherit;">☁️ ${item.upstream_size}</span>`;
+        return `<span class="text-xs text-muted font-mono" title="官方声明安装包体积">${item.upstream_size}</span>`;
       }
-      return `<span class="badge badge-secondary" style="opacity: 0.65;">待同步</span>`;
+      return `<span class="text-xs text-muted" style="opacity: 0.65;">待同步</span>`;
     }
 
     function renderSyncCatalogRow(tbody, item) {
@@ -4959,8 +5155,8 @@
       const tr = document.createElement('tr');
       tr.style.height = '52px';
 
-      let sourceBadge = '<span class="badge badge-info">Winget</span>';
-      if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-warning">Homebrew</span>';
+      let sourceBadge = '<span class="badge badge-gray">Winget</span>';
+      if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-gray">Homebrew</span>';
       if (item.source === 'qq_soft') sourceBadge = '<span class="badge badge-success">腾讯源</span>';
       if (item.source === '360_soft') sourceBadge = '<span class="badge badge-primary">360源</span>';
       if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">官方直源</span>';
@@ -4972,19 +5168,13 @@
 
       let matchTagHtml = '';
       if (item.match_reason) {
-        matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.75rem;">💡 匹配: ${item.match_reason}</span></div>`;
+        matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.72rem;">匹配: ${item.match_reason}</span></div>`;
       }
 
       const isChecked = selectedSyncSoftwareIds.has(item.id);
 
-      let subBtnHtml = isSubscribed 
-        ? `<button class="btn btn-secondary btn-sm text-xs" onclick="toggleSyncSubscription('${item.id}', false)" style="border-color: var(--color-warning); color: var(--color-warning);" title="已加入每日定时自动更新计划，点击取消订阅">📌 已订阅</button>` 
-        : `<button class="btn btn-secondary btn-sm text-xs" onclick="toggleSyncSubscription('${item.id}', true)" title="点击加入每日定时自动更新计划">📌 订阅更新</button>`;
-
-      let actionBtnHtml = isDownloaded
-        ? `<span class="badge badge-success text-xs py-1 px-2">✅ 已上架</span>
-           <button class="btn btn-secondary btn-sm text-xs" title="强制重新校验与下载最新安装包" onclick="triggerManualSync('${item.id}')">🔄 重新同步</button>`
-        : `<button class="btn btn-primary btn-sm text-xs" title="立即下载并上架到本地分发库" onclick="triggerManualSync('${item.id}')">📥 立即下载</button>`;
+      const subBtnHtml = buildSyncSubBtnHtml(item.id, isSubscribed);
+      const actionBtnHtml = buildSyncIdleActionHtml(item.id, isDownloaded);
 
       tr.innerHTML = `
         <td style="width: 48px; text-align: center;">
@@ -4998,8 +5188,8 @@
         <td style="width: 175px; text-align: center; overflow: hidden; padding: 6px 4px;">${archBadge}</td>
 
         <td style="width: 135px; text-align: center; overflow: hidden; text-overflow: ellipsis;">
-          <div><span class="badge badge-secondary font-mono">${item.latest_version || '-'}</span></div>
-          <div style="margin-top: 3px;">${sizeBadge}</div>
+          <div><span class="font-mono text-xs font-semibold">${item.latest_version || '-'}</span></div>
+          <div style="margin-top: 2px;">${sizeBadge}</div>
         </td>
         <td style="width: 110px; text-align: center; overflow: hidden; text-overflow: ellipsis;">${sourceBadge}</td>
         <td style="width: 310px; text-align: right; vertical-align: middle; overflow: hidden;" id="${domId}" data-dom-type="${isDownloaded ? 'success' : 'idle'}" data-subscribed="${String(isSubscribed)}" data-downloaded="${String(isDownloaded)}">
