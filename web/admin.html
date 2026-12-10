@@ -695,47 +695,6 @@
       background: rgba(0, 122, 255, 0.1);
       color: var(--apple-blue);
     }
-    .cron-time-popover {
-      position: absolute;
-      top: calc(100% + 6px);
-      left: 0;
-      z-index: 65;
-      width: 18.5rem;
-      padding: 0.75rem;
-      border-radius: 0.88rem;
-      background: var(--apple-card);
-      border: 1px solid var(--apple-hairline);
-      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.16);
-    }
-    .config-subpane {
-      overflow: visible !important;
-    }
-    .cron-time-grid {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 0.28rem;
-    }
-    .cron-time-chip {
-      height: 1.75rem;
-      border-radius: 0.44rem;
-      border: 1px solid transparent;
-      background: var(--apple-surface);
-      color: var(--apple-text);
-      font-size: 0.75rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.12s ease;
-    }
-    .cron-time-chip:hover {
-      background: var(--apple-surface-hover);
-      border-color: rgba(0, 122, 255, 0.35);
-    }
-    .cron-time-chip.active {
-      background: var(--apple-blue);
-      color: #ffffff;
-      font-weight: 600;
-    }
     .sync-overview-strip {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1675,14 +1634,10 @@
                       </select>
                     </div>
 
-                    <div id="cfgCronTimeWrap" class="flex items-center gap-1.5 relative" style="position: relative;">
-                      <input type="text" id="cfgCronHour" inputmode="numeric" maxlength="2" class="form-input font-mono text-center" style="width: 3.35rem; padding: 0 0.35rem;" value="02" title="直接输入小时 (00-23)" oninput="onCronTimePartInput(this, 23)" onblur="onCronTimePartBlur(this, 23)">
+                    <div id="cfgCronTimeWrap" class="flex items-center gap-1.5">
+                      <input type="text" id="cfgCronHour" inputmode="numeric" maxlength="2" class="form-input font-mono text-center" style="width: 3.35rem; padding: 0 0.35rem; font-variant-numeric: tabular-nums;" value="02" title="直接输入小时 (00-23)" oninput="onCronTimePartInput(this, 23)" onblur="onCronTimePartBlur(this, 23)">
                       <span class="text-sm font-bold text-muted">:</span>
-                      <input type="text" id="cfgCronMinute" inputmode="numeric" maxlength="2" class="form-input font-mono text-center" style="width: 3.35rem; padding: 0 0.35rem;" value="00" title="直接输入分钟 (00-59)" oninput="onCronTimePartInput(this, 59)" onblur="onCronTimePartBlur(this, 59)">
-                      <button type="button" id="cfgCronTimePickBtn" class="btn btn-secondary" style="width: 2.25rem; padding: 0;" onclick="toggleCronTimePopover(event)" title="点选时间">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                      </button>
-                      <div id="cfgCronTimePopover" class="cron-time-popover" style="display: none;" onclick="event.stopPropagation()"></div>
+                      <input type="text" id="cfgCronMinute" inputmode="numeric" maxlength="2" class="form-input font-mono text-center" style="width: 3.35rem; padding: 0 0.35rem; font-variant-numeric: tabular-nums;" value="00" title="直接输入分钟 (00-59)" oninput="onCronTimePartInput(this, 59)" onblur="onCronTimePartBlur(this, 59)">
                     </div>
 
                     <!-- 每隔几小时 -->
@@ -1718,7 +1673,12 @@
                   </div>
 
                   <div class="flex items-center justify-between flex-wrap gap-2 text-xs">
-                    <span id="cfgCronHumanDesc" class="text-primary font-medium">✅ 系统将在 每天 02:00 自动检查更新并下载最新版</span>
+                    <span id="cfgCronHumanDesc" class="text-primary font-medium flex items-center flex-wrap gap-1">
+                      <span id="cfgCronPreviewIcon">✅</span>
+                      <span id="cfgCronPreviewPrefix">系统将在 每天</span>
+                      <span id="cfgCronPreviewTime" class="font-mono font-semibold" style="display: inline-block; min-width: 3.35rem; text-align: center; font-variant-numeric: tabular-nums;">02:00</span>
+                      <span id="cfgCronPreviewSuffix">自动检查更新并下载最新版</span>
+                    </span>
                     <span class="text-muted">保存配置后立即按新时间生效，无需重启服务</span>
                   </div>
                 </div>
@@ -1757,33 +1717,33 @@
             </h4>
             <div class="vertical-check-list">
               <label class="vertical-check-item" for="cfgSourceSoft360">
-                <div>
-                  <div class="font-bold text-sm">360 软件宝库 (360Soft)</div>
-                  <div class="text-xs text-muted">国内优质官方直源，覆盖 19 个纯净生产力分类 (~3,900+ 款)</div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm">360 软件宝库 (360Soft)</span>
+                  <span class="badge badge-gray" style="font-size: 0.68rem;">Windows</span>
                 </div>
                 <input type="checkbox" id="cfgSourceSoft360">
               </label>
 
               <label class="vertical-check-item" for="cfgSourceQQSoft">
-                <div>
-                  <div class="font-bold text-sm">腾讯软件中心 (QQSoft)</div>
-                  <div class="text-xs text-muted">腾讯官方 CDN 极速源，覆盖 17 个核心软件大类 (~1,500+ 款)</div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm">腾讯软件中心 (QQSoft)</span>
+                  <span class="badge badge-gray" style="font-size: 0.68rem;">Windows</span>
                 </div>
                 <input type="checkbox" id="cfgSourceQQSoft">
               </label>
 
               <label class="vertical-check-item" for="cfgSourceWinget">
-                <div>
-                  <div class="font-bold text-sm">Winget 微软官方源</div>
-                  <div class="text-xs text-muted">微软官方开源 Windows 包管理仓库 (~5,000+ 款)</div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm">Winget 微软官方源</span>
+                  <span class="badge badge-gray" style="font-size: 0.68rem;">Windows</span>
                 </div>
                 <input type="checkbox" id="cfgSourceWinget">
               </label>
 
               <label class="vertical-check-item" for="cfgSourceBrewCask">
-                <div>
-                  <div class="font-bold text-sm">Homebrew Cask 镜像源</div>
-                  <div class="text-xs text-muted">macOS 与跨平台软件全量官方 Cask 目录 (~5,000+ 款)</div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm">Homebrew Cask 镜像源</span>
+                  <span class="badge badge-gray" style="font-size: 0.68rem;">macOS</span>
                 </div>
                 <input type="checkbox" id="cfgSourceBrewCask">
               </label>
@@ -6932,8 +6892,6 @@
     let cronPickerInitialized = false;
 
     function ensureCronPickerInitialized() {
-      if (cronPickerInitialized) return;
-      renderCronTimePopoverContent();
       cronPickerInitialized = true;
     }
 
@@ -6942,7 +6900,6 @@
       const digits = el.value.replace(/\D/g, '').slice(0, 2);
       if (el.value !== digits) el.value = digits;
       syncCronFromUI();
-      updateCronTimePopoverActiveState();
     }
 
     function onCronTimePartBlur(el, maxVal) {
@@ -6952,87 +6909,9 @@
       if (num > maxVal) num = maxVal;
       el.value = String(num).padStart(2, '0');
       syncCronFromUI();
-      updateCronTimePopoverActiveState();
-    }
-
-    function updateCronTimePopoverActiveState() {
-      const pop = document.getElementById('cfgCronTimePopover');
-      if (!pop) return;
-      const curH = Math.min(23, Math.max(0, parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0));
-      const curM = Math.min(59, Math.max(0, parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0));
-      pop.querySelectorAll('[data-cron-hour]').forEach(btn => {
-        btn.classList.toggle('active', parseInt(btn.dataset.cronHour, 10) === curH);
-      });
-      pop.querySelectorAll('[data-cron-min]').forEach(btn => {
-        btn.classList.toggle('active', parseInt(btn.dataset.cronMin, 10) === curM);
-      });
-      pop.querySelectorAll('[data-cron-preset]').forEach(btn => {
-        const [ph, pm] = btn.dataset.cronPreset.split(':').map(n => parseInt(n, 10));
-        btn.classList.toggle('active', ph === curH && pm === curM);
-      });
-    }
-
-    function setCronTimeValues(hourNum, minNum, closeAfter = false, e = null) {
-      if (e) e.stopPropagation();
-      const hEl = document.getElementById('cfgCronHour');
-      const mEl = document.getElementById('cfgCronMinute');
-      if (hEl && hourNum !== null && hourNum !== undefined) {
-        hEl.value = String(Math.min(23, Math.max(0, hourNum))).padStart(2, '0');
-      }
-      if (mEl && minNum !== null && minNum !== undefined) {
-        mEl.value = String(Math.min(59, Math.max(0, minNum))).padStart(2, '0');
-      }
-      syncCronFromUI();
-      updateCronTimePopoverActiveState();
-      if (closeAfter) {
-        const pop = document.getElementById('cfgCronTimePopover');
-        if (pop) pop.style.display = 'none';
-      }
-    }
-
-    function renderCronTimePopoverContent() {
-      const pop = document.getElementById('cfgCronTimePopover');
-      if (!pop) return;
-      const presets = [[0, 0], [2, 0], [4, 0], [12, 0], [20, 0]];
-      const minuteSteps = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
-
-      let html = `<div class="text-xs text-muted font-semibold mb-1.5">常用时刻</div><div class="flex items-center gap-1.5 flex-wrap mb-3">`;
-      presets.forEach(([h, m]) => {
-        const label = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-        html += `<button type="button" class="cron-time-chip" data-cron-preset="${h}:${m}" style="padding: 0 0.5rem; width: auto;" onclick="setCronTimeValues(${h}, ${m}, true, event)">${label}</button>`;
-      });
-      html += `</div><div class="text-xs text-muted font-semibold mb-1.5">小时 (00-23)</div><div class="cron-time-grid mb-3">`;
-      for (let h = 0; h < 24; h++) {
-        html += `<button type="button" class="cron-time-chip" data-cron-hour="${h}" onclick="setCronTimeValues(${h}, null, false, event)">${String(h).padStart(2, '0')}</button>`;
-      }
-      html += `</div><div class="text-xs text-muted font-semibold mb-1.5">分钟 (也可直接键盘输入 00-59)</div><div class="cron-time-grid">`;
-      minuteSteps.forEach(m => {
-        html += `<button type="button" class="cron-time-chip" data-cron-min="${m}" onclick="setCronTimeValues(null, ${m}, true, event)">${String(m).padStart(2, '0')}</button>`;
-      });
-      html += `</div>`;
-      pop.innerHTML = html;
-      updateCronTimePopoverActiveState();
-    }
-
-    function toggleCronTimePopover(e) {
-      if (e) e.stopPropagation();
-      const pop = document.getElementById('cfgCronTimePopover');
-      if (!pop) return;
-      const isOpen = pop.style.display === 'block';
-      if (!isOpen) {
-        renderCronTimePopoverContent();
-        pop.style.display = 'block';
-      } else {
-        pop.style.display = 'none';
-      }
     }
 
     document.addEventListener('click', (e) => {
-      const pop = document.getElementById('cfgCronTimePopover');
-      const wrap = document.getElementById('cfgCronTimeWrap');
-      if (pop && wrap && !wrap.contains(e.target)) {
-        pop.style.display = 'none';
-      }
       const pkgWrap = document.getElementById('packageFilterSearchWrap');
       const pkgDrop = document.getElementById('packageSoftwareDropdown');
       if (pkgDrop && pkgWrap && !pkgWrap.contains(e.target)) {
@@ -7135,30 +7014,54 @@
     }
 
     function updateCronHumanPreview() {
-      const descEl = document.getElementById('cfgCronHumanDesc');
-      if (!descEl) return;
+      const iconEl = document.getElementById('cfgCronPreviewIcon');
+      const prefixEl = document.getElementById('cfgCronPreviewPrefix');
+      const timeEl = document.getElementById('cfgCronPreviewTime');
+      const suffixEl = document.getElementById('cfgCronPreviewSuffix');
+      if (!prefixEl || !timeEl || !suffixEl) return;
+
       const mode = document.getElementById('cfgCronMode')?.value || 'daily';
       const pad = n => String(n).padStart(2, '0');
       const weekNames = { '0': '周日', '1': '周一', '2': '周二', '3': '周三', '4': '周四', '5': '周五', '6': '周六' };
 
       if (mode === 'daily') {
-        const h = parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0;
-        const m = parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0;
-        descEl.innerText = `✅ 系统将在 每天 ${pad(h)}:${pad(m)} 自动检查更新并下载最新版`;
+        const h = Math.min(23, Math.max(0, parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0));
+        const m = Math.min(59, Math.max(0, parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0));
+        if (iconEl) iconEl.textContent = '✅';
+        if (prefixEl.textContent !== '系统将在 每天') prefixEl.textContent = '系统将在 每天';
+        timeEl.style.display = 'inline-block';
+        const nextTime = `${pad(h)}:${pad(m)}`;
+        if (timeEl.textContent !== nextTime) timeEl.textContent = nextTime;
+        if (suffixEl.textContent !== '自动检查更新并下载最新版') suffixEl.textContent = '自动检查更新并下载最新版';
       } else if (mode === 'weekly') {
         const w = document.getElementById('cfgCronWeekday')?.value ?? '1';
-        const h = parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0;
-        const m = parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0;
-        descEl.innerText = `✅ 系统将在 每${weekNames[w] || '周一'} ${pad(h)}:${pad(m)} 自动检查更新并下载最新版`;
+        const h = Math.min(23, Math.max(0, parseInt(document.getElementById('cfgCronHour')?.value, 10) || 0));
+        const m = Math.min(59, Math.max(0, parseInt(document.getElementById('cfgCronMinute')?.value, 10) || 0));
+        if (iconEl) iconEl.textContent = '✅';
+        const nextPrefix = `系统将在 每${weekNames[w] || '周一'}`;
+        if (prefixEl.textContent !== nextPrefix) prefixEl.textContent = nextPrefix;
+        timeEl.style.display = 'inline-block';
+        const nextTime = `${pad(h)}:${pad(m)}`;
+        if (timeEl.textContent !== nextTime) timeEl.textContent = nextTime;
+        if (suffixEl.textContent !== '自动检查更新并下载最新版') suffixEl.textContent = '自动检查更新并下载最新版';
       } else if (mode === 'hourly') {
         const step = document.getElementById('cfgCronHourStep')?.value || '4';
-        descEl.innerText = `✅ 系统将在 每隔 ${step} 小时 整点自动检查更新并下载最新版`;
+        if (iconEl) iconEl.textContent = '✅';
+        prefixEl.textContent = `系统将在 每隔 ${step} 小时整点`;
+        timeEl.style.display = 'none';
+        suffixEl.textContent = '自动检查更新并下载最新版';
       } else if (mode === 'minutes') {
         const step = document.getElementById('cfgCronMinuteStep')?.value || '30';
-        descEl.innerText = `✅ 系统将在 每隔 ${step} 分钟 自动检查更新并下载最新版`;
+        if (iconEl) iconEl.textContent = '✅';
+        prefixEl.textContent = `系统将在 每隔 ${step} 分钟`;
+        timeEl.style.display = 'none';
+        suffixEl.textContent = '自动检查更新并下载最新版';
       } else {
         const expr = document.getElementById('cfgSyncCron')?.value.trim() || '0 2 * * *';
-        descEl.innerText = `⚙️ 当前使用高级自定义规则 (${expr}) 自动巡检`;
+        if (iconEl) iconEl.textContent = '⚙️';
+        prefixEl.textContent = `当前使用高级自定义规则 (${expr})`;
+        timeEl.style.display = 'none';
+        suffixEl.textContent = '自动巡检';
       }
     }
 
