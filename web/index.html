@@ -341,11 +341,51 @@
       padding: 0.15rem 0.35rem;
       border-radius: 0.35rem;
       font-size: 0.8rem;
+      transition: background-color 0.14s ease, color 0.14s ease;
     }
 
     .notice-close:hover {
       background: rgba(120, 120, 128, 0.14);
       color: var(--apple-text);
+    }
+
+    .notice-pager {
+      display: none;
+      align-items: center;
+      gap: 0.25rem;
+      flex-shrink: 0;
+    }
+
+    .notice-nav-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.35rem;
+      height: 1.35rem;
+      border: none;
+      border-radius: 9999px;
+      background: rgba(120, 120, 128, 0.12);
+      color: var(--apple-text-secondary);
+      cursor: pointer;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+    }
+
+    .notice-nav-btn:hover {
+      background: rgba(0, 122, 255, 0.14);
+      color: var(--apple-blue);
+    }
+
+    .notice-nav-btn:active {
+      transform: scale(0.92);
+    }
+
+    .notice-counter {
+      font-size: 0.72rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--apple-text-secondary);
+      padding: 0 0.2rem;
+      user-select: none;
     }
 
     /* Large Title Header & Segmented Control */
@@ -1126,9 +1166,18 @@
         <div id="listStageView">
 
           <!-- Notice Capsule -->
-          <div id="noticeBanner" class="notice-capsule">
+          <div id="noticeBanner" class="notice-capsule" onmouseenter="noticePaused = true" onmouseleave="noticePaused = false">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--apple-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            <div id="noticeContent" style="flex: 1; font-weight: 500;"></div>
+            <div id="noticeContent" style="flex: 1; min-width: 0; font-weight: 500; transition: opacity 0.2s ease;"></div>
+            <div id="noticePager" class="notice-pager">
+              <button type="button" class="notice-nav-btn" onclick="stepNotice(-1)" title="上一条公告" aria-label="上一条公告">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <span id="noticeCounter" class="notice-counter">1 / 1</span>
+              <button type="button" class="notice-nav-btn" onclick="stepNotice(1)" title="下一条公告" aria-label="下一条公告">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+              </button>
+            </div>
             <button type="button" class="notice-close" onclick="dismissNotice()" title="关闭公告">✕</button>
           </div>
 
@@ -1444,7 +1493,20 @@
       );
     }
 
+    let activeNotices = [];
+    let activeNoticeIndex = 0;
+    let noticeRotateTimer = null;
+    let noticePaused = false;
+
+    function stopNoticeRotation() {
+      if (noticeRotateTimer) {
+        clearInterval(noticeRotateTimer);
+        noticeRotateTimer = null;
+      }
+    }
+
     function dismissNotice() {
+      stopNoticeRotation();
       const banner = document.getElementById('noticeBanner');
       if (banner) banner.style.display = 'none';
     }
@@ -1478,17 +1540,71 @@
       }
     }
 
+    function renderActiveNotice(animate = false) {
+      const banner = document.getElementById('noticeBanner');
+      const content = document.getElementById('noticeContent');
+      const pager = document.getElementById('noticePager');
+      const counter = document.getElementById('noticeCounter');
+      if (!banner || !content || activeNotices.length === 0) return;
+
+      const idx = ((activeNoticeIndex % activeNotices.length) + activeNotices.length) % activeNotices.length;
+      activeNoticeIndex = idx;
+
+      if (animate) {
+        content.style.opacity = '0.25';
+        setTimeout(() => {
+          content.innerText = activeNotices[idx];
+          content.style.opacity = '1';
+        }, 120);
+      } else {
+        content.innerText = activeNotices[idx];
+        content.style.opacity = '1';
+      }
+
+      if (pager && counter) {
+        if (activeNotices.length > 1) {
+          pager.style.display = 'inline-flex';
+          counter.textContent = `${idx + 1} / ${activeNotices.length}`;
+        } else {
+          pager.style.display = 'none';
+        }
+      }
+      banner.style.display = 'flex';
+    }
+
+    function startNoticeRotation() {
+      stopNoticeRotation();
+      if (activeNotices.length <= 1) return;
+      noticeRotateTimer = setInterval(() => {
+        if (!noticePaused) {
+          activeNoticeIndex = (activeNoticeIndex + 1) % activeNotices.length;
+          renderActiveNotice(true);
+        }
+      }, 5000);
+    }
+
+    function stepNotice(delta) {
+      if (activeNotices.length <= 1) return;
+      activeNoticeIndex = (activeNoticeIndex + delta + activeNotices.length) % activeNotices.length;
+      renderActiveNotice(true);
+      startNoticeRotation();
+    }
+
     async function loadNotices() {
       try {
         const res = await fetchAPI('/api/v1/notice/list');
-        if (res.data && res.data.length > 0) {
-          const contentText = (res.data[0].content || '').trim();
-          if (contentText && contentText !== '66666' && contentText.length > 2) {
-            const banner = document.getElementById('noticeBanner');
-            const content = document.getElementById('noticeContent');
-            content.innerText = contentText;
-            banner.style.display = 'flex';
-          }
+        activeNotices = (res.data || [])
+          .map(n => (n.content || '').trim())
+          .filter(Boolean);
+        activeNoticeIndex = 0;
+
+        if (activeNotices.length > 0) {
+          renderActiveNotice(false);
+          startNoticeRotation();
+        } else {
+          stopNoticeRotation();
+          const banner = document.getElementById('noticeBanner');
+          if (banner) banner.style.display = 'none';
         }
       } catch (err) {
         console.error('Failed to load notices:', err);
