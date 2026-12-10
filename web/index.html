@@ -314,23 +314,79 @@
       flex-direction: column;
     }
 
-    /* Notice Pill */
+    /* Floating macOS Notification Card */
     .notice-capsule {
       display: none;
-      align-items: center;
-      gap: 0.65rem;
-      padding: 0.58rem 0.95rem;
-      margin-bottom: 1.25rem;
-      border-radius: 0.8rem;
-      background: rgba(0, 122, 255, 0.08);
-      border: 1px solid rgba(0, 122, 255, 0.18);
+      flex-direction: column;
+      gap: 0.42rem;
+      position: fixed;
+      right: 1.5rem;
+      bottom: 1.5rem;
+      z-index: 45;
+      width: 21.5rem;
+      max-width: calc(100vw - 2rem);
+      padding: 0.85rem 1rem 0.95rem;
+      border-radius: 1rem;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border: 1px solid var(--apple-hairline);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
       color: var(--apple-text);
-      font-size: 0.82rem;
+      font-size: 0.83rem;
+      animation: noticeSlideIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    @keyframes noticeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
     }
 
     html.dark .notice-capsule {
-      background: rgba(10, 132, 255, 0.14);
-      border-color: rgba(10, 132, 255, 0.25);
+      background: rgba(36, 36, 40, 0.88);
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
+    }
+
+    .notice-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .notice-card-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--apple-text-secondary);
+    }
+
+    .notice-card-body {
+      font-size: 0.84rem;
+      font-weight: 500;
+      line-height: 1.52;
+      word-break: break-word;
+      max-height: 7.5rem;
+      overflow-y: auto;
+      transition: opacity 0.2s ease;
+    }
+
+    @media (max-width: 639px) {
+      .notice-capsule {
+        left: 1rem;
+        right: 1rem;
+        bottom: 1rem;
+        width: auto;
+      }
     }
 
     .notice-close {
@@ -1165,20 +1221,27 @@
         <!-- Stage View A: List View -->
         <div id="listStageView">
 
-          <!-- Notice Capsule -->
-          <div id="noticeBanner" class="notice-capsule" onmouseenter="noticePaused = true" onmouseleave="noticePaused = false">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--apple-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            <div id="noticeContent" style="flex: 1; min-width: 0; font-weight: 500; transition: opacity 0.2s ease;"></div>
-            <div id="noticePager" class="notice-pager">
-              <button type="button" class="notice-nav-btn" onclick="stepNotice(-1)" title="上一条公告" aria-label="上一条公告">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
-              </button>
-              <span id="noticeCounter" class="notice-counter">1 / 1</span>
-              <button type="button" class="notice-nav-btn" onclick="stepNotice(1)" title="下一条公告" aria-label="下一条公告">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
-              </button>
+          <!-- Floating Notification Card (Zero Layout Shift) -->
+          <div id="noticeBanner" class="notice-capsule" role="region" aria-label="系统公告" onmouseenter="noticePaused = true" onmouseleave="noticePaused = false">
+            <div class="notice-card-header">
+              <span class="notice-card-title">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--apple-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                <span>系统公告</span>
+              </span>
+              <div class="flex items-center gap-1.5">
+                <div id="noticePager" class="notice-pager">
+                  <button type="button" class="notice-nav-btn" onclick="stepNotice(-1)" title="上一条公告" aria-label="上一条公告">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                  </button>
+                  <span id="noticeCounter" class="notice-counter">1 / 1</span>
+                  <button type="button" class="notice-nav-btn" onclick="stepNotice(1)" title="下一条公告" aria-label="下一条公告">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+                  </button>
+                </div>
+                <button type="button" class="notice-close" onclick="dismissNotice()" title="关闭公告" aria-label="关闭公告">✕</button>
+              </div>
             </div>
-            <button type="button" class="notice-close" onclick="dismissNotice()" title="关闭公告">✕</button>
+            <div id="noticeContent" class="notice-card-body"></div>
           </div>
 
           <!-- Stage Header (Large Title + Segmented Platform Control) -->
