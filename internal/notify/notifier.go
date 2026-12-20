@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/smtp"
 	"strings"
+	"sync"
 	"time"
 
 	"softweb/internal/bus"
@@ -17,17 +18,25 @@ import (
 	"softweb/internal/netutil"
 )
 
+const (
+	alertDedupeWindow  = 60 * time.Second
+	alertDedupeMaxKeys = 512
+)
+
 type Notifier struct {
-	eb     bus.EventBus
-	cfg    *config.Config
-	client *http.Client
+	eb           bus.EventBus
+	cfg          *config.Config
+	client       *http.Client
+	dedupeMu     sync.Mutex
+	lastAlertAt  map[string]time.Time
 }
 
 func NewNotifier(eb bus.EventBus, cfg *config.Config) *Notifier {
 	n := &Notifier{
-		eb:     eb,
-		cfg:    cfg,
-		client: netutil.NewSafeHTTPClient(10*time.Second, config.DynamicProxyFunc(cfg)),
+		eb:          eb,
+		cfg:         cfg,
+		client:      netutil.NewSafeHTTPClient(10*time.Second, config.DynamicProxyFunc(cfg)),
+		lastAlertAt: make(map[string]time.Time),
 	}
 
 	if eb != nil {
@@ -90,9 +99,36 @@ func (n *Notifier) hasAnyChannel() bool {
 	return ec.Enabled && strings.TrimSpace(ec.SMTPHost) != "" && len(ec.To) > 0
 }
 
+func (n *Notifier) shouldThrottleAlert(key string) bool {
+	if key == "" {
+		return false
+	}
+	now := time.Now()
+	n.dedupeMu.Lock()
+	defer n.dedupeMu.Unlock()
+	if len(n.lastAlertAt) >= alertDedupeMaxKeys {
+		for k, ts := range n.lastAlertAt {
+			if now.Sub(ts) > alertDedupeWindow {
+				delete(n.lastAlertAt, k)
+			}
+		}
+		if len(n.lastAlertAt) >= alertDedupeMaxKeys {
+			n.lastAlertAt = make(map[string]time.Time)
+		}
+	}
+	if prev, ok := n.lastAlertAt[key]; ok && now.Sub(prev) < alertDedupeWindow {
+		return true
+	}
+	n.lastAlertAt[key] = now
+	return false
+}
+
 func (n *Notifier) handleDownloadFailed(ctx context.Context, event bus.Event) error {
 	payload, ok := event.Payload.(*bus.DownloadFailedPayload)
 	if !ok || payload == nil {
+		return nil
+	}
+	if n.shouldThrottleAlert("dl_fail:" + payload.SoftwareID + ":" + payload.Stage) {
 		return nil
 	}
 
@@ -107,6 +143,9 @@ func (n *Notifier) handleDownloadFailed(ctx context.Context, event bus.Event) er
 func (n *Notifier) handleMetaRefreshFailed(ctx context.Context, event bus.Event) error {
 	payload, ok := event.Payload.(*bus.MetaRefreshFailedPayload)
 	if !ok || payload == nil {
+		return nil
+	}
+	if n.shouldThrottleAlert("meta_fail:" + payload.Source) {
 		return nil
 	}
 
@@ -300,16 +339,32 @@ func (n *Notifier) sendDingTalk(webhookURL, title, markdown string) error {
 	return checkWebhookResponse(resp)
 }
 
+func sanitizeSMTPHeaderValue(v string) string {
+	return strings.NewReplacer("\r", "", "\n", "").Replace(strings.TrimSpace(v))
+}
+
 func (n *Notifier) sendEmail(emailCfg config.EmailNotifyConfig, subject, body string) error {
 	if strings.TrimSpace(emailCfg.SMTPHost) == "" || len(emailCfg.To) == 0 {
 		return fmt.Errorf("SMTP 服务器或收件人未配置")
 	}
 
-	addr := fmt.Sprintf("%s:%d", emailCfg.SMTPHost, emailCfg.SMTPPort)
-	auth := smtp.PlainAuth("", emailCfg.Username, emailCfg.Password, emailCfg.SMTPHost)
+	safeFrom := sanitizeSMTPHeaderValue(emailCfg.From)
+	safeSubject := sanitizeSMTPHeaderValue(subject)
+	safeTo := make([]string, 0, len(emailCfg.To))
+	for _, recipient := range emailCfg.To {
+		if cleaned := sanitizeSMTPHeaderValue(recipient); cleaned != "" {
+			safeTo = append(safeTo, cleaned)
+		}
+	}
+	if len(safeTo) == 0 {
+		return fmt.Errorf("未配置有效的邮件收件人")
+	}
 
-	msg := []byte(fmt.Sprintf("To: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
-		strings.Join(emailCfg.To, ","), subject, body))
+	addr := fmt.Sprintf("%s:%d", strings.TrimSpace(emailCfg.SMTPHost), emailCfg.SMTPPort)
+	auth := smtp.PlainAuth("", emailCfg.Username, emailCfg.Password, strings.TrimSpace(emailCfg.SMTPHost))
 
-	return smtp.SendMail(addr, auth, emailCfg.From, emailCfg.To, msg)
+	msg := []byte(fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
+		safeFrom, strings.Join(safeTo, ","), safeSubject, body))
+
+	return smtp.SendMail(addr, auth, safeFrom, safeTo, msg)
 }

@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -18,17 +17,28 @@ func NewLogHandler(logSvc *service.LogService) *LogHandler {
 	}
 }
 
+func normalizePagination(page, pageSize, defaultSize int) (int, int) {
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = defaultSize
+	}
+	return page, pageSize
+}
+
 // ListDownloadLogs 获取用户下载审计日志
 // GET /api/v1/admin/logs/download?keyword=...&page=1&page_size=20
 func (h *LogHandler) ListDownloadLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodGet)
 		return
 	}
 
 	keyword := r.URL.Query().Get("keyword")
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+	page, pageSize = normalizePagination(page, pageSize, 20)
 
 	list, total, stats, err := h.logSvc.GetDownloadLogs(keyword, page, pageSize)
 	if err != nil {
@@ -49,7 +59,7 @@ func (h *LogHandler) ListDownloadLogs(w http.ResponseWriter, r *http.Request) {
 // GET /api/v1/admin/logs/sync?keyword=...&status=ALL&page=1&page_size=20
 func (h *LogHandler) ListSyncLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodGet)
 		return
 	}
 
@@ -57,6 +67,7 @@ func (h *LogHandler) ListSyncLogs(w http.ResponseWriter, r *http.Request) {
 	status := r.URL.Query().Get("status")
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+	page, pageSize = normalizePagination(page, pageSize, 20)
 
 	list, total, stats, err := h.logSvc.GetSyncLogs(keyword, status, page, pageSize)
 	if err != nil {
@@ -77,14 +88,14 @@ func (h *LogHandler) ListSyncLogs(w http.ResponseWriter, r *http.Request) {
 // POST /api/v1/admin/logs/download/clear
 func (h *LogHandler) ClearDownloadLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var req struct {
 		KeepDays int `json:"keep_days"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = DecodeJSON(w, r, &req)
 
 	if err := h.logSvc.ClearDownloadLogs(req.KeepDays); err != nil {
 		ServerError(w, "清理下载日志失败: "+err.Error())
@@ -98,14 +109,14 @@ func (h *LogHandler) ClearDownloadLogs(w http.ResponseWriter, r *http.Request) {
 // POST /api/v1/admin/logs/sync/clear
 func (h *LogHandler) ClearSyncLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var req struct {
 		KeepDays int `json:"keep_days"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = DecodeJSON(w, r, &req)
 
 	if err := h.logSvc.ClearSyncLogs(req.KeepDays); err != nil {
 		ServerError(w, "清理同步调度日志失败: "+err.Error())
@@ -119,14 +130,14 @@ func (h *LogHandler) ClearSyncLogs(w http.ResponseWriter, r *http.Request) {
 // POST /api/v1/admin/notify/test
 func (h *LogHandler) TestNotification(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var req struct {
 		Channel string `json:"channel"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = DecodeJSON(w, r, &req)
 	if req.Channel == "" {
 		req.Channel = "所有已配置通道"
 	}

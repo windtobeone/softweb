@@ -745,16 +745,17 @@ func (f *WingetFetcher) syncCatalogFromCloudAPI(ctx context.Context, apiURL stri
 		return fmt.Errorf("unexpected http status: %s", resp.Status)
 	}
 
-	var reader io.Reader = resp.Body
+	const maxCloudCatalogBytes = 256 << 20 // 256 MB decompression/read cap
+	var reader io.Reader = io.LimitReader(resp.Body, maxCloudCatalogBytes)
 
 	// 自动识别 Gzip 压缩流 (URL 以 .gz 结尾，或 Content-Encoding 为 gzip)
 	if strings.HasSuffix(strings.ToLower(apiURL), ".gz") || resp.Header.Get("Content-Encoding") == "gzip" {
-		gzReader, err := gzip.NewReader(resp.Body)
+		gzReader, err := gzip.NewReader(io.LimitReader(resp.Body, maxCloudCatalogBytes))
 		if err != nil {
 			return fmt.Errorf("gzip reader error: %w", err)
 		}
 		defer gzReader.Close()
-		reader = gzReader
+		reader = io.LimitReader(gzReader, maxCloudCatalogBytes)
 	}
 
 	LogProgress("⏳ [WingetFetcher] 正在解析云端 Winget 静态元数据包并批量入库...")

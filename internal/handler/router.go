@@ -1,11 +1,15 @@
 package handler
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"softweb/internal/config"
 	"softweb/internal/middleware"
@@ -129,7 +133,7 @@ func (rt *Router) Setup() http.Handler {
 		case http.MethodDelete:
 			rt.categoryHandler.Delete(w, r)
 		default:
-			BadRequest(w, "Method not allowed")
+			MethodNotAllowed(w, "GET, POST, PUT, DELETE")
 		}
 	}))
 	mux.Handle("/api/v1/admin/category/list", adminAuth(http.HandlerFunc(rt.categoryHandler.ListAdmin)))
@@ -154,7 +158,7 @@ func (rt *Router) Setup() http.Handler {
 		case http.MethodDelete:
 			rt.softwareHandler.Delete(w, r)
 		default:
-			BadRequest(w, "Method not allowed")
+			MethodNotAllowed(w, "GET, POST, PUT, DELETE")
 		}
 	})))
 
@@ -173,7 +177,7 @@ func (rt *Router) Setup() http.Handler {
 		case http.MethodDelete:
 			rt.packageHandler.Delete(w, r)
 		default:
-			BadRequest(w, "Method not allowed")
+			MethodNotAllowed(w, "GET, PUT, DELETE")
 		}
 	})))
 
@@ -191,7 +195,7 @@ func (rt *Router) Setup() http.Handler {
 		case http.MethodDelete:
 			rt.noticeHandler.Delete(w, r)
 		default:
-			BadRequest(w, "Method not allowed")
+			MethodNotAllowed(w, "GET, POST, PUT, DELETE")
 		}
 	})))
 
@@ -226,7 +230,7 @@ func (rt *Router) Setup() http.Handler {
 			case http.MethodPut, http.MethodPost:
 				rt.configHandler.UpdateConfig(w, r)
 			default:
-				BadRequest(w, "Method not allowed")
+				MethodNotAllowed(w, "GET, PUT, POST")
 			}
 		})))
 	}
@@ -240,9 +244,30 @@ func (rt *Router) Setup() http.Handler {
 		mux.Handle("/api/v1/admin/notify/test", adminAuth(http.HandlerFunc(rt.logHandler.TestNotification)))
 	}
 
-	// 4. Static Web Pages & Assets from embedded FS
+	// 4. Static Web Pages & Assets from embedded FS (with ETag/304 & split cache policy)
 	if rt.webFS != nil {
+		var etagMu sync.RWMutex
+		staticETags := make(map[string]string)
+		getETag := func(path string, data []byte) string {
+			etagMu.RLock()
+			if tag, ok := staticETags[path]; ok {
+				etagMu.RUnlock()
+				return tag
+			}
+			etagMu.RUnlock()
+			sum := sha256.Sum256(data)
+			tag := fmt.Sprintf(`"%s"`, hex.EncodeToString(sum[:16]))
+			etagMu.Lock()
+			staticETags[path] = tag
+			etagMu.Unlock()
+			return tag
+		}
+
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				MethodNotAllowed(w, "GET, HEAD")
+				return
+			}
 			path := strings.TrimPrefix(r.URL.Path, "/")
 			if path == "" || path == "index.html" || path == "index" {
 				path = "index.html"
@@ -271,7 +296,8 @@ func (rt *Router) Setup() http.Handler {
 			// 仅在显式开发模式环境变量 SOFTWEB_DEV_WEB_DIR=true 下允许本地磁盘 web/ 覆盖，生产环境严格仅读 embed.FS
 			var data []byte
 			var err error
-			if strings.EqualFold(os.Getenv("SOFTWEB_DEV_WEB_DIR"), "true") {
+			devMode := strings.EqualFold(os.Getenv("SOFTWEB_DEV_WEB_DIR"), "true")
+			if devMode {
 				diskPath := filepath.Join("web", filepath.FromSlash(path))
 				if config.IsPathWithinBase(diskPath, "web") {
 					if diskData, diskErr := os.ReadFile(diskPath); diskErr == nil {
@@ -287,13 +313,12 @@ func (rt *Router) Setup() http.Handler {
 				}
 			}
 
-			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-			w.Header().Set("Pragma", "no-cache")
-			w.Header().Set("Expires", "0")
-
+			isHTML := strings.HasSuffix(path, ".html")
 			switch {
-			case strings.HasSuffix(path, ".html"):
+			case isHTML:
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.Header().Set("Content-Security-Policy", middleware.DefaultHTMLCSP)
+				w.Header().Set("Cache-Control", "no-cache")
 			case strings.HasSuffix(path, ".css"):
 				w.Header().Set("Content-Type", "text/css; charset=utf-8")
 			case strings.HasSuffix(path, ".js"):
@@ -302,15 +327,38 @@ func (rt *Router) Setup() http.Handler {
 				w.Header().Set("Content-Type", "image/png")
 			case strings.HasSuffix(path, ".svg"):
 				w.Header().Set("Content-Type", "image/svg+xml")
+			case strings.HasSuffix(path, ".ico"):
+				w.Header().Set("Content-Type", "image/x-icon")
 			}
 
+			if !isHTML && !devMode {
+				etag := getETag(path, data)
+				w.Header().Set("ETag", etag)
+				if r.URL.Query().Get("v") != "" {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					w.Header().Set("Cache-Control", "public, max-age=86400")
+				}
+				if match := r.Header.Get("If-None-Match"); match != "" && (match == etag || match == "*") {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			} else if devMode && !isHTML {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
+
+			if r.Method == http.MethodHead {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
 			_, _ = w.Write(data)
 		})
 	}
 
-	// Apply global middlewares in order: Logger -> IPFilter -> Mux
+	// Apply global middlewares in order: Logger -> SecurityHeaders -> IPFilter -> Mux
 	var handler http.Handler = mux
 	handler = rt.ipFilter.Middleware(handler)
+	handler = middleware.SecurityHeaders(handler)
 	handler = middleware.Logger(handler)
 
 	return handler

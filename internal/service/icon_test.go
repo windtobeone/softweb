@@ -68,8 +68,8 @@ func TestDetectValidImageExt(t *testing.T) {
 	if ext, ok := DetectValidImageExt([]byte{0x00, 0x00, 0x01, 0x00, 0x01, 0x00}, ""); !ok || ext != ".ico" {
 		t.Fatalf("expected valid .ico, got (%q, %v)", ext, ok)
 	}
-	if ext, ok := DetectValidImageExt([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>`), ""); !ok || ext != ".svg" {
-		t.Fatalf("expected valid safe .svg, got (%q, %v)", ext, ok)
+	if _, ok := DetectValidImageExt([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>`), ""); ok {
+		t.Fatalf("expected svg to be rejected for XSS/XXE safety")
 	}
 	if _, ok := DetectValidImageExt([]byte(`<svg><script>alert(1)</script></svg>`), ""); ok {
 		t.Fatalf("expected unsafe script svg to be rejected")

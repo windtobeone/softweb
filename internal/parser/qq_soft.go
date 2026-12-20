@@ -173,7 +173,7 @@ func (p *QQSoftParser) findBestCategory(softwareName string) (int64, string) {
 	}
 
 	// 2. 默认分类
-	err = p.db.QueryRow("SELECT id, name FROM tool_category WHERE status = 1 ORDER BY sort_order ASC, id ASC LIMIT 1").Scan(&catID, &catName)
+	err = p.db.QueryRow("SELECT id, name FROM tool_category WHERE status = 1 ORDER BY sort ASC, id ASC LIMIT 1").Scan(&catID, &catName)
 	if err == nil && catID > 0 {
 		return catID, catName
 	}

@@ -80,11 +80,13 @@ func (b *busImpl) PublishAsync(ctx context.Context, event Event) {
 		return
 	}
 	handlers := b.getHandlers(event.Type)
+	if len(handlers) > 0 {
+		b.wg.Add(len(handlers))
+	}
 	b.mu.RUnlock()
 
 	for _, h := range handlers {
 		handler := h
-		b.wg.Add(1)
 		go func() {
 			defer b.wg.Done()
 			b.workerPool <- struct{}{}

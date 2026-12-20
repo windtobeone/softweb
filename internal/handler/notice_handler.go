@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -41,7 +40,7 @@ type CreateNoticeReq struct {
 
 func (h *NoticeHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req CreateNoticeReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := DecodeJSON(w, r, &req); err != nil {
 		BadRequest(w, "无效的请求参数")
 		return
 	}
@@ -69,7 +68,7 @@ type UpdateNoticeReq struct {
 
 func (h *NoticeHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var req UpdateNoticeReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := DecodeJSON(w, r, &req); err != nil {
 		BadRequest(w, "无效的请求参数")
 		return
 	}

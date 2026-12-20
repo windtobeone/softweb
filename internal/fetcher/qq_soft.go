@@ -284,7 +284,7 @@ func (f *QQSoftFetcher) getLiveSoftwareDetail(pureID string, retry int) (dlURL, 
 			continue
 		}
 
-		bodyBytes, err := io.ReadAll(resp.Body)
+		bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 		resp.Body.Close()
 		if err != nil {
 			continue
@@ -339,7 +339,7 @@ func (f *QQSoftFetcher) fetchCategoryPage(ctx context.Context, cid int, offset, 
 			continue
 		}
 
-		bodyBytes, err := io.ReadAll(resp.Body)
+		bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 		resp.Body.Close()
 		if err != nil {
 			time.Sleep(time.Duration(800+rand.Intn(800)) * time.Millisecond)

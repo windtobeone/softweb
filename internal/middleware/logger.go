@@ -9,12 +9,29 @@ import (
 
 type responseWriter struct {
 	http.ResponseWriter
-	statusCode int
+	statusCode  int
+	wroteHeader bool
 }
 
 func (rw *responseWriter) WriteHeader(code int) {
-	rw.statusCode = code
+	if !rw.wroteHeader {
+		rw.statusCode = code
+		rw.wroteHeader = true
+	}
 	rw.ResponseWriter.WriteHeader(code)
+}
+
+func (rw *responseWriter) Write(b []byte) (int, error) {
+	if !rw.wroteHeader {
+		rw.statusCode = http.StatusOK
+		rw.wroteHeader = true
+	}
+	return rw.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController access the underlying ResponseWriter for deadline control.
+func (rw *responseWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
 }
 
 func Logger(next http.Handler) http.Handler {
@@ -25,7 +42,11 @@ func Logger(next http.Handler) http.Handler {
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Printf("[PANIC RECOVER] %v\n%s", rec, debug.Stack())
-				http.Error(w, `{"code":500,"msg":"Internal Server Error","data":null}`, http.StatusInternalServerError)
+				if !wrapped.wroteHeader {
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					wrapped.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte(`{"code":500,"msg":"Internal Server Error","data":null}`))
+				}
 			}
 			duration := time.Since(start)
 			log.Printf("[HTTP] %s %s %d %s %s", r.Method, r.URL.Path, wrapped.statusCode, duration, r.RemoteAddr)

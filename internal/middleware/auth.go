@@ -18,40 +18,68 @@ import (
 const (
 	SessionCookieName    = "softweb_session"
 	sessionPurposePrefix = "softweb-session:v1:"
+	maxDestroyedSessions = 10000
 )
 
 type SessionStore struct {
 	mu        sync.RWMutex
-	destroyed map[string]time.Time
+	destroyed map[string]time.Time // sha256(token) -> expiry
 	cfg       *config.Config
+	stopCh    chan struct{}
+	closeOnce sync.Once
 }
 
 func NewSessionStore(cfg *config.Config) *SessionStore {
 	store := &SessionStore{
 		destroyed: make(map[string]time.Time),
 		cfg:       cfg,
+		stopCh:    make(chan struct{}),
 	}
 
 	// Periodic cleanup of expired destroyed sessions
 	go func() {
 		ticker := time.NewTicker(30 * time.Minute)
-		for range ticker.C {
-			store.cleanup()
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				store.cleanup()
+			case <-store.stopCh:
+				return
+			}
 		}
 	}()
 
 	return store
 }
 
+// Close stops the background blacklist cleanup goroutine cleanly.
+func (s *SessionStore) Close() {
+	if s == nil {
+		return
+	}
+	s.closeOnce.Do(func() {
+		close(s.stopCh)
+	})
+}
+
 func (s *SessionStore) cleanup() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now()
-	for token, exp := range s.destroyed {
+	s.cleanupLocked(time.Now())
+}
+
+func (s *SessionStore) cleanupLocked(now time.Time) {
+	for tokenHash, exp := range s.destroyed {
 		if now.After(exp) {
-			delete(s.destroyed, token)
+			delete(s.destroyed, tokenHash)
 		}
 	}
+}
+
+func hashTokenKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 func (s *SessionStore) signingKey() []byte {
@@ -83,6 +111,39 @@ func (s *SessionStore) GenerateSessionToken(username string) string {
 	return fmt.Sprintf("%s:%s", payload, signature)
 }
 
+// verifySignedTokenStructure verifies HMAC signature and time window without checking revocation blacklist.
+func (s *SessionStore) verifySignedTokenStructure(token string) bool {
+	key := s.signingKey()
+	if len(key) == 0 {
+		return false
+	}
+
+	parts := strings.Split(token, ":")
+	if len(parts) != 3 {
+		return false
+	}
+	username := parts[0]
+	tsStr := parts[1]
+	sig := parts[2]
+
+	var ts int64
+	if _, err := fmt.Sscanf(tsStr, "%d", &ts); err != nil {
+		return false
+	}
+
+	tokenTime := time.Unix(ts, 0)
+	if time.Since(tokenTime) > 24*time.Hour || time.Until(tokenTime) > 10*time.Minute {
+		return false
+	}
+
+	payload := fmt.Sprintf("%s:%s", username, tsStr)
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(sessionPurposePrefix + payload))
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+
+	return hmac.Equal([]byte(sig), []byte(expectedSig))
+}
+
 func (s *SessionStore) ValidateToken(token string) bool {
 	if token == "" {
 		return false
@@ -99,45 +160,14 @@ func (s *SessionStore) ValidateToken(token string) bool {
 		return true
 	}
 
-	key := s.signingKey()
-	if len(key) == 0 {
+	if !s.verifySignedTokenStructure(token) {
 		return false
 	}
 
-	// 1. Verify token structure: username:timestamp:signature
-	parts := strings.Split(token, ":")
-	if len(parts) != 3 {
-		return false
-	}
-	username := parts[0]
-	tsStr := parts[1]
-	sig := parts[2]
-
-	var ts int64
-	_, err := fmt.Sscanf(tsStr, "%d", &ts)
-	if err != nil {
-		return false
-	}
-
-	// 2. Check 24-hour expiration window
-	tokenTime := time.Unix(ts, 0)
-	if time.Since(tokenTime) > 24*time.Hour || time.Until(tokenTime) > 10*time.Minute {
-		return false
-	}
-
-	// 3. Verify HMAC cryptographic signature
-	payload := fmt.Sprintf("%s:%s", username, tsStr)
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(sessionPurposePrefix + payload))
-	expectedSig := hex.EncodeToString(mac.Sum(nil))
-
-	if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
-		return false
-	}
-
-	// 4. Check if session was explicitly destroyed/logged out
+	// Check if session hash was explicitly destroyed/logged out
+	h := hashTokenKey(token)
 	s.mu.RLock()
-	exp, isDestroyed := s.destroyed[token]
+	exp, isDestroyed := s.destroyed[h]
 	s.mu.RUnlock()
 	if isDestroyed && time.Now().Before(exp) {
 		return false
@@ -184,14 +214,34 @@ func (s *SessionStore) IsRequestAuthenticated(r *http.Request) bool {
 	return false
 }
 
+// DestroySession revokes a cryptographically valid session token (stored as SHA-256 hash
+// with bounded capacity to prevent unauthenticated memory-exhaustion attacks).
 func (s *SessionStore) DestroySession(token string) {
-	if token == "" {
+	if token == "" || !s.verifySignedTokenStructure(token) {
 		return
 	}
+	h := hashTokenKey(token)
+	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Keep in destroyed blacklist for 24 hours until natural expiry
-	s.destroyed[token] = time.Now().Add(24 * time.Hour)
+	if len(s.destroyed) >= maxDestroyedSessions {
+		s.cleanupLocked(now)
+	}
+	if len(s.destroyed) >= maxDestroyedSessions {
+		// Evict oldest expiry to guarantee bounded memory
+		var oldestKey string
+		var oldestExp time.Time
+		for k, exp := range s.destroyed {
+			if oldestKey == "" || exp.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = exp
+			}
+		}
+		if oldestKey != "" {
+			delete(s.destroyed, oldestKey)
+		}
+	}
+	s.destroyed[h] = now.Add(24 * time.Hour)
 }
 
 func (s *SessionStore) AuthMiddleware(next http.Handler) http.Handler {

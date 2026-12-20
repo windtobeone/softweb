@@ -1,6 +1,7 @@
 package downloader
 
 import (
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -19,11 +20,34 @@ type TaskProgress struct {
 	Stage           string    `json:"stage"` // "prepare", "downloading", "verifying", "success", "failed", "paused"
 	DownloadedBytes int64     `json:"downloaded_bytes"`
 	TotalBytes      int64     `json:"total_bytes"`
+	DownloadedStr   string    `json:"downloaded_str,omitempty"`
+	TotalStr        string    `json:"total_str,omitempty"`
+	SpeedStr        string    `json:"speed_str,omitempty"`
 	Percent         float64   `json:"percent"`
 	ErrorMsg        string    `json:"error_msg,omitempty"`
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+func formatProgressBytes(bytes int64) string {
+	if bytes <= 0 {
+		return ""
+	}
+	const (
+		KB = 1024
+		MB = 1024 * KB
+		GB = 1024 * MB
+	)
+	switch {
+	case bytes >= GB:
+		return fmt.Sprintf("%.2f GB", float64(bytes)/float64(GB))
+	case bytes >= MB:
+		return fmt.Sprintf("%.1f MB", float64(bytes)/float64(MB))
+	case bytes >= KB:
+		return fmt.Sprintf("%.1f KB", float64(bytes)/float64(KB))
+	default:
+		return fmt.Sprintf("%d B", bytes)
+	}
+}
 
 type ProgressTracker struct {
 	mu          sync.RWMutex
@@ -40,13 +64,23 @@ func NewProgressTracker() *ProgressTracker {
 	}
 }
 
+func (pt *ProgressTracker) evictExpiredCanceledLocked(now time.Time) {
+	for id, ts := range pt.canceledMap {
+		if now.Sub(ts) > 5*time.Minute {
+			delete(pt.canceledMap, id)
+		}
+	}
+}
+
 func (pt *ProgressTracker) MarkCanceled(softwareID string) {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
+	now := time.Now()
 	if pt.canceledMap == nil {
 		pt.canceledMap = make(map[string]time.Time)
 	}
-	pt.canceledMap[softwareID] = time.Now()
+	pt.evictExpiredCanceledLocked(now)
+	pt.canceledMap[softwareID] = now
 	delete(pt.tasks, softwareID)
 }
 
@@ -81,32 +115,59 @@ func IsTaskCanceled(softwareID string) bool {
 }
 
 func (pt *ProgressTracker) Update(softwareID string, p *TaskProgress) {
+	if p == nil {
+		return
+	}
+	cp := *p
+	now := time.Now()
+	cp.UpdatedAt = now
+	if cp.DownloadedBytes > 0 {
+		cp.DownloadedStr = formatProgressBytes(cp.DownloadedBytes)
+	}
+	if cp.TotalBytes > 0 {
+		cp.TotalStr = formatProgressBytes(cp.TotalBytes)
+	}
+
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
-	p.UpdatedAt = time.Now()
 	if old, ok := pt.tasks[softwareID]; ok && old != nil {
-		if p.OS == "" {
-			p.OS = old.OS
+		if cp.OS == "" {
+			cp.OS = old.OS
 		}
-		if p.Arch == "" {
-			p.Arch = old.Arch
+		if cp.Arch == "" {
+			cp.Arch = old.Arch
 		}
-		if p.Source == "" {
-			p.Source = old.Source
+		if cp.Source == "" {
+			cp.Source = old.Source
 		}
-		if p.SoftwareName == "" || p.SoftwareName == p.SoftwareID {
+		if cp.SoftwareName == "" || cp.SoftwareName == cp.SoftwareID {
 			if old.SoftwareName != "" && old.SoftwareName != old.SoftwareID {
-				p.SoftwareName = old.SoftwareName
+				cp.SoftwareName = old.SoftwareName
 			}
 		}
-		if p.Version == "" {
-			p.Version = old.Version
+		if cp.Version == "" {
+			cp.Version = old.Version
 		}
-		if p.DownloadURL == "" {
-			p.DownloadURL = old.DownloadURL
+		if cp.DownloadURL == "" {
+			cp.DownloadURL = old.DownloadURL
+		}
+		if cp.Stage == "downloading" && !old.UpdatedAt.IsZero() && cp.DownloadedBytes > old.DownloadedBytes {
+			dt := now.Sub(old.UpdatedAt).Seconds()
+			if dt > 0.02 {
+				bps := int64(float64(cp.DownloadedBytes-old.DownloadedBytes) / dt)
+				if bps > 0 {
+					cp.SpeedStr = formatProgressBytes(bps) + "/s"
+				}
+			}
+		}
+		if cp.Stage == "downloading" && cp.SpeedStr == "" {
+			cp.SpeedStr = old.SpeedStr
 		}
 	}
-	pt.tasks[softwareID] = p
+	if cp.Stage != "downloading" {
+		cp.SpeedStr = ""
+	}
+	pt.tasks[softwareID] = &cp
 }
 
 func (pt *ProgressTracker) GetAll() []*TaskProgress {
@@ -114,15 +175,28 @@ func (pt *ProgressTracker) GetAll() []*TaskProgress {
 	defer pt.mu.Unlock()
 
 	now := time.Now()
+	pt.evictExpiredCanceledLocked(now)
+
 	list := make([]*TaskProgress, 0, len(pt.tasks))
-	for _, t := range pt.tasks {
+	for id, t := range pt.tasks {
+		if t == nil {
+			delete(pt.tasks, id)
+			continue
+		}
+		// Evict terminal tasks older than 24h to keep memory bounded
+		if (t.Stage == "failed" || t.Stage == "success") && !t.UpdatedAt.IsZero() && now.Sub(t.UpdatedAt) > 24*time.Hour {
+			delete(pt.tasks, id)
+			continue
+		}
 		// 🛡️ 看门狗超时熔断保护：放宽防假死阈值至 120 秒，避免误杀正常排队和海外弱网握手任务
 		if (t.Stage == "prepare" || t.Stage == "connecting") && !t.UpdatedAt.IsZero() && now.Sub(t.UpdatedAt) > 120*time.Second {
 			t.Stage = "failed"
 			t.ErrorMsg = "连接目标服务器超时 (超过 120 秒无响应，源站无响应或该软件在官方已下架)"
 			t.UpdatedAt = now
 		}
-		list = append(list, t)
+		// Return value copy so callers/JSON encoders never race with concurrent Update()
+		cp := *t
+		list = append(list, &cp)
 	}
 	return list
 }

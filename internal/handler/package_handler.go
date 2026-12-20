@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"softweb/internal/config"
 	"softweb/internal/middleware"
@@ -52,7 +52,7 @@ func NewPackageHandler(
 // 路由: GET /api/v1/admin/package/list?software_id=xxx
 func (h *PackageHandler) ListAdmin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodGet)
 		return
 	}
 
@@ -133,22 +133,36 @@ func (h *PackageHandler) Download(w http.ResponseWriter, r *http.Request) {
 		downloadFileName = fmt.Sprintf("%s_%s_%s_%s%s", pkg.SoftwareName, pkg.Version, pkg.OS, pkg.Arch, ext)
 	}
 
-	encodedFileName := url.QueryEscape(downloadFileName)
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"; filename*=UTF-8''%s", encodedFileName, encodedFileName))
+	encodedFileName := url.PathEscape(downloadFileName)
+	asciiFallback := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, downloadFileName)
+	if asciiFallback == "" {
+		asciiFallback = "package.bin"
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"; filename*=UTF-8''%s", asciiFallback, encodedFileName))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("X-Content-SHA256", pkg.SHA256)
+	if pkg.SHA256 != "" {
+		w.Header().Set("X-Content-SHA256", pkg.SHA256)
+		// 局域网极速分发与协商缓存加速: 仅在存在有效 SHA256 时设置强 ETag
+		etag := fmt.Sprintf(`"%s"`, pkg.SHA256)
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
 
-	// 局域网极速分发与协商缓存加速: 使用 SHA256 唯一指纹作为 ETag，并启用 7 天强缓存
-	etag := fmt.Sprintf(`"%s"`, pkg.SHA256)
-	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
-
-	// 客户端条件请求命中 (If-None-Match) 时直接返回 304 Not Modified，不重复计次
-	if match := r.Header.Get("If-None-Match"); match != "" && (match == etag || match == "*") {
-		w.WriteHeader(http.StatusNotModified)
-		return
+		// 客户端条件请求命中 (If-None-Match) 时直接返回 304 Not Modified，不重复计次
+		if match := r.Header.Get("If-None-Match"); match != "" && (match == etag || match == "*") {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 	}
+
+	// 放宽流式大文件下载写入截止时间
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
 
 	// 仅对 GET 完整请求或 Range 起始分片 (bytes=0-) 计次，防止 HEAD/304/多线程分片重复放大下载统计
 	if shouldCountDownload(r) {
@@ -176,18 +190,32 @@ func shouldCountDownload(r *http.Request) bool {
 // Upload handles streaming file upload and package creation
 func (h *PackageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
-	maxUploadBytes := h.cfg.Storage.MaxUploadSizeMB * 1024 * 1024
+	h.cfg.RLock()
+	maxUploadMB := h.cfg.Storage.MaxUploadSizeMB
+	h.cfg.RUnlock()
+	if maxUploadMB <= 0 {
+		maxUploadMB = 4096
+	}
+	maxUploadBytes := maxUploadMB * 1024 * 1024
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Time{})
 
 	// 32MB in-memory buffer, rest streamed to temporary files on disk
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		BadRequest(w, "解析上传文件失败或文件超过大小限制: "+err.Error())
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 
 	softwareIDStr := strings.TrimSpace(r.FormValue("software_id"))
 	var softwareID int64
@@ -282,8 +310,12 @@ func (h *PackageHandler) List(w http.ResponseWriter, r *http.Request) {
 	Success(w, list)
 }
 
-// CheckFile checks local file integrity
+// CheckFile checks local file integrity (state-mutating operation, POST only)
 func (h *PackageHandler) CheckFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		MethodNotAllowed(w, http.MethodPost)
+		return
+	}
 	pkgIDStr := r.URL.Query().Get("id")
 	if pkgIDStr != "" {
 		pkgID, err := strconv.ParseInt(pkgIDStr, 10, 64)
@@ -329,7 +361,7 @@ type UpdatePackageReq struct {
 
 func (h *PackageHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var req UpdatePackageReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := DecodeJSON(w, r, &req); err != nil {
 		BadRequest(w, "无效的请求参数")
 		return
 	}
@@ -398,12 +430,12 @@ type ScannedCandidate struct {
 
 func (h *PackageHandler) ScanLocal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var req ScanLocalRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = DecodeJSON(w, r, &req)
 
 	files, err := h.storageService.ScanDirectory(req.Path)
 	if err != nil {
@@ -488,12 +520,12 @@ type BatchImportLocalReq struct {
 
 func (h *PackageHandler) ImportLocal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var req BatchImportLocalReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Items) == 0 {
+	if err := DecodeJSON(w, r, &req); err != nil || len(req.Items) == 0 {
 		BadRequest(w, "请至少选择一个待导入的文件")
 		return
 	}

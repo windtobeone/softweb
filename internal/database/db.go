@@ -30,16 +30,16 @@ func InitDB(cfg *config.Config) (*DB, error) {
 		return nil, fmt.Errorf("failed to create db directory: %w", err)
 	}
 
-	// SQLite connection string with WAL mode and busy timeout for high concurrency
-	dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)", cfg.Storage.DBPath)
+	// SQLite connection string with WAL mode, IMMEDIATE write locks, and generous busy timeout
+	dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(15000)&_pragma=foreign_keys(ON)&_txlock=immediate", cfg.Storage.DBPath)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
 	}
 
-	// Configure pool
-	db.SetMaxOpenConns(25)
-	db.SetMaxIdleConns(5)
+	// Single open connection serializes writes cleanly in pure-Go SQLite without SQLITE_BUSY storms
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
 
 	if err := db.Ping(); err != nil {
 		return nil, fmt.Errorf("failed to ping database: %w", err)
@@ -151,28 +151,38 @@ func (d *DB) initFTS5() {
 
 	if ftsCount != catalogCount || ftsCount == 0 {
 		log.Printf("[DB] 开始初始化并同步 FTS5 全文检索引擎 (现有: %d / 需同步: %d)...", ftsCount, catalogCount)
-		_, _ = d.Exec("DELETE FROM tool_sync_catalog_fts")
+		type ftsRow struct {
+			id   string
+			name string
+			norm string
+		}
+		var collected []ftsRow
 		rows, err := d.Query("SELECT id, name, COALESCE(norm_names, '') FROM tool_sync_catalog")
 		if err == nil {
-			defer rows.Close()
-			tx, err := d.Begin()
-			if err == nil {
-				stmt, err := tx.Prepare("INSERT INTO tool_sync_catalog_fts (id, name, pinyin_initials, pinyin_full) VALUES (?, ?, ?, ?)")
-				if err == nil {
-					for rows.Next() {
-						var id, name, norm string
-						rows.Scan(&id, &name, &norm)
-						if norm == "" {
-							norm = pinyin.GenerateIndex(name)
-						}
-						_, _ = stmt.Exec(id, name, norm, strings.ToLower(name))
-					}
-					stmt.Close()
+			for rows.Next() {
+				var r ftsRow
+				if scanErr := rows.Scan(&r.id, &r.name, &r.norm); scanErr == nil {
+					collected = append(collected, r)
 				}
-				_ = tx.Commit()
 			}
+			_ = rows.Close()
 		}
-		log.Printf("[DB] FTS5 全文检索引擎初始化完毕，共索引 %d 款软件！", catalogCount)
+
+		if tx, txErr := d.Begin(); txErr == nil {
+			_, _ = tx.Exec("DELETE FROM tool_sync_catalog_fts")
+			if stmt, prepErr := tx.Prepare("INSERT INTO tool_sync_catalog_fts (id, name, pinyin_initials, pinyin_full) VALUES (?, ?, ?, ?)"); prepErr == nil {
+				for _, r := range collected {
+					norm := r.norm
+					if norm == "" {
+						norm = pinyin.GenerateIndex(r.name)
+					}
+					_, _ = stmt.Exec(r.id, r.name, norm, strings.ToLower(r.name))
+				}
+				_ = stmt.Close()
+			}
+			_ = tx.Commit()
+		}
+		log.Printf("[DB] FTS5 全文检索引擎初始化完毕，共索引 %d 款软件！", len(collected))
 	}
 }
 

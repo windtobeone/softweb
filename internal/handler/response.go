@@ -5,6 +5,8 @@ import (
 	"net/http"
 )
 
+const MaxJSONBodyBytes = 2 << 20 // 2 MB cap for JSON API request payloads
+
 type APIResponse struct {
 	Code int         `json:"code"`
 	Msg  string      `json:"msg"`
@@ -21,16 +23,17 @@ func JSONResponse(w http.ResponseWriter, httpStatus int, code int, msg string, d
 	})
 }
 
+func DecodeJSON(w http.ResponseWriter, r *http.Request, dst interface{}) error {
+	r.Body = http.MaxBytesReader(w, r.Body, MaxJSONBodyBytes)
+	return json.NewDecoder(r.Body).Decode(dst)
+}
+
 func Success(w http.ResponseWriter, data interface{}) {
 	JSONResponse(w, http.StatusOK, 200, "success", data)
 }
 
 func SuccessMsg(w http.ResponseWriter, msg string, data interface{}) {
 	JSONResponse(w, http.StatusOK, 200, msg, data)
-}
-
-func Error(w http.ResponseWriter, code int, msg string) {
-	JSONResponse(w, http.StatusOK, code, msg, nil)
 }
 
 func BadRequest(w http.ResponseWriter, msg string) {
@@ -43,6 +46,13 @@ func Unauthorized(w http.ResponseWriter, msg string) {
 
 func NotFound(w http.ResponseWriter, msg string) {
 	JSONResponse(w, http.StatusNotFound, 404, msg, nil)
+}
+
+func MethodNotAllowed(w http.ResponseWriter, allow string) {
+	if allow != "" {
+		w.Header().Set("Allow", allow)
+	}
+	JSONResponse(w, http.StatusMethodNotAllowed, 405, "Method not allowed", nil)
 }
 
 func ServerError(w http.ResponseWriter, msg string) {

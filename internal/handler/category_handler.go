@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -42,7 +41,7 @@ type CreateCategoryReq struct {
 
 func (h *CategoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req CreateCategoryReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := DecodeJSON(w, r, &req); err != nil {
 		BadRequest(w, "无效的请求参数")
 		return
 	}
@@ -71,7 +70,7 @@ type UpdateCategoryReq struct {
 
 func (h *CategoryHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var req UpdateCategoryReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := DecodeJSON(w, r, &req); err != nil {
 		BadRequest(w, "无效的请求参数")
 		return
 	}

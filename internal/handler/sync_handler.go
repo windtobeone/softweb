@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -100,8 +99,9 @@ func NewSyncHandler(cfg *config.Config, db *database.DB, syncSvc *service.SyncSe
 // IngestPackage 处理 soft-sync 发送的实时入库 Webhook 请求
 // 路由: POST /api/v1/internal/package/ingest
 func (h *SyncHandler) IngestPackage(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
@@ -115,9 +115,9 @@ func (h *SyncHandler) IngestPackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. 解析 Payload
+	// 2. 解析 Payload (限流 2MB)
 	var req service.IngestPackageRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := DecodeJSON(w, r, &req); err != nil {
 		BadRequest(w, "invalid json payload: "+err.Error())
 		return
 	}
@@ -146,6 +146,7 @@ func (h *SyncHandler) ListCatalog(w http.ResponseWriter, r *http.Request) {
 	sourceFilter := strings.TrimSpace(q.Get("source"))
 	page, _ := strconv.Atoi(q.Get("page"))
 	pageSize, _ := strconv.Atoi(q.Get("page_size"))
+	page, pageSize = normalizePagination(page, pageSize, 20)
 
 	list, total, err := h.syncSvc.ListCatalog(keyword, osFilter, sourceFilter, page, pageSize)
 	if err != nil {
@@ -164,8 +165,9 @@ func (h *SyncHandler) ListCatalog(w http.ResponseWriter, r *http.Request) {
 // Subscribe 开启订阅
 // 路由: POST /api/v1/admin/sync/subscribe
 func (h *SyncHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
@@ -174,7 +176,7 @@ func (h *SyncHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 		CategoryID   int64  `json:"category_id"`
 		KeepVersions int    `json:"keep_versions"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := DecodeJSON(w, r, &body); err != nil {
 		BadRequest(w, "invalid json: "+err.Error())
 		return
 	}
@@ -190,15 +192,16 @@ func (h *SyncHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 // Unsubscribe 取消订阅
 // 路由: POST /api/v1/admin/sync/unsubscribe
 func (h *SyncHandler) Unsubscribe(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var body struct {
 		SoftwareID string `json:"software_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := DecodeJSON(w, r, &body); err != nil {
 		BadRequest(w, "invalid json: "+err.Error())
 		return
 	}
@@ -231,8 +234,9 @@ func (h *SyncHandler) ListSubscriptions(w http.ResponseWriter, r *http.Request) 
 // TriggerSync 手动触发一轮同步任务
 // 路由: POST /api/v1/admin/sync/trigger
 func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
@@ -244,7 +248,7 @@ func (h *SyncHandler) TriggerSync(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		TargetSoftwareIDs []string `json:"target_software_ids"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	_ = DecodeJSON(w, r, &body)
 
 	// 校验全部目标软件所属的数据源是否已在系统配置中开启（覆盖全部 5 大数据源，防止禁用源在 GlobalProgress 永久卡死在 prepare）
 	type resolvedTarget struct {
@@ -368,15 +372,16 @@ func (h *SyncHandler) GetProgress(w http.ResponseWriter, r *http.Request) {
 // PauseSync 暂停指定软件下载
 // 路由: POST /api/v1/admin/sync/pause
 func (h *SyncHandler) PauseSync(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var body struct {
 		SoftwareID string `json:"software_id"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	_ = DecodeJSON(w, r, &body)
 	if body.SoftwareID == "" {
 		BadRequest(w, "software_id is required")
 		return
@@ -393,15 +398,16 @@ func (h *SyncHandler) PauseSync(w http.ResponseWriter, r *http.Request) {
 // ResumeSync 恢复已暂停或中断的软件下载
 // 路由: POST /api/v1/admin/sync/resume
 func (h *SyncHandler) ResumeSync(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var body struct {
 		SoftwareID string `json:"software_id"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	_ = DecodeJSON(w, r, &body)
 	if body.SoftwareID == "" {
 		BadRequest(w, "software_id is required")
 		return
@@ -449,15 +455,16 @@ func (h *SyncHandler) ResumeSync(w http.ResponseWriter, r *http.Request) {
 // CancelSync 取消软件下载并清除未完成的临时文件
 // 路由: POST /api/v1/admin/sync/cancel
 func (h *SyncHandler) CancelSync(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
 	var body struct {
 		SoftwareID string `json:"software_id"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	_ = DecodeJSON(w, r, &body)
 	if body.SoftwareID == "" {
 		BadRequest(w, "software_id is required")
 		return
@@ -497,8 +504,9 @@ func (h *SyncHandler) isSourceEnabled(name string) bool {
 // RefreshCatalog Web 后台触发全量、单源或多源自由组合大盘元数据同步
 // 路由: POST /api/v1/admin/sync/catalog/refresh
 func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
@@ -506,7 +514,7 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 		Source  string   `json:"source"`
 		Sources []string `json:"sources"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = DecodeJSON(w, r, &req)
 
 	var selectedSources []string
 	if len(req.Sources) > 0 {
@@ -712,8 +720,9 @@ func (h *SyncHandler) RefreshCatalog(w http.ResponseWriter, r *http.Request) {
 // ClearCatalogLogs 清空大盘实时控制台日志
 // 路由: POST /api/v1/admin/sync/catalog/clear
 func (h *SyncHandler) ClearCatalogLogs(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅允许 POST
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 	h.tracker.Clear()

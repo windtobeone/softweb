@@ -33,6 +33,12 @@ type activeDownload struct {
 	isCanceled  bool
 }
 
+func (a *activeDownload) flags() (paused, canceled bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.isPaused, a.isCanceled
+}
+
 type dynamicSemaphore struct {
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -672,7 +678,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	// 2. 发起 HTTP 下载 (支持 Range 断点续传与防盗链 Referer)
 	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, task.DownloadURL, nil)
 	if err != nil {
-		if act.isPaused || act.isCanceled {
+		if paused, canceled := act.flags(); paused || canceled {
 			return
 		}
 		d.emitFailed(ctx, task, "download_request", err.Error())
@@ -688,7 +694,8 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 
 	resp, err := d.client.Do(req)
 	if err != nil {
-		if act.isPaused {
+		paused, canceled := act.flags()
+		if paused {
 			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s]", task.SoftwareName, task.Version)
 			var currentPct float64 = 0
 			var totBytes int64 = existingBytes
@@ -711,14 +718,14 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 			})
 			return
 		}
-		if act.isCanceled {
+		if canceled {
 			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
 			_ = os.Remove(tmpFilePath)
 			GlobalProgress.Clear(task.SoftwareID)
 			return
 		}
-		errMsg := fmt.Sprintf("连接官网下载直链失败: %v", err)
-		log.Printf("[Downloader] ❌ 下载请求失败 [%s %s]: %v", task.SoftwareName, task.Version, err)
+		errMsg := fmt.Sprintf("连接官网下载直链失败: %s", netutil.SanitizeError(err))
+		log.Printf("[Downloader] ❌ 下载请求失败 [%s %s]: %s", task.SoftwareName, task.Version, netutil.SanitizeError(err))
 		d.emitFailed(ctx, task, "download_network", errMsg)
 		return
 	}
@@ -756,7 +763,10 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		d.setDownloadHeaders(req2, task.DownloadURL, task.SoftwareID)
 		resp2, err2 := d.client.Do(req2)
 		if err2 != nil || resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
-			if act.isPaused || act.isCanceled {
+			if resp2 != nil {
+				resp2.Body.Close()
+			}
+			if paused, canceled := act.flags(); paused || canceled {
 				return
 			}
 			d.emitFailed(ctx, task, "download_http", fmt.Sprintf("status: %s after 416 retry", resp.Status))
@@ -831,7 +841,8 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	outFile.Close()
 
 	if err != nil {
-		if act.isPaused {
+		paused, canceled := act.flags()
+		if paused {
 			currentSaved := existingBytes + copiedStreamBytes
 			var pct float64
 			if totalBytes > 0 {
@@ -850,7 +861,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 			})
 			return
 		}
-		if act.isCanceled {
+		if canceled {
 			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
 			_ = os.Remove(tmpFilePath)
 			GlobalProgress.Clear(task.SoftwareID)

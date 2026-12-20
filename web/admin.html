@@ -1483,10 +1483,9 @@
                 <label class="form-label font-bold text-sm mb-2">指定测试目标渠道</label>
                 <div class="flex items-center gap-3 flex-wrap">
                   <select id="notifyTestChannelSelect" class="form-select" style="min-width: 300px; max-width: 450px;">
-                    <option value="全部已启用通道">📢 全部已启用通道 (企业微信 / 钉钉 / 飞书 / 邮件)</option>
+                    <option value="全部已启用通道">📢 全部已启用通道 (企业微信 / 钉钉 / 邮件)</option>
                     <option value="企业微信机器人 (WeCom)">💬 企业微信群机器人</option>
                     <option value="钉钉群机器人 (DingTalk)">💬 钉钉群机器人</option>
-                    <option value="飞书群机器人 (FeiShu)">💬 飞书群机器人</option>
                     <option value="SMTP 邮件通知 (Email)">📧 SMTP 邮件通知</option>
                   </select>
                   <button type="button" class="btn btn-primary" id="sendNotifyTestBtn" onclick="triggerNotificationTest()">
@@ -2300,13 +2299,13 @@
         </div>
 
         <div>
-          <label class="form-label">新密码 * (不少于5位)</label>
-          <input type="password" id="cpNewPass" class="form-input" required minlength="5" placeholder="请输入新密码">
+          <label class="form-label">新密码 * (不少于10位)</label>
+          <input type="password" id="cpNewPass" class="form-input" required minlength="10" placeholder="请输入至少 10 位新密码">
         </div>
 
         <div>
           <label class="form-label">确认新密码 *</label>
-          <input type="password" id="cpConfirmPass" class="form-input" required minlength="5" placeholder="请再次输入新密码">
+          <input type="password" id="cpConfirmPass" class="form-input" required minlength="10" placeholder="请再次输入新密码">
         </div>
 
         <div class="flex justify-end gap-3 mt-4">
@@ -4002,7 +4001,7 @@
 
     async function checkSinglePackageFile(id) {
       try {
-        const res = await fetchAPI(`/api/v1/package/check-file?id=${id}`);
+        const res = await fetchAPI(`/api/v1/package/check-file?id=${encodeURIComponent(id)}`, { method: 'POST' });
         showToast(`检测完成: ${res.data.status_text}`, res.data.file_status === 1 ? 'success' : 'warning');
         await loadAdminPackages();
       } catch (err) {
@@ -4303,7 +4302,7 @@
       statusText.innerText = '正在遍历磁盘并计算 SHA256 哈希校验...';
 
       try {
-        const res = await fetchAPI('/api/v1/package/check-file');
+        const res = await fetchAPI('/api/v1/package/check-file', { method: 'POST' });
         const d = res.data;
         document.getElementById('healthTotal').innerText = d.total;
         document.getElementById('healthNormal').innerText = d.normal;
@@ -6388,24 +6387,28 @@
         const emailEl = document.getElementById('notifyStatEmail');
 
         if (wecomEl) {
-          if (c?.notify?.wecom_webhook) {
+          if (c?.notify?.wecom_configured || c?.notify?.wecom_webhook) {
             wecomEl.innerHTML = '<span class="badge badge-success">🟢 已配置 Webhook</span>';
           } else {
             wecomEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未配置</span>';
           }
         }
         if (dingtalkEl) {
-          if (c?.notify?.dingtalk_webhook) {
+          if (c?.notify?.dingtalk_configured || c?.notify?.dingtalk_webhook) {
             dingtalkEl.innerHTML = '<span class="badge badge-success">🟢 已配置 Webhook</span>';
           } else {
             dingtalkEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未配置</span>';
           }
         }
         if (feishuEl) {
-          feishuEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未启用</span>';
+          feishuEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 暂不支持</span>';
         }
         if (emailEl) {
-          emailEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未配置 SMTP</span>';
+          if (c?.notify?.email_enabled) {
+            emailEl.innerHTML = '<span class="badge badge-success">🟢 已启用 SMTP</span>';
+          } else {
+            emailEl.innerHTML = '<span class="badge" style="background:rgba(255,255,255,0.08);color:#94a3b8;">⚪ 未配置 SMTP</span>';
+          }
         }
       } catch (err) {
         console.warn('Failed to load notify status:', err);

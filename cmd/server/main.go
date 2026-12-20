@@ -37,10 +37,11 @@ type program struct {
 	port       int
 	host       string
 
-	server *http.Server
-	sch    *scheduler.Scheduler
-	db     *database.DB
-	eb     bus.EventBus
+	server   *http.Server
+	sch      *scheduler.Scheduler
+	db       *database.DB
+	eb       bus.EventBus
+	sessions *middleware.SessionStore
 }
 
 func (p *program) Start(s service.Service) error {
@@ -52,6 +53,9 @@ func (p *program) Stop(s service.Service) error {
 	log.Println("[Server] Shutting down SoftWeb server...")
 	if p.sch != nil {
 		p.sch.Stop()
+	}
+	if p.sessions != nil {
+		p.sessions.Close()
 	}
 	if p.server != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -184,9 +188,10 @@ func (p *program) run() {
 	// 5. Initialize Middlewares & Handlers
 	ipFilter := middleware.NewIPFilter(cfg)
 	sessionStore := middleware.NewSessionStore(cfg)
+	p.sessions = sessionStore
 	logSvc := svc.NewLogService(db, cfg, notifier)
 
-	authHandler := handler.NewAuthHandler(cfg, sessionStore)
+	authHandler := handler.NewAuthHandler(cfg, sessionStore, ipFilter)
 	categoryHandler := handler.NewCategoryHandler(categorySvc)
 	softwareHandler := handler.NewSoftwareHandler(softwareSvc, storageSvc)
 	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter, sessionStore)
@@ -215,11 +220,11 @@ func (p *program) run() {
 
 	serverAddr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	p.server = &http.Server{
-		Addr:         serverAddr,
-		Handler:      router.Setup(),
-		ReadTimeout:  30 * time.Minute, // Allow large streaming uploads
-		WriteTimeout: 30 * time.Minute, // Allow large streaming downloads
-		IdleTimeout:  120 * time.Second,
+		Addr:              serverAddr,
+		Handler:           router.Setup(),
+		ReadHeaderTimeout: 10 * time.Second, // Prevent Slowloris header-drip DoS
+		MaxHeaderBytes:    1 << 20,          // 1 MB header cap
+		IdleTimeout:       120 * time.Second,
 	}
 
 	log.Printf("[Server] SoftWeb listening on http://%s (LAN Distribution Hub Ready)", serverAddr)

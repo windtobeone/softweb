@@ -21,15 +21,17 @@ type batchState struct {
 }
 
 type Coordinator struct {
-	mu      sync.Mutex
-	eb      bus.EventBus
-	batches map[string]*batchState
+	mu               sync.Mutex
+	eb               bus.EventBus
+	batches          map[string]*batchState
+	completedBatches map[string]time.Time
 }
 
 func NewCoordinator(eb bus.EventBus) *Coordinator {
 	c := &Coordinator{
-		eb:      eb,
-		batches: make(map[string]*batchState),
+		eb:               eb,
+		batches:          make(map[string]*batchState),
+		completedBatches: make(map[string]time.Time),
 	}
 
 	if eb != nil {
@@ -41,6 +43,22 @@ func NewCoordinator(eb bus.EventBus) *Coordinator {
 	}
 
 	return c
+}
+
+func (c *Coordinator) pruneCompletedLocked(now time.Time) {
+	for id, ts := range c.completedBatches {
+		if now.Sub(ts) > 1*time.Hour {
+			delete(c.completedBatches, id)
+		}
+	}
+}
+
+func (c *Coordinator) isBatchCompletedLocked(batchID string) bool {
+	if batchID == "" || batchID == "default" {
+		return false
+	}
+	_, done := c.completedBatches[batchID]
+	return done
 }
 
 func (c *Coordinator) getOrCreateBatch(batchID string) *batchState {
@@ -72,6 +90,7 @@ func (c *Coordinator) handleSyncStart(ctx context.Context, event bus.Event) erro
 	if batchID == "" {
 		batchID = "default"
 	}
+	delete(c.completedBatches, batchID)
 
 	bs := c.getOrCreateBatch(batchID)
 	bs.awaitDispatchDone = awaitDispatch
@@ -106,6 +125,10 @@ func (c *Coordinator) handleSyncDispatchDone(ctx context.Context, event bus.Even
 	}
 
 	c.mu.Lock()
+	if c.isBatchCompletedLocked(batchID) {
+		c.mu.Unlock()
+		return nil
+	}
 	bs := c.getOrCreateBatch(batchID)
 	bs.dispatchDone = true
 	c.mu.Unlock()
@@ -126,6 +149,9 @@ func (c *Coordinator) handleTaskReady(ctx context.Context, event bus.Event) erro
 	if batchID == "" {
 		batchID = "default"
 	}
+	if c.isBatchCompletedLocked(batchID) {
+		return nil
+	}
 
 	bs := c.getOrCreateBatch(batchID)
 	bs.totalTasks++
@@ -143,7 +169,6 @@ func (c *Coordinator) handleTaskReady(ctx context.Context, event bus.Event) erro
 }
 
 func (c *Coordinator) handleTaskSucceed(ctx context.Context, event bus.Event) error {
-	c.mu.Lock()
 	payload, _ := event.Payload.(*bus.DownloadSuccessPayload)
 	batchID := ""
 	if payload != nil {
@@ -153,6 +178,11 @@ func (c *Coordinator) handleTaskSucceed(ctx context.Context, event bus.Event) er
 		batchID = "default"
 	}
 
+	c.mu.Lock()
+	if c.isBatchCompletedLocked(batchID) {
+		c.mu.Unlock()
+		return nil
+	}
 	bs := c.getOrCreateBatch(batchID)
 	bs.succeedTasks++
 	c.mu.Unlock()
@@ -162,7 +192,6 @@ func (c *Coordinator) handleTaskSucceed(ctx context.Context, event bus.Event) er
 }
 
 func (c *Coordinator) handleTaskFailed(ctx context.Context, event bus.Event) error {
-	c.mu.Lock()
 	payload, _ := event.Payload.(*bus.DownloadFailedPayload)
 	batchID := ""
 	if payload != nil {
@@ -172,6 +201,11 @@ func (c *Coordinator) handleTaskFailed(ctx context.Context, event bus.Event) err
 		batchID = "default"
 	}
 
+	c.mu.Lock()
+	if c.isBatchCompletedLocked(batchID) {
+		c.mu.Unlock()
+		return nil
+	}
 	bs := c.getOrCreateBatch(batchID)
 	bs.failedTasks++
 	c.mu.Unlock()
@@ -182,10 +216,9 @@ func (c *Coordinator) handleTaskFailed(ctx context.Context, event bus.Event) err
 
 func (c *Coordinator) checkAndEmitDone(ctx context.Context, batchID string, force bool) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	bs, exists := c.batches[batchID]
 	if !exists || bs == nil {
+		c.mu.Unlock()
 		return
 	}
 
@@ -197,29 +230,41 @@ func (c *Coordinator) checkAndEmitDone(ctx context.Context, batchID string, forc
 			done = bs.totalTasks > 0 && (bs.succeedTasks+bs.failedTasks) >= bs.totalTasks
 		}
 	}
-	if done {
-		if bs.timer != nil {
-			bs.timer.Stop()
-			bs.timer = nil
-		}
+	if !done {
+		c.mu.Unlock()
+		return
+	}
 
-		duration := time.Since(bs.startTime)
-		payload := &bus.SyncDonePayload{
-			BatchID:      bs.batchID,
-			StartTime:    bs.startTime,
-			EndTime:      time.Now(),
-			Duration:     duration,
-			TotalTasks:   bs.totalTasks,
-			SucceedTasks: bs.succeedTasks,
-			FailedTasks:  bs.failedTasks,
-		}
+	if bs.timer != nil {
+		bs.timer.Stop()
+		bs.timer = nil
+	}
 
-		delete(c.batches, batchID)
+	now := time.Now()
+	duration := now.Sub(bs.startTime)
+	payload := &bus.SyncDonePayload{
+		BatchID:      bs.batchID,
+		StartTime:    bs.startTime,
+		EndTime:      now,
+		Duration:     duration,
+		TotalTasks:   bs.totalTasks,
+		SucceedTasks: bs.succeedTasks,
+		FailedTasks:  bs.failedTasks,
+	}
 
-		log.Printf("[Coordinator] Batch [%s] finished: Total=%d, Success=%d, Failed=%d, Duration=%v (Remaining active batches: %d)",
-			batchID, payload.TotalTasks, payload.SucceedTasks, payload.FailedTasks, duration, len(c.batches))
+	delete(c.batches, batchID)
+	if batchID != "default" {
+		c.pruneCompletedLocked(now)
+		c.completedBatches[batchID] = now
+	}
+	remaining := len(c.batches)
+	c.mu.Unlock()
 
+	log.Printf("[Coordinator] Batch [%s] finished: Total=%d, Success=%d, Failed=%d, Duration=%v (Remaining active batches: %d)",
+		batchID, payload.TotalTasks, payload.SucceedTasks, payload.FailedTasks, duration, remaining)
+
+	// Publish AFTER releasing c.mu to eliminate lock-reentry deadlock if any EventSyncDone subscriber re-enters Coordinator
+	if c.eb != nil {
 		c.eb.Publish(ctx, bus.NewEvent(bus.EventSyncDone, payload))
 	}
 }
-

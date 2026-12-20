@@ -307,7 +307,7 @@ func (f *Soft360Fetcher) getLiveSoftwareDetail(canonicalID, pureID, detailURL st
 				continue
 			}
 
-			bodyBytes, err := io.ReadAll(resp.Body)
+			bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 			resp.Body.Close()
 			if err != nil || resp.StatusCode != http.StatusOK {
 				break
@@ -394,7 +394,7 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 					continue
 				}
 
-				bodyBytes, err := io.ReadAll(resp.Body)
+				bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 				resp.Body.Close()
 				if err != nil || resp.StatusCode != http.StatusOK {
 					break
@@ -505,7 +505,10 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 
 				time.Sleep(300 * time.Millisecond)
 			}
-			LogProgress("⏳ [Soft360Fetcher] 分类 [%s] 采集完成 (当前累计 %d 款软件)", cname, len(catalogMap))
+			mu.Lock()
+			currentTotal := len(catalogMap)
+			mu.Unlock()
+			LogProgress("⏳ [Soft360Fetcher] 分类 [%s] 采集完成 (当前累计 %d 款软件)", cname, currentTotal)
 		}(catSlug, catName)
 	}
 

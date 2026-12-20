@@ -408,16 +408,21 @@ func (s *SyncService) ListCatalog(keyword, osFilter, sourceFilter string, page, 
 	useFTS := false
 
 	if cleanKeyword != "" {
-		// 构建安全的 FTS5 检索表达式
-		safeKeyword := strings.ReplaceAll(cleanKeyword, "'", "''")
-		safeKeyword = strings.ReplaceAll(safeKeyword, "*", "")
-		safeKeyword = strings.ReplaceAll(safeKeyword, "\"", "")
+		// 构建严格转义的 FTS5 检索表达式：按词拆分、双引号包裹并去除保留操作符，避免 syntax error / 查询操纵
+		tokens := strings.Fields(cleanKeyword)
+		var ftsTerms []string
+		for _, tok := range tokens {
+			cleanTok := strings.NewReplacer(`"`, "", `'`, "", `*`, "", `(`, "", `)`, "", `:`, "", `^`, "", `-`, "").Replace(tok)
+			cleanTok = strings.TrimSpace(cleanTok)
+			if cleanTok != "" {
+				ftsTerms = append(ftsTerms, fmt.Sprintf(`"%s"*`, cleanTok))
+			}
+		}
 
-		if safeKeyword != "" {
-			ftsQuery := fmt.Sprintf("%s*", safeKeyword)
+		if len(ftsTerms) > 0 {
+			ftsQuery := strings.Join(ftsTerms, " ")
 			var ftsTotal int
-			_ = s.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog_fts WHERE tool_sync_catalog_fts MATCH ?", ftsQuery).Scan(&ftsTotal)
-			if ftsTotal > 0 {
+			if err := s.db.QueryRow("SELECT COUNT(*) FROM tool_sync_catalog_fts WHERE tool_sync_catalog_fts MATCH ?", ftsQuery).Scan(&ftsTotal); err == nil && ftsTotal > 0 {
 				useFTS = true
 				joinClause = "JOIN tool_sync_catalog_fts fts ON c.id = fts.id"
 				conditions = append(conditions, "tool_sync_catalog_fts MATCH ?")

@@ -53,23 +53,48 @@ func (s *PackageService) GetByID(id int64) (*model.Package, error) {
 	return &p, nil
 }
 
-// CanPublicDownload 校验该安装包是否允许公开匿名下载（要求软件上架、分类启用、且非废弃包）。
+// CanPublicDownload 校验该安装包是否允许公开匿名下载（要求软件上架、分类启用、文件正常、非废弃包，且在可见平台范围内）。
 func (s *PackageService) CanPublicDownload(id int64) (bool, error) {
-	var allowed int
+	var pkgOS string
 	err := s.db.QueryRow(`
-		SELECT COUNT(*)
+		SELECT COALESCE(p.os, '')
 		FROM tool_package p
 		JOIN tool_software s ON p.software_id = s.id
 		JOIN tool_category c ON s.category_id = c.id
 		WHERE p.id = ?
+		  AND p.file_status = 1
 		  AND p.tag_type != 3
 		  AND s.status = 1
 		  AND c.status = 1
-	`, id).Scan(&allowed)
+	`, id).Scan(&pkgOS)
 	if err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
 		return false, err
 	}
-	return allowed > 0, nil
+	if s.storage != nil && s.storage.cfg != nil {
+		s.storage.cfg.RLock()
+		visible := append([]string{}, s.storage.cfg.Portal.VisiblePlatforms...)
+		s.storage.cfg.RUnlock()
+		if len(visible) == 0 {
+			return false, nil
+		}
+		norm := NormalizeOS(pkgOS)
+		if norm != "common" {
+			matched := false
+			for _, vp := range visible {
+				if NormalizeOS(vp) == norm {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 func (s *PackageService) List(softwareID int64) ([]*model.Package, error) {

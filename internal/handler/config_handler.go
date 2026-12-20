@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -13,6 +12,8 @@ import (
 	"softweb/internal/netutil"
 	"softweb/internal/scheduler"
 )
+
+const maskedSecretMarker = "********"
 
 type ConfigHandler struct {
 	configPath string
@@ -69,15 +70,51 @@ type ConfigDTO struct {
 		DisplayVersionsLimit int      `json:"display_versions_limit"`
 	} `json:"portal"`
 	Notify struct {
-		WeComWebhook    string `json:"wecom_webhook"`
-		DingTalkWebhook string `json:"dingtalk_webhook"`
+		WeComWebhook      string `json:"wecom_webhook"`
+		DingTalkWebhook   string `json:"dingtalk_webhook"`
+		WeComConfigured   bool   `json:"wecom_configured"`
+		DingConfigured    bool   `json:"dingtalk_configured"`
+		EmailEnabled      bool   `json:"email_enabled"`
 	} `json:"notify"`
+}
+
+func maskWebhookURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return maskedSecretMarker
+	}
+	q := u.Query()
+	for k := range q {
+		q.Set(k, maskedSecretMarker)
+	}
+	u.User = nil
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func maskProxyURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.User == nil {
+		return trimmed
+	}
+	if _, hasPass := u.User.Password(); hasPass {
+		u.User = url.UserPassword(u.User.Username(), maskedSecretMarker)
+	}
+	return u.String()
 }
 
 // GetPublicConfig 获取前台可见平台配置 (GET /api/v1/portal/config)
 func (h *ConfigHandler) GetPublicConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodGet)
 		return
 	}
 
@@ -99,7 +136,7 @@ func (h *ConfigHandler) GetPublicConfig(w http.ResponseWriter, r *http.Request) 
 // GetConfig 获取当前系统配置 (GET /api/v1/admin/config)
 func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodGet)
 		return
 	}
 
@@ -119,7 +156,7 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	dto.Sync.Cron = h.cfg.Sync.Cron
 	dto.Sync.Concurrency = h.cfg.Sync.Concurrency
 	dto.Sync.KeepVersionsDefault = h.cfg.Sync.KeepVersionsDefault
-	dto.Sync.Proxy = h.cfg.Sync.Proxy
+	dto.Sync.Proxy = maskProxyURL(h.cfg.Sync.Proxy)
 
 	dto.Sources.Soft360.Enabled = h.cfg.Sources.Soft360.Enabled
 	dto.Sources.QQSoft.Enabled = h.cfg.Sources.QQSoft.Enabled
@@ -134,14 +171,19 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	dto.Portal.DisplayVersionsLimit = h.cfg.Portal.DisplayVersionsLimit
 
-	dto.Notify.WeComWebhook = strings.TrimSpace(h.cfg.Notify.WeComWebhook)
-	if dto.Notify.WeComWebhook == "" {
-		dto.Notify.WeComWebhook = strings.TrimSpace(h.cfg.Notify.WeCom.WebhookURL)
+	rawWeCom := strings.TrimSpace(h.cfg.Notify.WeComWebhook)
+	if rawWeCom == "" {
+		rawWeCom = strings.TrimSpace(h.cfg.Notify.WeCom.WebhookURL)
 	}
-	dto.Notify.DingTalkWebhook = strings.TrimSpace(h.cfg.Notify.DingTalkWebhook)
-	if dto.Notify.DingTalkWebhook == "" {
-		dto.Notify.DingTalkWebhook = strings.TrimSpace(h.cfg.Notify.DingTalk.WebhookURL)
+	rawDing := strings.TrimSpace(h.cfg.Notify.DingTalkWebhook)
+	if rawDing == "" {
+		rawDing = strings.TrimSpace(h.cfg.Notify.DingTalk.WebhookURL)
 	}
+	dto.Notify.WeComConfigured = rawWeCom != ""
+	dto.Notify.DingConfigured = rawDing != ""
+	dto.Notify.WeComWebhook = maskWebhookURL(rawWeCom)
+	dto.Notify.DingTalkWebhook = maskWebhookURL(rawDing)
+	dto.Notify.EmailEnabled = h.cfg.Notify.Email.Enabled && strings.TrimSpace(h.cfg.Notify.Email.SMTPHost) != "" && len(h.cfg.Notify.Email.To) > 0
 
 	Success(w, dto)
 }
@@ -149,18 +191,33 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 // UpdateConfig 保存并热应用系统配置 (PUT /api/v1/admin/config)
 func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut && r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, "PUT, POST")
 		return
 	}
 
 	var req ConfigDTO
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := DecodeJSON(w, r, &req); err != nil {
 		BadRequest(w, "invalid json payload: "+err.Error())
 		return
 	}
 
-	// 校验代理与 Webhook URL 格式与 SSRF 边界（在加写锁前完成，避免 DNS 解析阻塞锁）
+	// Preserve existing secret values when the admin submits the unchanged masked display value
+	h.cfg.RLock()
+	existingProxy := h.cfg.Sync.Proxy
+	existingWeCom := strings.TrimSpace(h.cfg.Notify.WeComWebhook)
+	if existingWeCom == "" {
+		existingWeCom = strings.TrimSpace(h.cfg.Notify.WeCom.WebhookURL)
+	}
+	existingDing := strings.TrimSpace(h.cfg.Notify.DingTalkWebhook)
+	if existingDing == "" {
+		existingDing = strings.TrimSpace(h.cfg.Notify.DingTalk.WebhookURL)
+	}
+	h.cfg.RUnlock()
+
 	trimmedProxy := strings.TrimSpace(req.Sync.Proxy)
+	if strings.Contains(trimmedProxy, maskedSecretMarker) {
+		trimmedProxy = existingProxy
+	}
 	if trimmedProxy != "" {
 		parsedProxy, err := url.Parse(trimmedProxy)
 		if err != nil || parsedProxy.Host == "" {
@@ -175,14 +232,19 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wecomURL := strings.TrimSpace(req.Notify.WeComWebhook)
-	if wecomURL != "" {
+	if strings.Contains(wecomURL, maskedSecretMarker) {
+		wecomURL = existingWeCom
+	} else if wecomURL != "" {
 		if _, err := netutil.ValidateTargetURL(r.Context(), wecomURL); err != nil {
 			BadRequest(w, "企业微信 Webhook 地址不合法或指向内网地址: "+err.Error())
 			return
 		}
 	}
+
 	dingtalkURL := strings.TrimSpace(req.Notify.DingTalkWebhook)
-	if dingtalkURL != "" {
+	if strings.Contains(dingtalkURL, maskedSecretMarker) {
+		dingtalkURL = existingDing
+	} else if dingtalkURL != "" {
 		if _, err := netutil.ValidateTargetURL(r.Context(), dingtalkURL); err != nil {
 			BadRequest(w, "钉钉 Webhook 地址不合法或指向内网地址: "+err.Error())
 			return
@@ -195,6 +257,9 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	// 1. 验证关键参数
 	if req.Sync.Concurrency <= 0 {
 		req.Sync.Concurrency = 3
+	}
+	if req.Sync.Concurrency > 10 {
+		req.Sync.Concurrency = 10
 	}
 	if req.Sync.KeepVersionsDefault <= 0 {
 		req.Sync.KeepVersionsDefault = 2

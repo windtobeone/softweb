@@ -283,7 +283,7 @@ func (f *BrewCaskFetcher) httpGetWithFallback(ctx context.Context, primary, fall
 		resp, err := f.client.Do(req)
 		if err == nil && resp.StatusCode == http.StatusOK {
 			defer resp.Body.Close()
-			return io.ReadAll(resp.Body)
+			return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 		}
 		if resp != nil {
 			resp.Body.Close()
@@ -306,5 +306,5 @@ func (f *BrewCaskFetcher) httpGetWithFallback(ctx context.Context, primary, fall
 		return nil, fmt.Errorf("cask endpoint returned HTTP %s", resp2.Status)
 	}
 
-	return io.ReadAll(resp2.Body)
+	return io.ReadAll(io.LimitReader(resp2.Body, 64<<20))
 }

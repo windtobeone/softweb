@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -63,6 +62,14 @@ func (h *SoftwareHandler) DetailPublic(w http.ResponseWriter, r *http.Request) {
 		NotFound(w, err.Error())
 		return
 	}
+	// 脱敏服务端内部存储路径，禁止向匿名门户暴露磁盘结构
+	if detail != nil {
+		for _, pkg := range detail.Packages {
+			if pkg != nil {
+				pkg.LocalFilePath = ""
+			}
+		}
+	}
 	Success(w, detail)
 }
 
@@ -84,7 +91,7 @@ func (h *SoftwareHandler) DetailAdmin(w http.ResponseWriter, r *http.Request) {
 
 func (h *SoftwareHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var sw model.Software
-	if err := json.NewDecoder(r.Body).Decode(&sw); err != nil {
+	if err := DecodeJSON(w, r, &sw); err != nil {
 		BadRequest(w, "无效的请求参数")
 		return
 	}
@@ -109,7 +116,7 @@ func (h *SoftwareHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *SoftwareHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var sw model.Software
-	if err := json.NewDecoder(r.Body).Decode(&sw); err != nil {
+	if err := DecodeJSON(w, r, &sw); err != nil {
 		BadRequest(w, "无效的请求参数")
 		return
 	}
@@ -147,14 +154,20 @@ func (h *SoftwareHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 func (h *SoftwareHandler) UploadIcon(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
-	// 10MB limit for icon upload
-	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		BadRequest(w, "解析图标文件失败: "+err.Error())
+	// Hard cap request body to 4MB before parsing multipart payload
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
+		BadRequest(w, "解析图标文件失败或文件超过大小上限: "+err.Error())
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 
 	file, header, err := r.FormFile("icon")
 	if err != nil {
@@ -176,7 +189,7 @@ func (h *SoftwareHandler) UploadIcon(w http.ResponseWriter, r *http.Request) {
 
 func (h *SoftwareHandler) RefreshMissingIcons(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
@@ -189,7 +202,7 @@ func (h *SoftwareHandler) RefreshMissingIcons(w http.ResponseWriter, r *http.Req
 
 func (h *SoftwareHandler) CleanupEmpty(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, "POST, DELETE")
 		return
 	}
 
@@ -205,7 +218,7 @@ func (h *SoftwareHandler) CleanupEmpty(w http.ResponseWriter, r *http.Request) {
 
 func (h *SoftwareHandler) Merge(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		BadRequest(w, "Method not allowed")
+		MethodNotAllowed(w, http.MethodPost)
 		return
 	}
 
@@ -213,7 +226,7 @@ func (h *SoftwareHandler) Merge(w http.ResponseWriter, r *http.Request) {
 		SourceID int64 `json:"source_id"`
 		TargetID int64 `json:"target_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := DecodeJSON(w, r, &req); err != nil {
 		BadRequest(w, "无效的合并请求参数: "+err.Error())
 		return
 	}

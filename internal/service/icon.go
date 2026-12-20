@@ -61,25 +61,7 @@ func DetectValidImageExt(data []byte, origExt string) (string, bool) {
 		return ".ico", true
 	}
 
-	// SVG: check sanitized XML/SVG prefix without script/event handlers
-	prefixLen := len(data)
-	if prefixLen > 8192 {
-		prefixLen = 8192
-	}
-	lowerPrefix := strings.ToLower(strings.TrimSpace(string(data[:prefixLen])))
-	if strings.Contains(lowerPrefix, "<svg") &&
-		!strings.Contains(lowerPrefix, "<html") &&
-		!strings.Contains(lowerPrefix, "<!doctype html") {
-		fullLower := strings.ToLower(string(data))
-		if !strings.Contains(fullLower, "<script") &&
-			!strings.Contains(fullLower, "javascript:") &&
-			!strings.Contains(fullLower, "onload=") &&
-			!strings.Contains(fullLower, "onerror=") {
-			return ".svg", true
-		}
-		return "", false
-	}
-
+	// Reject SVG outright to eliminate XML/XXE/foreignObject/event-handler XSS attack surface.
 	contentType := strings.ToLower(http.DetectContentType(data))
 	switch {
 	case strings.HasPrefix(contentType, "image/png"):
