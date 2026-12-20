@@ -45,3 +45,4 @@ func TestIPFilter_SpoofingProtectionAndTrustedProxy(t *testing.T) {
 		t.Fatalf("expected LAN client IP to be allowed")
 	}
 }
+

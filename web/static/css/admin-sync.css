@@ -1,0 +1,284 @@
+/* SoftWeb Admin Sync Dashboard, Progress Pill, Source Cards & Floating Pill */
+
+.sync-action-cell-box {
+  width: 290px !important;
+  max-width: 290px !important;
+  min-width: 290px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  overflow: hidden;
+  margin-left: auto;
+}
+
+.sync-table-fixed {
+  table-layout: fixed !important;
+  width: 100% !important;
+  min-width: 960px !important;
+}
+
+.sync-table-fixed th,
+.sync-table-fixed td {
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis;
+  height: 52px !important;
+  vertical-align: middle !important;
+}
+
+.sync-inline-progress-pill {
+  position: relative;
+  width: 100%;
+  max-width: 290px;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-subtle, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.sync-inline-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  transition: width 0.22s ease-out;
+  z-index: 1;
+  border-radius: 5px;
+}
+
+.sync-inline-progress-fill.verifying {
+  animation: pulse-bar 1.2s infinite ease-in-out;
+}
+
+.sync-inline-content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 0 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  box-sizing: border-box;
+}
+
+.sync-text-title {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+}
+
+@keyframes pulse-bar {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+
+/* 官方大盘数据源卡片与发光呼吸灯 */
+.catalog-src-card {
+  border-radius: 0.85rem !important;
+  border: 1.5px solid var(--border-color);
+  background: var(--bg-card);
+  padding: 0.85rem 1.1rem;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
+}
+
+.catalog-src-card:hover {
+  border-color: rgba(99, 102, 241, 0.45);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+
+.catalog-src-card.selected {
+  border-color: var(--color-primary) !important;
+  background: rgba(59, 130, 246, 0.08) !important;
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25), 0 4px 14px rgba(59, 130, 246, 0.12) !important;
+}
+
+/* 呼吸灯指示器圆环 */
+.src-breathing-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.25s ease;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.src-breathing-dot.idle {
+  background: rgba(148, 163, 184, 0.2);
+  border: 2px solid #94a3b8;
+  box-shadow: none;
+}
+
+.src-breathing-dot.idle::after {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+@keyframes pulse-green {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7), 0 0 8px #10b981; }
+  50% { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(16, 185, 129, 0), 0 0 14px #10b981; }
+}
+
+@keyframes pulse-blue {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7), 0 0 8px #3b82f6; }
+  50% { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(59, 130, 246, 0), 0 0 14px #3b82f6; }
+}
+
+@keyframes pulse-purple {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(139, 92, 246, 0.7), 0 0 8px #8b5cf6; }
+  50% { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(139, 92, 246, 0), 0 0 14px #8b5cf6; }
+}
+
+@keyframes pulse-amber {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7), 0 0 8px #f59e0b; }
+  50% { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(245, 158, 11, 0), 0 0 14px #f59e0b; }
+}
+
+.src-breathing-dot.active-360 {
+  background: #10b981;
+  border: 2px solid #ffffff;
+  animation: pulse-green 1.8s infinite ease-in-out;
+}
+
+.src-breathing-dot.active-qq {
+  background: #3b82f6;
+  border: 2px solid #ffffff;
+  animation: pulse-blue 1.8s infinite ease-in-out;
+}
+
+.src-breathing-dot.active-winget {
+  background: #8b5cf6;
+  border: 2px solid #ffffff;
+  animation: pulse-purple 1.8s infinite ease-in-out;
+}
+
+.src-breathing-dot.active-brew_cask {
+  background: #f59e0b;
+  border: 2px solid #ffffff;
+  animation: pulse-amber 1.8s infinite ease-in-out;
+}
+
+/* 全站右下角常驻悬浮同步胶囊 */
+.floating-sync-pill {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 990;
+  padding: 0.55rem 1rem;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 9999px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  user-select: none;
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.floating-sync-pill:hover {
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+  border-color: var(--color-primary);
+}
+
+.floating-sync-pill.active {
+  border-color: rgba(16, 185, 129, 0.7);
+  background: rgba(16, 185, 129, 0.08);
+  animation: pill-glow 2s infinite ease-in-out;
+}
+
+.sync-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+  display: inline-block;
+  transition: all 0.25s;
+}
+
+.floating-sync-pill.active .sync-pill-dot {
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+
+@keyframes pill-glow {
+  0%, 100% { box-shadow: 0 0 0 rgba(16, 185, 129, 0); }
+  50% { box-shadow: 0 0 14px rgba(16, 185, 129, 0.35); }
+}
+
+.sync-overview-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0.4rem;
+  margin-bottom: 1rem;
+  background: var(--apple-card);
+  border: 1px solid var(--apple-hairline);
+  border-radius: 0.95rem;
+  box-shadow: var(--apple-shadow-sm);
+}
+
+@media (min-width: 1024px) {
+  .sync-overview-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+    align-items: stretch;
+  }
+}
+
+.sync-overview-cell {
+  padding: 0.52rem 0.85rem;
+  border-radius: 0.68rem;
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sync-overview-cell.is-clickable {
+  cursor: pointer;
+}
+
+.sync-overview-cell.is-clickable:hover {
+  background: var(--apple-surface);
+}
+
+.sync-overview-action {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0.35rem 0.55rem;
+}
+
+@media (min-width: 1024px) {
+  .sync-overview-action {
+    grid-column: auto;
+    padding: 0.35rem 0.55rem 0.35rem 0.9rem;
+    border-left: 1px solid var(--apple-hairline);
+  }
+}
+

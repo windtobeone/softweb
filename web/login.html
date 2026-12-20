@@ -4,168 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>管理员登录 - SoftWeb App Store</title>
-  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=3.3">
-  <script src="/static/js/app.js?v=3.1"></script>
-  <style>
-    :root {
-      --apple-bg: #f5f5f7;
-      --apple-card: rgba(255, 255, 255, 0.86);
-      --apple-input-bg: rgba(120, 120, 128, 0.08);
-      --apple-hairline: rgba(0, 0, 0, 0.09);
-      --apple-blue: #007aff;
-      --apple-blue-hover: #0066d6;
-      --apple-text: #1d1d1f;
-      --apple-text-secondary: #6e6e73;
-      --apple-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.16);
-    }
-
-    html.dark {
-      --apple-bg: #141416;
-      --apple-card: rgba(28, 28, 30, 0.86);
-      --apple-input-bg: rgba(120, 120, 128, 0.18);
-      --apple-hairline: rgba(255, 255, 255, 0.12);
-      --apple-blue: #0a84ff;
-      --apple-blue-hover: #409cff;
-      --apple-text: #f5f5f7;
-      --apple-text-secondary: #98989d;
-      --apple-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.55);
-    }
-
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background-color: var(--apple-bg);
-      background-image:
-        radial-gradient(circle at 20% 20%, rgba(0, 122, 255, 0.12), transparent 45%),
-        radial-gradient(circle at 80% 80%, rgba(88, 86, 214, 0.12), transparent 45%);
-      color: var(--apple-text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-      padding: 1.25rem;
-    }
-
-    .theme-float-btn {
-      position: fixed;
-      top: 1.25rem;
-      right: 1.25rem;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      padding: 0.42rem 0.85rem;
-      border-radius: 9999px;
-      border: 1px solid var(--apple-hairline);
-      background: var(--apple-card);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      color: var(--apple-text);
-      font-size: 0.78rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-
-    .login-sheet {
-      width: 100%;
-      max-width: 24.5rem;
-      padding: 2.25rem 2rem 1.85rem;
-      border-radius: 1.4rem;
-      background: var(--apple-card);
-      backdrop-filter: blur(24px) saturate(180%);
-      -webkit-backdrop-filter: blur(24px) saturate(180%);
-      border: 1px solid var(--apple-hairline);
-      box-shadow: var(--apple-shadow);
-    }
-
-    .app-mark {
-      width: 3.6rem;
-      height: 3.6rem;
-      border-radius: 0.95rem;
-      margin: 0 auto 1rem;
-      background: linear-gradient(155deg, #2196f3 0%, #007aff 55%, #0051d5 100%);
-      color: #ffffff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 10px 24px rgba(0, 122, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    }
-
-    .apple-input {
-      width: 100%;
-      height: 2.65rem;
-      padding: 0 0.9rem;
-      border-radius: 0.72rem;
-      border: 1px solid var(--apple-hairline);
-      background: var(--apple-input-bg);
-      color: var(--apple-text);
-      font-size: 0.88rem;
-      outline: none;
-      transition: all 0.16s ease;
-    }
-
-    .apple-input:focus {
-      border-color: var(--apple-blue);
-      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.18);
-      background: transparent;
-    }
-
-    .apple-submit-btn {
-      width: 100%;
-      height: 2.75rem;
-      border-radius: 9999px;
-      border: none;
-      background: var(--apple-blue);
-      color: #ffffff;
-      font-size: 0.92rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.4rem;
-      box-shadow: 0 6px 18px rgba(0, 122, 255, 0.3);
-      transition: background-color 0.15s ease, transform 0.15s ease;
-    }
-
-    .apple-submit-btn:hover:not(:disabled) {
-      background: var(--apple-blue-hover);
-      transform: translateY(-1px);
-    }
-
-    .apple-submit-btn:active:not(:disabled) {
-      transform: scale(0.97);
-    }
-
-    .apple-submit-btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .login-footer-row {
-      margin-top: 1.35rem;
-      padding-top: 1rem;
-      border-top: 1px solid var(--apple-hairline);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.76rem;
-      color: var(--apple-text-secondary);
-    }
-
-    .login-back-link {
-      color: var(--apple-blue);
-      text-decoration: none;
-      font-weight: 500;
-    }
-
-    .login-back-link:hover {
-      text-decoration: underline;
-    }
-  </style>
+  <link rel="stylesheet" href="/static/css/tailwind.min.css?v=4.0">
+  <link rel="stylesheet" href="/static/css/login.css?v=4.0">
+  <script src="/static/js/app.js?v=4.0"></script>
 </head>
 <body>
 
-  <button type="button" class="theme-float-btn" onclick="toggleTheme()" title="切换亮色 / 暗黑模式">
+  <button type="button" id="loginThemeBtn" class="theme-float-btn" title="切换亮色 / 暗黑模式">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 1-9-9z"/></svg>
     <span>外观</span>
   </button>
@@ -184,7 +29,7 @@
       <p style="font-size: 0.8rem; color: var(--apple-text-secondary);">局域网本地软件分发与版本同步平台</p>
     </div>
 
-    <form id="loginForm" onsubmit="handleLogin(event)" class="flex flex-col gap-4">
+    <form id="loginForm" class="flex flex-col gap-4">
       <div id="errorAlert" class="p-3 text-xs text-danger flex items-center gap-2" style="display: none; background-color: var(--color-danger-bg); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 0.72rem;">
         <span>❌</span>
         <span id="errorAlertMsg">用户名或密码错误</span>
@@ -192,12 +37,12 @@
 
       <div>
         <label style="display: block; font-size: 0.75rem; font-weight: 600; color: var(--apple-text-secondary); margin-bottom: 0.38rem;" for="username">管理员账号</label>
-        <input type="text" id="username" class="apple-input" required autofocus autocomplete="username" oninput="hideErrorAlert()" placeholder="请输入管理员账号">
+        <input type="text" id="username" class="apple-input" required autofocus autocomplete="username" placeholder="请输入管理员账号">
       </div>
 
       <div>
         <label style="display: block; font-size: 0.75rem; font-weight: 600; color: var(--apple-text-secondary); margin-bottom: 0.38rem;" for="password">管理员密码</label>
-        <input type="password" id="password" class="apple-input" required autocomplete="current-password" oninput="hideErrorAlert()" placeholder="请输入管理员密码">
+        <input type="password" id="password" class="apple-input" required autocomplete="current-password" placeholder="请输入管理员密码">
       </div>
 
       <button type="submit" id="loginBtn" class="apple-submit-btn" style="margin-top: 0.35rem;">
@@ -211,52 +56,6 @@
     </form>
   </div>
 
-  <script>
-    function showErrorAlert(msg) {
-      const alert = document.getElementById('errorAlert');
-      const alertMsg = document.getElementById('errorAlertMsg');
-      alertMsg.innerText = msg;
-      alert.style.display = 'flex';
-      document.getElementById('password').value = '';
-      document.getElementById('password').focus();
-    }
-
-    function hideErrorAlert() {
-      const alert = document.getElementById('errorAlert');
-      if (alert.style.display !== 'none') {
-        alert.style.display = 'none';
-      }
-    }
-
-    async function handleLogin(e) {
-      e.preventDefault();
-      hideErrorAlert();
-      const btn = document.getElementById('loginBtn');
-      const username = document.getElementById('username').value.trim();
-      const password = document.getElementById('password').value;
-
-      btn.disabled = true;
-      btn.innerText = '正在验证...';
-
-      try {
-        await fetchAPI('/api/v1/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password })
-        });
-
-        try { localStorage.removeItem('softweb_token'); } catch (_) {}
-
-        showToast('登录成功，正在跳转...', 'success');
-        setTimeout(() => {
-          window.location.href = '/admin.html';
-        }, 400);
-      } catch (err) {
-        showErrorAlert(err.message || '用户名或密码错误');
-        btn.disabled = false;
-        btn.innerText = '立即登录';
-      }
-    }
-  </script>
+  <script src="/static/js/login.js?v=4.0" defer></script>
 </body>
 </html>

@@ -53,3 +53,4 @@ func TestStorageService_ResolveSafePathAndTraversalRejection(t *testing.T) {
 		}
 	}
 }
+

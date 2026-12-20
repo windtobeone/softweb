@@ -1,0 +1,513 @@
+/* SoftWeb Portal Storefront Styles */
+
+.sidebar-search-wrap {
+  position: relative;
+}
+
+.sidebar-search {
+  width: 100%;
+  height: 2.2rem;
+  padding: 0 2rem 0 2.05rem;
+  font-size: 0.82rem;
+  color: var(--apple-text);
+  background: rgba(120, 120, 128, 0.12);
+  border: 1px solid transparent;
+  border-radius: 0.58rem;
+  outline: none;
+  transition: all 0.18s ease;
+}
+
+html.dark .sidebar-search {
+  background: rgba(120, 120, 128, 0.22);
+}
+
+.sidebar-search:focus {
+  background: var(--apple-card);
+  border-color: var(--apple-blue);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16);
+}
+
+.sidebar-search::placeholder {
+  color: var(--apple-text-secondary);
+}
+
+.search-icon {
+  position: absolute;
+  left: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.92rem;
+  height: 0.92rem;
+  color: var(--apple-text-secondary);
+  pointer-events: none;
+}
+
+.search-shortcuts {
+  position: absolute;
+  right: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.nav-section-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.nav-section-label {
+  display: none;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--apple-text-secondary);
+  letter-spacing: 0.02em;
+  padding: 0.35rem 0.65rem 0.25rem;
+}
+
+.sidebar-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.44rem 0.72rem;
+  border-radius: 0.58rem;
+  border: none;
+  background: transparent;
+  color: var(--apple-text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.sidebar-item:hover {
+  background: rgba(120, 120, 128, 0.11);
+}
+
+.sidebar-item.active {
+  background: rgba(0, 122, 255, 0.13);
+  color: var(--apple-blue);
+  font-weight: 600;
+}
+
+html.dark .sidebar-item.active {
+  background: rgba(10, 132, 255, 0.22);
+}
+
+.sidebar-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.52rem;
+  min-width: 0;
+}
+
+.sidebar-item-icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--apple-blue);
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+.sidebar-item-count {
+  font-size: 0.7rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--apple-text-secondary);
+  background: rgba(120, 120, 128, 0.12);
+  padding: 0.06rem 0.42rem;
+  border-radius: 9999px;
+}
+
+.sidebar-item.active .sidebar-item-count {
+  background: rgba(0, 122, 255, 0.15);
+  color: var(--apple-blue);
+}
+
+.stage-container {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1.35rem 1.25rem 2.5rem;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Floating macOS Notification Card */
+.notice-capsule {
+  display: none;
+  flex-direction: column;
+  gap: 0.42rem;
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 45;
+  width: 21.5rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.85rem 1rem 0.95rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--apple-hairline);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
+  color: var(--apple-text);
+  font-size: 0.83rem;
+  animation: noticeSlideIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes noticeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+html.dark .notice-capsule {
+  background: rgba(36, 36, 40, 0.88);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+.notice-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.notice-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--apple-text-secondary);
+}
+
+.notice-card-body {
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.52;
+  word-break: break-word;
+  max-height: 7.5rem;
+  overflow-y: auto;
+  transition: opacity 0.2s ease;
+}
+
+@media (max-width: 639px) {
+  .notice-capsule {
+    left: 1rem;
+    right: 1rem;
+    bottom: 1rem;
+    width: auto;
+  }
+}
+
+.notice-close {
+  background: none;
+  border: none;
+  color: var(--apple-text-secondary);
+  cursor: pointer;
+  padding: 0.15rem 0.35rem;
+  border-radius: 0.35rem;
+  font-size: 0.8rem;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.notice-close:hover {
+  background: rgba(120, 120, 128, 0.14);
+  color: var(--apple-text);
+}
+
+.notice-pager {
+  display: none;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.notice-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: none;
+  border-radius: 9999px;
+  background: rgba(120, 120, 128, 0.12);
+  color: var(--apple-text-secondary);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.notice-nav-btn:hover {
+  background: rgba(0, 122, 255, 0.14);
+  color: var(--apple-blue);
+}
+
+.notice-nav-btn:active {
+  transform: scale(0.92);
+}
+
+.notice-counter {
+  font-size: 0.72rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--apple-text-secondary);
+  padding: 0 0.2rem;
+  user-select: none;
+}
+
+/* Segmented Control */
+.segmented-control {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem;
+  background: var(--apple-surface);
+  border-radius: 0.62rem;
+  border: 1px solid var(--apple-hairline);
+  gap: 0.15rem;
+}
+
+.segment-btn {
+  padding: 0.34rem 0.85rem;
+  border-radius: 0.46rem;
+  border: none;
+  background: transparent;
+  color: var(--apple-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.segment-btn:hover {
+  color: var(--apple-text);
+}
+
+.segment-btn:active {
+  transform: scale(0.96);
+}
+
+.segment-btn.active {
+  background: var(--apple-card);
+  color: var(--apple-text);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* Section Title */
+.section-heading-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.section-heading {
+  font-size: 1.18rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* App Store Row Grid */
+.app-rows-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: 2.25rem;
+}
+
+.app-row {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+  padding: 0.95rem 0.65rem;
+  margin: 0 -0.65rem;
+  border-bottom: 1px solid var(--apple-hairline);
+  border-radius: 0.85rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.app-row:hover {
+  background: var(--apple-surface);
+}
+
+.app-rank {
+  width: 1.35rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--apple-text-secondary);
+  text-align: center;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-rank.top-three {
+  color: var(--apple-blue);
+}
+
+.squircle-icon {
+  width: 3.85rem;
+  height: 3.85rem;
+  border-radius: 0.95rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--apple-hairline);
+  box-shadow: var(--apple-shadow-sm);
+  background: var(--apple-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.squircle-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 0.3rem;
+}
+
+.app-row-info {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.app-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.18rem;
+}
+
+.app-row-title {
+  font-size: 0.98rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--apple-text);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-row:hover .app-row-title {
+  color: var(--apple-blue);
+}
+
+.app-ver-tag {
+  font-size: 0.68rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  padding: 0.08rem 0.42rem;
+  border-radius: 0.35rem;
+  background: var(--apple-surface);
+  color: var(--apple-text-secondary);
+  border: 1px solid var(--apple-hairline);
+  flex-shrink: 0;
+}
+
+.app-row-desc {
+  font-size: 0.8rem;
+  color: var(--apple-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 0.28rem;
+}
+
+.app-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  color: var(--apple-text-secondary);
+}
+
+.get-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 4.35rem;
+  padding: 0.38rem 0.95rem;
+  border-radius: 9999px;
+  background: var(--apple-pill-bg);
+  color: var(--apple-blue);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.get-pill-btn:hover {
+  background: var(--apple-blue);
+  color: #ffffff;
+}
+
+.get-pill-btn:active {
+  transform: scale(0.96);
+}
+
+/* Empty State & Footer */
+.apple-empty {
+  margin-top: 1.5rem;
+  padding: 3.5rem 1.5rem;
+  border-radius: 1.25rem;
+  background: var(--apple-surface);
+  border: 1px solid var(--apple-hairline);
+  text-align: center;
+}
+
+.apple-footer {
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--apple-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.74rem;
+  color: var(--apple-text-secondary);
+}
+
+@media (min-width: 768px) {
+  .nav-section-group {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.18rem;
+  }
+
+  .nav-section-label {
+    display: block;
+  }
+
+  .sidebar-item {
+    width: 100%;
+  }
+
+  .stage-container {
+    padding: 2rem 2.5rem 2.75rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-rows-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+

@@ -3,8 +3,8 @@ package middleware
 import "net/http"
 
 // DefaultHTMLCSP is applied to HTML document responses.
-// Tightened to strict non-unsafe-inline script-src once inline scripts are modularized.
-const DefaultHTMLCSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+// Strict non-unsafe-inline script-src 'self' enforced after modularizing all frontend scripts.
+const DefaultHTMLCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 
 // SecurityHeaders injects baseline defensive HTTP headers on every response.
 func SecurityHeaders(next http.Handler) http.Handler {

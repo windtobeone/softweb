@@ -77,3 +77,4 @@ func TestSessionStore_FailClosedAndRevocation(t *testing.T) {
 		t.Fatalf("expected destroyed token to be rejected")
 	}
 }
+

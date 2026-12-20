@@ -91,3 +91,4 @@ func TestSanitizeURLForLog(t *testing.T) {
 		t.Fatalf("unexpected sanitized URL: %s", got)
 	}
 }
+

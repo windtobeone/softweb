@@ -105,3 +105,4 @@ func VerifyPassword(plain, stored string) (matched bool, needsUpgrade bool) {
 	}
 	return false, false
 }
+

@@ -4,24 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>正在跳转至应用详情 - SoftWeb App Store</title>
-  <script>
-    (function () {
-      const id = new URLSearchParams(window.location.search).get('id');
-      const target = id ? ('/?id=' + encodeURIComponent(id)) : '/';
-      window.location.replace(target);
-    })();
-  </script>
+  <script src="/static/js/detail-redirect.js?v=4.0"></script>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif; padding: 2rem; color: #1d1d1f;">
   <p>正在打开应用详情... 如果未自动跳转，请<a id="fallbackLink" href="/">点击这里返回软件商店</a>。</p>
-  <script>
-    (function () {
-      const id = new URLSearchParams(window.location.search).get('id');
-      if (id) {
-        const a = document.getElementById('fallbackLink');
-        if (a) a.href = '/?id=' + encodeURIComponent(id);
-      }
-    })();
-  </script>
 </body>
 </html>

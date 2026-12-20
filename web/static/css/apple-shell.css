@@ -1,0 +1,233 @@
+/* Shared Apple App Store Shell & Frosted Sidebar Styles (Storefront & Admin) */
+
+:root {
+  --apple-bg: #ffffff;
+  --apple-sidebar: rgba(245, 245, 247, 0.86);
+  --apple-card: #ffffff;
+  --apple-surface: #f5f5f7;
+  --apple-surface-hover: #ebebf0;
+  --apple-hairline: rgba(0, 0, 0, 0.08);
+  --apple-blue: #007aff;
+  --apple-blue-hover: #0066d6;
+  --apple-pill-bg: #f2f2f7;
+  --apple-text: #1d1d1f;
+  --apple-text-secondary: #6e6e73;
+  --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.05);
+  --apple-shadow-lg: 0 18px 40px -12px rgba(0, 0, 0, 0.14);
+  --apple-shadow-icon: 0 12px 30px -10px rgba(0, 0, 0, 0.16);
+}
+
+html.dark {
+  --apple-bg: #141416;
+  --apple-sidebar: rgba(28, 28, 30, 0.86);
+  --apple-card: #1c1c1e;
+  --apple-surface: #252528;
+  --apple-surface-hover: #323236;
+  --apple-hairline: rgba(255, 255, 255, 0.1);
+  --apple-blue: #0a84ff;
+  --apple-blue-hover: #409cff;
+  --apple-pill-bg: #2c2c2e;
+  --apple-text: #f5f5f7;
+  --apple-text-secondary: #98989d;
+  --apple-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --apple-shadow-lg: 0 18px 40px -12px rgba(0, 0, 0, 0.45);
+  --apple-shadow-icon: 0 14px 30px -8px rgba(0, 0, 0, 0.55);
+}
+
+html {
+  scrollbar-gutter: stable;
+  overflow-y: scroll;
+}
+
+body {
+  background-color: var(--apple-bg);
+  color: var(--apple-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  margin: 0;
+  min-height: 100vh;
+}
+
+.appstore-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.appstore-sidebar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--apple-sidebar);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid var(--apple-hairline);
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sidebar-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.brand-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.brand-mark {
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: 0.58rem;
+  background: linear-gradient(155deg, #2196f3 0%, #007aff 55%, #0051d5 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.brand-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.brand-sub {
+  font-size: 0.7rem;
+  color: var(--apple-text-secondary);
+  line-height: 1.2;
+}
+
+.mobile-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.sidebar-nav-scroll {
+  display: flex;
+  flex-direction: row;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+  scrollbar-width: none;
+}
+
+.sidebar-nav-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.sidebar-footer {
+  display: none;
+}
+
+.util-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.42rem 0.72rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--apple-hairline);
+  background: var(--apple-card);
+  color: var(--apple-text);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  white-space: nowrap;
+}
+
+.util-btn:hover {
+  background: var(--apple-surface-hover);
+}
+
+.util-btn:active {
+  transform: scale(0.97);
+}
+
+.appstore-main {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stage-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  margin-bottom: 1.35rem;
+  border-bottom: 1px solid var(--apple-hairline);
+}
+
+.large-title {
+  font-size: 1.95rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: var(--apple-text);
+}
+
+.stage-subtitle {
+  font-size: 0.82rem;
+  color: var(--apple-text-secondary);
+  margin-top: 0.25rem;
+}
+
+@media (min-width: 768px) {
+  .appstore-shell {
+    flex-direction: row;
+  }
+
+  .appstore-sidebar {
+    width: 256px;
+    flex-shrink: 0;
+    height: 100vh;
+    position: sticky;
+    top: 0;
+    border-bottom: none;
+    border-right: 1px solid var(--apple-hairline);
+    padding: 1.25rem 0.9rem 1rem;
+    gap: 1rem;
+  }
+
+  .mobile-actions {
+    display: none;
+  }
+
+  .sidebar-nav-scroll {
+    flex: 1;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    gap: 1.1rem;
+  }
+
+  .sidebar-footer {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--apple-hairline);
+  }
+
+  .sidebar-footer .util-btn {
+    flex: 1;
+  }
+}
+
