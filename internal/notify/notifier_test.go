@@ -10,9 +10,11 @@ import (
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
+	"softweb/internal/netutil"
 )
 
 func TestNotifier_BroadcastOnFailure(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	var alertCount int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&alertCount, 1)
@@ -47,6 +49,7 @@ func TestNotifier_BroadcastOnFailure(t *testing.T) {
 }
 
 func TestNotifier_SendTestValidationAndErrorChecking(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	cfg := config.DefaultConfig()
 	n := NewNotifier(nil, cfg)
 

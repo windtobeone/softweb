@@ -3,6 +3,7 @@ package middleware
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -14,7 +15,10 @@ import (
 	"softweb/internal/config"
 )
 
-const SessionCookieName = "softweb_session"
+const (
+	SessionCookieName    = "softweb_session"
+	sessionPurposePrefix = "softweb-session:v1:"
+)
 
 type SessionStore struct {
 	mu        sync.RWMutex
@@ -52,22 +56,29 @@ func (s *SessionStore) cleanup() {
 
 func (s *SessionStore) signingKey() []byte {
 	if s.cfg == nil {
-		return []byte("")
+		return nil
 	}
 	s.cfg.RLock()
-	secret := s.cfg.Auth.SessionSecret
+	secret := strings.TrimSpace(s.cfg.Auth.SessionSecret)
 	pass := s.cfg.Auth.AdminPass
 	s.cfg.RUnlock()
-	// 绑定当前管理员密码：修改密码后所有浏览器/设备历史签发的 24h 会话立即失效
-	return []byte(secret + ":" + pass)
+	if secret == "" {
+		return nil
+	}
+	// 绑定当前管理员密码与显式用途前缀：修改密码后历史会话立即失效，且无法与其他用途令牌混淆
+	return []byte(sessionPurposePrefix + secret + ":" + pass)
 }
 
 // GenerateSessionToken creates a cryptographically signed HMAC token
 func (s *SessionStore) GenerateSessionToken(username string) string {
+	key := s.signingKey()
+	if len(key) == 0 {
+		return ""
+	}
 	ts := time.Now().Unix()
 	payload := fmt.Sprintf("%s:%d", username, ts)
-	mac := hmac.New(sha256.New, s.signingKey())
-	mac.Write([]byte(payload))
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(sessionPurposePrefix + payload))
 	signature := hex.EncodeToString(mac.Sum(nil))
 	return fmt.Sprintf("%s:%s", payload, signature)
 }
@@ -77,15 +88,20 @@ func (s *SessionStore) ValidateToken(token string) bool {
 		return false
 	}
 
-	// Check fixed admin token if configured
+	// Check fixed admin token if configured (constant-time)
 	var adminToken string
 	if s.cfg != nil {
 		s.cfg.RLock()
 		adminToken = s.cfg.Auth.AdminToken
 		s.cfg.RUnlock()
 	}
-	if adminToken != "" && token == adminToken {
+	if adminToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(adminToken)) == 1 {
 		return true
+	}
+
+	key := s.signingKey()
+	if len(key) == 0 {
+		return false
 	}
 
 	// 1. Verify token structure: username:timestamp:signature
@@ -111,8 +127,8 @@ func (s *SessionStore) ValidateToken(token string) bool {
 
 	// 3. Verify HMAC cryptographic signature
 	payload := fmt.Sprintf("%s:%s", username, tsStr)
-	mac := hmac.New(sha256.New, s.signingKey())
-	mac.Write([]byte(payload))
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(sessionPurposePrefix + payload))
 	expectedSig := hex.EncodeToString(mac.Sum(nil))
 
 	if !hmac.Equal([]byte(sig), []byte(expectedSig)) {

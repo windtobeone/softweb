@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +17,7 @@ import (
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
+	"softweb/internal/netutil"
 )
 
 var (
@@ -202,23 +202,7 @@ func (d *Downloader) hasRemainingTasks(softwareID string) bool {
 }
 
 func NewDownloader(eb bus.EventBus, cfg *config.Config) *Downloader {
-	transport := &http.Transport{
-		Proxy: config.DynamicProxyFunc(cfg),
-		DialContext: (&net.Dialer{
-			Timeout:   15 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ForceAttemptHTTP2:   true,
-		MaxIdleConns:        200,
-		MaxIdleConnsPerHost: 50,
-		IdleConnTimeout:     90 * time.Second,
-		TLSHandshakeTimeout: 10 * time.Second,
-	}
-
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   30 * time.Minute, // 允许数 GB 大文件下载
-	}
+	client := netutil.NewSafeHTTPClient(30*time.Minute, config.DynamicProxyFunc(cfg))
 
 	d := &Downloader{
 		eb:            eb,
@@ -253,8 +237,8 @@ func (d *Downloader) ReloadConfig() {
 	if d.sem != nil {
 		d.sem.Notify()
 	}
-	if tr, ok := d.client.Transport.(*http.Transport); ok {
-		tr.CloseIdleConnections()
+	if d.client != nil {
+		d.client.CloseIdleConnections()
 	}
 }
 
@@ -428,12 +412,13 @@ func (d *Downloader) Cancel(softwareID string) bool {
 	}
 
 	// 同时安全扫描删除磁盘中的 .tmp 分片（覆盖多架构残留）
-	cleanSoftID := strings.ReplaceAll(softwareID, "/", "_")
-	cleanSoftID = strings.ReplaceAll(cleanSoftID, "\\", "_")
+	cleanSoftID := config.SanitizePathSegment(softwareID, "unknown")
 	pattern := filepath.Join(d.cfg.Storage.IncomingDir, fmt.Sprintf(".tmp_%s_*", cleanSoftID))
 	matches, _ := filepath.Glob(pattern)
 	for _, m := range matches {
-		_ = os.Remove(m)
+		if config.IsPathWithinBase(m, d.cfg.Storage.IncomingDir) {
+			_ = os.Remove(m)
+		}
 	}
 	GlobalProgress.Clear(softwareID)
 	return true
@@ -654,9 +639,15 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		return
 	}
 
-	cleanSoftID := strings.ReplaceAll(task.SoftwareID, "/", "_")
-	cleanSoftID = strings.ReplaceAll(cleanSoftID, "\\", "_")
-	tmpFilePath := filepath.Join(incomingDir, fmt.Sprintf(".tmp_%s_%s_%s_%s", cleanSoftID, task.Version, archKey, fileName))
+	cleanSoftID := config.SanitizePathSegment(task.SoftwareID, "unknown")
+	safeVer := config.SanitizePathSegment(task.Version, "latest")
+	safeArch := config.SanitizePathSegment(archKey, "default")
+	safeFileName := config.SanitizePathSegment(filepath.Base(strings.ReplaceAll(fileName, "\\", "/")), "installer.bin")
+	tmpFilePath := filepath.Join(incomingDir, fmt.Sprintf(".tmp_%s_%s_%s_%s", cleanSoftID, safeVer, safeArch, safeFileName))
+	if !config.IsPathWithinBase(tmpFilePath, incomingDir) {
+		d.emitFailed(ctx, task, "prepare", "安全限制：临时下载文件路径越出允许目录边界")
+		return
+	}
 
 	act := &activeDownload{
 		cancel:      cancel,

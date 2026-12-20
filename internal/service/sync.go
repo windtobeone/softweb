@@ -75,6 +75,14 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 	if req.Version == "" || req.LocalFilePath == "" {
 		return nil, fmt.Errorf("version and local_file_path are required")
 	}
+	if s.storageSvc != nil {
+		if _, err := s.storageSvc.ResolveSafePath(req.LocalFilePath); err != nil {
+			return nil, fmt.Errorf("invalid local_file_path: %w", err)
+		}
+	}
+	if strings.TrimSpace(req.LocalFileName) != "" {
+		req.LocalFileName = filepath.Base(strings.ReplaceAll(strings.TrimSpace(req.LocalFileName), "\\", "/"))
+	}
 
 	if req.TagType <= 0 {
 		req.TagType = 1 // 默认为稳定版

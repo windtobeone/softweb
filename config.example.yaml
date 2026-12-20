@@ -1,0 +1,82 @@
+# SoftWeb Configuration Template (copy to config.yaml or mount into /app/config/config.yaml)
+# All secrets MUST be injected via environment variables or filled in your local (gitignored) config.yaml.
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+  trust_proxy: false
+  # trusted_proxy_cidrs:
+  #   - "127.0.0.1/32"
+  #   - "10.0.0.0/8"
+
+storage:
+  root_dir: "./storage/local-software-files"
+  incoming_dir: "./storage/incoming"
+  db_path: "./storage/db/soft.db"
+  icons_dir: "./storage/icons"
+  max_upload_size_mb: 4096
+
+auth:
+  admin_user: "admin"
+  # Leave empty here; set SOFTWEB_ADMIN_PASS or edit your local config.yaml before first login.
+  admin_pass: ""
+  # Optional static API token; leave empty unless headless API access is needed.
+  admin_token: ""
+  # Auto-generated 256-bit random hex on first boot if left empty.
+  session_secret: ""
+
+security:
+  allowed_cidrs: []
+
+sync:
+  cron: "0 2 * * *"
+  concurrency: 3
+  keep_versions_default: 2
+  proxy: ""
+
+sources:
+  winget:
+    enabled: true
+    repo_url: "https://github.com/microsoft/winget-pkgs.git"
+    cache_dir: "./storage/cache/winget-pkgs"
+    # Optional self-hosted pre-aggregated winget catalog endpoint (gzip JSON).
+    api_url: ""
+  brew_cask:
+    enabled: true
+    api_url: "https://formulae.brew.sh/api/cask.json"
+  soft360:
+    enabled: true
+  qq_soft:
+    enabled: true
+  custom:
+    enabled: false
+    manifest_url: ""
+
+webhook:
+  softweb_ingest_url: "http://127.0.0.1:8080/api/v1/internal/package/ingest"
+  # Auto-generated 256-bit random hex on first boot if left empty.
+  internal_secret: ""
+
+portal:
+  visible_platforms:
+    - "Windows"
+    - "macOS"
+  display_versions_limit: 5
+
+notify:
+  wecom_webhook: ""
+  dingtalk_webhook: ""
+  wecom:
+    enabled: false
+    webhook_url: ""
+  dingtalk:
+    enabled: false
+    webhook_url: ""
+  email:
+    enabled: false
+    smtp_host: ""
+    smtp_port: 465
+    username: ""
+    password: ""
+    from: ""
+    to: []

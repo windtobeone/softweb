@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
@@ -17,6 +20,7 @@ type ServerConfig struct {
 	Port              int      `yaml:"port"`
 	Host              string   `yaml:"host"`
 	TrustProxyHeaders bool     `yaml:"trust_proxy_headers"`
+	TrustedProxyCIDRs []string `yaml:"trusted_proxy_cidrs"`
 	AllowedCIDRs      []string `yaml:"allowed_cidrs"`
 }
 
@@ -182,9 +186,9 @@ func DefaultConfig() *Config {
 		},
 		Auth: AuthConfig{
 			AdminUser:     "admin",
-			AdminPass:     "admin123",
+			AdminPass:     "",
 			AdminToken:    "",
-			SessionSecret: "softweb-internal-secret-change-in-prod-2026",
+			SessionSecret: "",
 		},
 		Storage: StorageConfig{
 			RootDir:         "./storage/local-software-files",
@@ -220,7 +224,7 @@ func DefaultConfig() *Config {
 		},
 		Webhook: WebhookConfig{
 			SoftWebIngestURL: "http://127.0.0.1:8080/api/v1/internal/package/ingest",
-			InternalSecret:   "softweb-secure-internal-secret-token",
+			InternalSecret:   "",
 		},
 		Notify: NotifyConfig{
 			WeComWebhook:    "",
@@ -290,7 +294,56 @@ func DynamicProxyFunc(cfg *Config) func(*http.Request) (*url.URL, error) {
 	}
 }
 
-// IsPathWithinBase 校验目标路径是否严格位于允许基目录之内，防止目录穿越逃逸。
+// SanitizePathSegment sanitizes a single path segment (version, arch, filename part)
+// to prevent directory traversal (/, \, ..) and control character injection.
+func SanitizePathSegment(raw, fallback string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fallback
+	}
+	var b strings.Builder
+	b.Grow(len(trimmed))
+	for _, r := range trimmed {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '_' || r == '-':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteRune('_')
+		default:
+			b.WriteRune('_')
+		}
+	}
+	cleaned := strings.ReplaceAll(b.String(), "..", "_")
+	cleaned = strings.Trim(cleaned, "._- ")
+	if cleaned == "" || cleaned == "." || cleaned == ".." {
+		return fallback
+	}
+	return cleaned
+}
+
+// resolveNearestExistingEval walks up targetPath until it finds an existing ancestor
+// so symlinked parent directories cannot be bypassed when validating not-yet-created files.
+func resolveNearestExistingEval(absPath string) string {
+	if resolved, err := filepath.EvalSymlinks(absPath); err == nil {
+		return resolved
+	}
+	var tail []string
+	cur := absPath
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return absPath
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := append([]string{resolved}, tail...)
+			return filepath.Join(parts...)
+		}
+	}
+}
+
+// IsPathWithinBase 校验目标路径是否严格位于允许基目录之内，防止目录穿越与符号链接逃逸。
 func IsPathWithinBase(targetPath, basePath string) bool {
 	if strings.TrimSpace(targetPath) == "" || strings.TrimSpace(basePath) == "" {
 		return false
@@ -303,12 +356,8 @@ func IsPathWithinBase(targetPath, basePath string) bool {
 	if err != nil {
 		return false
 	}
-	if resolvedBase, errBase := filepath.EvalSymlinks(absBase); errBase == nil {
-		if resolvedTarget, errTarget := filepath.EvalSymlinks(absTarget); errTarget == nil {
-			absBase = resolvedBase
-			absTarget = resolvedTarget
-		}
-	}
+	absBase = resolveNearestExistingEval(absBase)
+	absTarget = resolveNearestExistingEval(absTarget)
 	rel, err := filepath.Rel(absBase, absTarget)
 	if err != nil {
 		return false
@@ -319,20 +368,37 @@ func IsPathWithinBase(targetPath, basePath string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+func generateRandomHex(numBytes int) string {
+	b := make([]byte, numBytes)
+	if _, err := rand.Read(b); err != nil {
+		panic(fmt.Sprintf("crypto/rand failed: %v", err))
+	}
+	return hex.EncodeToString(b)
+}
+
+func isWeakPlaceholderSecret(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	return trimmed == "" ||
+		trimmed == "softweb-internal-secret-change-in-prod-2026" ||
+		trimmed == "softweb-secure-internal-secret-token" ||
+		trimmed == "CHANGE_ME"
+}
+
 func (c *Config) Save() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.SaveLocked()
 }
 
-// SaveLocked 在调用方已持有 c.mu 锁的前提下安全写回配置文件。
+// SaveLocked 在调用方已持有 c.mu 锁的前提下原子且安全（0600）写回配置文件。
 func (c *Config) SaveLocked() error {
 	path := c.ConfigPath
 	if path == "" {
 		path = "config.yaml"
 	}
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0755); err != nil {
+	dir := filepath.Dir(path)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0750); err != nil {
 			return err
 		}
 	}
@@ -340,7 +406,38 @@ func (c *Config) SaveLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
+	if dir == "" {
+		dir = "."
+	}
+	tmp, err := os.CreateTemp(dir, ".config-*.yaml.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		_ = tmp.Close()
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0600); err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func LoadConfig(path string) (*Config, error) {
@@ -384,6 +481,18 @@ func LoadConfig(path string) (*Config, error) {
 	if wingetAPI := os.Getenv("SOFTWEB_WINGET_API_URL"); wingetAPI != "" {
 		cfg.Sources.Winget.APIURL = strings.TrimSpace(wingetAPI)
 	}
+	if wingetCache := os.Getenv("SOFTWEB_WINGET_CACHE_DIR"); wingetCache != "" {
+		cfg.Sources.Winget.CacheDir = strings.TrimSpace(wingetCache)
+	}
+	if trustedProxies := os.Getenv("SOFTWEB_TRUSTED_PROXIES"); trustedProxies != "" {
+		var parsed []string
+		for _, item := range strings.Split(trustedProxies, ",") {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				parsed = append(parsed, trimmed)
+			}
+		}
+		cfg.Server.TrustedProxyCIDRs = parsed
+	}
 	if limitStr := os.Getenv("SOFTWEB_DISPLAY_VERSIONS_LIMIT"); limitStr != "" {
 		if n, err := strconv.Atoi(limitStr); err == nil && n >= 0 {
 			cfg.Portal.DisplayVersionsLimit = n
@@ -418,6 +527,22 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if proxy := os.Getenv("SOFTWEB_SYNC_PROXY"); proxy != "" {
 		cfg.Sync.Proxy = proxy
+	}
+
+	// 自动为缺失或占位默认密钥生成 CSPRNG 32 字节强密钥（Fail-Closed）
+	secretsRotated := false
+	if isWeakPlaceholderSecret(cfg.Auth.SessionSecret) {
+		cfg.Auth.SessionSecret = generateRandomHex(32)
+		secretsRotated = true
+	}
+	if isWeakPlaceholderSecret(cfg.Webhook.InternalSecret) {
+		cfg.Webhook.InternalSecret = generateRandomHex(32)
+		secretsRotated = true
+	}
+	if secretsRotated && path != "" {
+		if _, statErr := os.Stat(path); statErr == nil {
+			_ = cfg.SaveLocked()
+		}
 	}
 
 	// Ensure directories exist

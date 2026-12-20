@@ -42,12 +42,20 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	adminPass := h.cfg.Auth.AdminPass
 	h.cfg.RUnlock()
 
+	if adminPass == "" {
+		Unauthorized(w, "管理员密码尚未初始化，请通过 SOFTWEB_ADMIN_PASS 或 config.yaml 配置后重试")
+		return
+	}
 	if req.Username != adminUser || req.Password != adminPass {
 		Unauthorized(w, "用户名或密码错误")
 		return
 	}
 
 	token := h.sessions.GenerateSessionToken(req.Username)
+	if token == "" {
+		ServerError(w, "会话密钥未初始化，无法签发登录会话")
+		return
+	}
 
 	// Set HttpOnly Cookie
 	http.SetCookie(w, &http.Cookie{

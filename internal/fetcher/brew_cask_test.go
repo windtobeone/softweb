@@ -9,9 +9,11 @@ import (
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
+	"softweb/internal/netutil"
 )
 
 func TestBrewCaskFetcher_SyncCatalog(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	casks := []CaskItem{
 		{
 			Token:    "visual-studio-code",

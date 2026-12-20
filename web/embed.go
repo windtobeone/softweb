@@ -5,10 +5,9 @@ import (
 	"io/fs"
 )
 
-//go:embed all:*
+//go:embed index.html detail.html admin.html login.html static
 var WebFS embed.FS
 
-// GetSubFS returns sub filesystem rooted at web/
 func GetSubFS() fs.FS {
 	return WebFS
 }

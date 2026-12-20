@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"softweb/internal/config"
 	"softweb/internal/database"
+	"softweb/internal/netutil"
 )
 
 // Parser 数据解析器接口
@@ -57,16 +59,30 @@ func isPlaceholderVersion(v string) bool {
 	return lower == "" || lower == "latest" || lower == "最新版"
 }
 
+var (
+	headClientMu    sync.Mutex
+	headClientByCfg = make(map[*config.Config]*http.Client)
+)
+
+func getSharedHeadClient(cfg *config.Config) *http.Client {
+	headClientMu.Lock()
+	defer headClientMu.Unlock()
+	if c, ok := headClientByCfg[cfg]; ok {
+		return c
+	}
+	c := netutil.NewSafeHTTPClient(5*time.Second, config.DynamicProxyFunc(cfg))
+	if len(headClientByCfg) > 16 {
+		headClientByCfg = make(map[*config.Config]*http.Client)
+	}
+	headClientByCfg[cfg] = c
+	return c
+}
+
 func remoteContentLengthMatches(cfg *config.Config, downloadURL string, expectedSize int64) bool {
 	if downloadURL == "" || expectedSize <= 0 {
 		return true
 	}
-	client := &http.Client{
-		Timeout: 5 * time.Second,
-		Transport: &http.Transport{
-			Proxy: config.DynamicProxyFunc(cfg),
-		},
-	}
+	client := getSharedHeadClient(cfg)
 	req, err := http.NewRequest(http.MethodHead, downloadURL, nil)
 	if err != nil {
 		return true

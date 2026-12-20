@@ -3,7 +3,6 @@ package fetcher
 import (
 	"context"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"softweb/internal/config"
 	"softweb/internal/database"
 	"softweb/internal/model"
+	"softweb/internal/netutil"
 	"softweb/internal/service"
 )
 
@@ -64,25 +64,7 @@ func NewPooledHTTPClientFromConfig(timeout time.Duration, cfg *config.Config) *h
 }
 
 func newPooledHTTPClientWithProxy(timeout time.Duration, proxyFn func(*http.Request) (*url.URL, error)) *http.Client {
-	transport := &http.Transport{
-		Proxy: proxyFn,
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          200,
-		MaxIdleConnsPerHost:   50,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-		DisableCompression:   false,
-	}
-
-	return &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-	}
+	return netutil.NewSafeHTTPClient(timeout, proxyFn)
 }
 
 // filterTargetsBySource 按数据源、目录归属及启用订阅严格筛选待抓取软件 ID，避免跨源串扰。

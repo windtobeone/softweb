@@ -26,6 +26,7 @@ func TestStorageArchiver_ArchiveAndManifest(t *testing.T) {
 
 	tmpIncoming, _ := os.MkdirTemp("", "test_arch_incoming_*")
 	defer os.RemoveAll(tmpIncoming)
+	cfg.Storage.IncomingDir = tmpIncoming
 
 	// Create a dummy incoming file
 	tmpFile := filepath.Join(tmpIncoming, ".tmp_task1_7z2407-x64.exe")
@@ -150,6 +151,7 @@ func TestStorageArchiver_DBPersistence(t *testing.T) {
 	// 2. 测试 EventDownloadSucceed 成功入库
 	tmpIncoming, _ := os.MkdirTemp("", "test_arch_incoming_success_*")
 	defer os.RemoveAll(tmpIncoming)
+	cfg.Storage.IncomingDir = tmpIncoming
 	tmpFile := filepath.Join(tmpIncoming, "app.exe")
 	_ = os.WriteFile(tmpFile, []byte("ok content"), 0644)
 

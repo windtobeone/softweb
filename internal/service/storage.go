@@ -115,13 +115,20 @@ func (s *StorageService) SaveUploadedPackage(
 		return 0, "", "", "", fmt.Errorf("failed to create target storage directory: %w", err)
 	}
 
-	ext := filepath.Ext(fileHeader.Filename)
-	safeVersion := strings.ReplaceAll(strings.TrimSpace(version), " ", "_")
-	safeArch := strings.ReplaceAll(strings.TrimSpace(arch), " ", "_")
+	rawExt := filepath.Ext(filepath.Base(strings.ReplaceAll(fileHeader.Filename, "\\", "/")))
+	ext := ""
+	if rawExt != "" && len(rawExt) <= 20 && !strings.ContainsAny(rawExt, `/\:*?"<>|`) && !strings.Contains(rawExt, "..") {
+		ext = rawExt
+	}
+	safeVersion := config.SanitizePathSegment(version, "latest")
+	safeArch := config.SanitizePathSegment(arch, "all")
 	timestamp := time.Now().Unix()
 
 	localFileName := fmt.Sprintf("%s_%s_%d%s", safeVersion, safeArch, timestamp, ext)
 	fullFilePath := filepath.Join(fullDir, localFileName)
+	if !config.IsPathWithinBase(fullFilePath, s.cfg.Storage.RootDir) {
+		return 0, "", "", "", fmt.Errorf("安全限制：目标存储路径越出允许边界")
+	}
 
 	dst, err := os.Create(fullFilePath)
 	if err != nil {
@@ -195,10 +202,27 @@ func (s *StorageService) ResolveAbsolutePath(storedPath string) string {
 	return filepath.Join(s.cfg.Storage.RootDir, normalized)
 }
 
+// ResolveSafePath resolves storedPath to an absolute path and verifies it strictly
+// stays within the configured Storage.RootDir or Storage.IncomingDir (symlink-aware).
+func (s *StorageService) ResolveSafePath(storedPath string) (string, error) {
+	trimmed := strings.TrimSpace(storedPath)
+	if trimmed == "" {
+		return "", fmt.Errorf("文件路径不能为空")
+	}
+	absPath := s.ResolveAbsolutePath(trimmed)
+	if !s.isAllowedLocalPath(absPath) {
+		return "", fmt.Errorf("安全限制：文件路径越出允许的存储目录边界")
+	}
+	return absPath, nil
+}
+
 // CheckFileIntegrity checks if file exists and validates SHA256
 func (s *StorageService) CheckFileIntegrity(storedPath string, expectedSHA256 string) (int, error) {
 	// Status: 1 = normal, 2 = missing, 3 = damaged
-	absPath := s.ResolveAbsolutePath(storedPath)
+	absPath, err := s.ResolveSafePath(storedPath)
+	if err != nil {
+		return 3, err
+	}
 	file, err := os.Open(absPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -223,7 +247,10 @@ func (s *StorageService) CheckFileIntegrity(storedPath string, expectedSHA256 st
 
 // DeleteFile deletes physical file on disk
 func (s *StorageService) DeleteFile(storedPath string) error {
-	absPath := s.ResolveAbsolutePath(storedPath)
+	absPath, err := s.ResolveSafePath(storedPath)
+	if err != nil {
+		return err
+	}
 	if err := os.Remove(absPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -429,12 +456,19 @@ func (s *StorageService) ArchiveLocalFile(
 			return 0, "", "", "", fmt.Errorf("创建存储目标目录失败: %w", err)
 		}
 
-		ext := filepath.Ext(srcInfo.Name())
-		safeVersion := strings.ReplaceAll(strings.TrimSpace(version), " ", "_")
-		safeArch := strings.ReplaceAll(strings.TrimSpace(arch), " ", "_")
+		rawExt := filepath.Ext(filepath.Base(srcInfo.Name()))
+		ext := ""
+		if rawExt != "" && len(rawExt) <= 20 && !strings.ContainsAny(rawExt, `/\:*?"<>|`) && !strings.Contains(rawExt, "..") {
+			ext = rawExt
+		}
+		safeVersion := config.SanitizePathSegment(version, "latest")
+		safeArch := config.SanitizePathSegment(arch, "all")
 		timestamp := time.Now().Unix()
 		localFileName := fmt.Sprintf("%s_%s_%d%s", safeVersion, safeArch, timestamp, ext)
 		destFullPath := filepath.Join(fullDir, localFileName)
+		if !config.IsPathWithinBase(destFullPath, s.cfg.Storage.RootDir) {
+			return 0, "", "", "", fmt.Errorf("安全限制：目标归档路径越出允许存储目录边界")
+		}
 
 		dstFile, err := os.Create(destFullPath)
 		if err != nil {

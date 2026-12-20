@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"softweb/internal/config"
 	"softweb/internal/downloader"
+	"softweb/internal/netutil"
 	"softweb/internal/scheduler"
 )
 
@@ -157,6 +159,36 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 校验代理与 Webhook URL 格式与 SSRF 边界（在加写锁前完成，避免 DNS 解析阻塞锁）
+	trimmedProxy := strings.TrimSpace(req.Sync.Proxy)
+	if trimmedProxy != "" {
+		parsedProxy, err := url.Parse(trimmedProxy)
+		if err != nil || parsedProxy.Host == "" {
+			BadRequest(w, "代理地址格式无效，请使用如 http://127.0.0.1:7890 的完整 URL")
+			return
+		}
+		scheme := strings.ToLower(parsedProxy.Scheme)
+		if scheme != "http" && scheme != "https" && scheme != "socks5" && scheme != "socks5h" {
+			BadRequest(w, "代理协议仅支持 http / https / socks5 / socks5h")
+			return
+		}
+	}
+
+	wecomURL := strings.TrimSpace(req.Notify.WeComWebhook)
+	if wecomURL != "" {
+		if _, err := netutil.ValidateTargetURL(r.Context(), wecomURL); err != nil {
+			BadRequest(w, "企业微信 Webhook 地址不合法或指向内网地址: "+err.Error())
+			return
+		}
+	}
+	dingtalkURL := strings.TrimSpace(req.Notify.DingTalkWebhook)
+	if dingtalkURL != "" {
+		if _, err := netutil.ValidateTargetURL(r.Context(), dingtalkURL); err != nil {
+			BadRequest(w, "钉钉 Webhook 地址不合法或指向内网地址: "+err.Error())
+			return
+		}
+	}
+
 	h.cfg.Lock()
 	defer h.cfg.Unlock()
 
@@ -184,7 +216,7 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	h.cfg.Sync.Cron = req.Sync.Cron
 	h.cfg.Sync.Concurrency = req.Sync.Concurrency
 	h.cfg.Sync.KeepVersionsDefault = req.Sync.KeepVersionsDefault
-	h.cfg.Sync.Proxy = req.Sync.Proxy
+	h.cfg.Sync.Proxy = trimmedProxy
 
 	h.cfg.Sources.Soft360.Enabled = req.Sources.Soft360.Enabled
 	h.cfg.Sources.QQSoft.Enabled = req.Sources.QQSoft.Enabled
@@ -197,8 +229,6 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	h.cfg.Portal.DisplayVersionsLimit = req.Portal.DisplayVersionsLimit
 
-	wecomURL := strings.TrimSpace(req.Notify.WeComWebhook)
-	dingtalkURL := strings.TrimSpace(req.Notify.DingTalkWebhook)
 	h.cfg.Notify.WeComWebhook = wecomURL
 	h.cfg.Notify.WeCom.WebhookURL = wecomURL
 	h.cfg.Notify.WeCom.Enabled = wecomURL != ""

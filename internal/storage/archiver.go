@@ -128,7 +128,11 @@ func (sa *StorageArchiver) handleDownloadSucceed(ctx context.Context, event bus.
 		return nil
 	}
 
-	// 1. 规范化路径计算
+	// 1. 规范化路径计算（严格清洗版本与文件名，防止路径穿越）
+	if !config.IsPathWithinBase(payload.LocalFilePath, sa.cfg.Storage.IncomingDir) &&
+		!config.IsPathWithinBase(payload.LocalFilePath, sa.cfg.Storage.RootDir) {
+		return fmt.Errorf("安全限制：待归档源文件路径越出允许目录边界")
+	}
 	osFolder := strings.ToLower(service.NormalizeOS(payload.OS))
 	if osFolder == "win" {
 		osFolder = "windows"
@@ -141,13 +145,18 @@ func (sa *StorageArchiver) handleDownloadSucceed(ctx context.Context, event bus.
 		}
 	}
 
-	destDir := filepath.Join(sa.cfg.Storage.RootDir, osFolder, softFolder, payload.Version)
+	safeVer := config.SanitizePathSegment(payload.Version, "latest")
+	safeFileName := config.SanitizePathSegment(filepath.Base(strings.ReplaceAll(payload.LocalFileName, "\\", "/")), "installer.bin")
+
+	destDir := filepath.Join(sa.cfg.Storage.RootDir, osFolder, softFolder, safeVer)
+	destFilePath := filepath.Join(destDir, safeFileName)
+	if !config.IsPathWithinBase(destFilePath, sa.cfg.Storage.RootDir) {
+		return fmt.Errorf("安全限制：目标归档路径越出存储根目录边界")
+	}
 	if err := os.MkdirAll(destDir, 0755); err != nil {
 		log.Printf("[StorageArchiver] Failed to create dest dir %s: %v", destDir, err)
 		return err
 	}
-
-	destFilePath := filepath.Join(destDir, payload.LocalFileName)
 
 	// 2. 移动/重命名临时文件至正式目录
 	if err := os.Rename(payload.LocalFilePath, destFilePath); err != nil {

@@ -7,10 +7,21 @@ services:
       dockerfile: Dockerfile
     container_name: softweb
     restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    mem_limit: 2g
+    pids_limit: 256
     ports:
       - "18081:8080"
     environment:
       - TZ=Asia/Shanghai
+      - HOME=/app/storage/cache
+      - TMPDIR=/app/storage/tmp
       - SOFTWEB_LOG_STDOUT=true
       - SOFTWEB_SERVER_HOST=0.0.0.0
       - SOFTWEB_SERVER_PORT=8080
@@ -19,6 +30,7 @@ services:
       - SOFTWEB_INCOMING_DIR=/app/storage/incoming
       - SOFTWEB_ICONS_DIR=/app/storage/icons
       - SOFTWEB_DB_PATH=/app/storage/db/soft.db
+      - SOFTWEB_WINGET_CACHE_DIR=/app/storage/cache/winget-pkgs
     volumes:
       - ./data/config:/app/config
       - ./data/storage:/app/storage
@@ -28,4 +40,3 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
-

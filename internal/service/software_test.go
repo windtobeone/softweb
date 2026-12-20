@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"softweb/internal/config"
+	"softweb/internal/netutil"
 )
 
 func TestSoftwareService_List_AggregatesPlatformsAndLatestSize(t *testing.T) {
@@ -292,6 +293,7 @@ func TestSoftwareService_PublicDetailVisibilityManifestCleanupAndSubscriptionCat
 }
 
 func TestPackageService_UploadAndCreate_InlineNewSoftwareAndEnsureIcon(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 

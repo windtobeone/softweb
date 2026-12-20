@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/smtp"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
+	"softweb/internal/netutil"
 )
 
 type Notifier struct {
@@ -25,22 +25,9 @@ type Notifier struct {
 
 func NewNotifier(eb bus.EventBus, cfg *config.Config) *Notifier {
 	n := &Notifier{
-		eb:  eb,
-		cfg: cfg,
-		client: &http.Client{
-			Timeout: 10 * time.Second,
-			Transport: &http.Transport{
-				Proxy: config.DynamicProxyFunc(cfg),
-				DialContext: (&net.Dialer{
-					Timeout:   8 * time.Second,
-					KeepAlive: 30 * time.Second,
-				}).DialContext,
-				ForceAttemptHTTP2:   true,
-				MaxIdleConns:        20,
-				IdleConnTimeout:     60 * time.Second,
-				TLSHandshakeTimeout: 8 * time.Second,
-			},
-		},
+		eb:     eb,
+		cfg:    cfg,
+		client: netutil.NewSafeHTTPClient(10*time.Second, config.DynamicProxyFunc(cfg)),
 	}
 
 	if eb != nil {
@@ -255,22 +242,27 @@ func (n *Notifier) SendTest(channel, title, markdownContent string) (string, err
 
 func checkWebhookResponse(resp *http.Response) error {
 	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
+	var apiResp struct {
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
 	}
-	if len(bodyBytes) > 0 {
-		var apiResp struct {
-			ErrCode int    `json:"errcode"`
-			ErrMsg  string `json:"errmsg"`
+	parsedJSON := len(bodyBytes) > 0 && json.Unmarshal(bodyBytes, &apiResp) == nil
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if parsedJSON && apiResp.ErrMsg != "" {
+			return fmt.Errorf("HTTP %d (errcode=%d): %s", resp.StatusCode, apiResp.ErrCode, apiResp.ErrMsg)
 		}
-		if err := json.Unmarshal(bodyBytes, &apiResp); err == nil && apiResp.ErrCode != 0 {
-			return fmt.Errorf("网关拒绝 (errcode=%d): %s", apiResp.ErrCode, apiResp.ErrMsg)
-		}
+		return fmt.Errorf("Webhook 网关返回异常状态 HTTP %d", resp.StatusCode)
+	}
+	if parsedJSON && apiResp.ErrCode != 0 {
+		return fmt.Errorf("网关拒绝 (errcode=%d): %s", apiResp.ErrCode, apiResp.ErrMsg)
 	}
 	return nil
 }
 
 func (n *Notifier) sendWeCom(webhookURL, markdown string) error {
+	if _, err := netutil.ValidateTargetURL(context.Background(), webhookURL); err != nil {
+		return fmt.Errorf("Webhook 地址未通过安全校验: %w", err)
+	}
 	body := map[string]interface{}{
 		"msgtype": "markdown",
 		"markdown": map[string]string{
@@ -281,13 +273,16 @@ func (n *Notifier) sendWeCom(webhookURL, markdown string) error {
 
 	resp, err := n.client.Post(webhookURL, "application/json", bytes.NewReader(data))
 	if err != nil {
-		return err
+		return fmt.Errorf("%s", netutil.SanitizeError(err))
 	}
 	defer resp.Body.Close()
 	return checkWebhookResponse(resp)
 }
 
 func (n *Notifier) sendDingTalk(webhookURL, title, markdown string) error {
+	if _, err := netutil.ValidateTargetURL(context.Background(), webhookURL); err != nil {
+		return fmt.Errorf("Webhook 地址未通过安全校验: %w", err)
+	}
 	body := map[string]interface{}{
 		"msgtype": "markdown",
 		"markdown": map[string]string{
@@ -299,7 +294,7 @@ func (n *Notifier) sendDingTalk(webhookURL, title, markdown string) error {
 
 	resp, err := n.client.Post(webhookURL, "application/json", bytes.NewReader(data))
 	if err != nil {
-		return err
+		return fmt.Errorf("%s", netutil.SanitizeError(err))
 	}
 	defer resp.Body.Close()
 	return checkWebhookResponse(resp)

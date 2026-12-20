@@ -13,9 +13,11 @@ import (
 
 	"softweb/internal/bus"
 	"softweb/internal/config"
+	"softweb/internal/netutil"
 )
 
 func TestDownloader_SuccessAndHashVerify(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	testContent := []byte("Hello, this is a simulated 7-Zip installation package binary content.")
 	hasher := sha256.New()
 	hasher.Write(testContent)
@@ -84,6 +86,7 @@ func TestDownloader_SuccessAndHashVerify(t *testing.T) {
 }
 
 func TestDownloader_HashMismatch(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	testContent := []byte("Different content for mismatch test")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(testContent)))
@@ -183,6 +186,7 @@ func TestExtractFileNameFromURL_DualArchIsolation(t *testing.T) {
 }
 
 func TestDownloader_DualArchConcurrentIsolation(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	armContent := []byte("APPLE-SILICON-BINARY-PAYLOAD-1234567890")
 	x64Content := []byte("INTEL-X64-BINARY-PAYLOAD-ABCDEFGHIJKL")
 	armSum := sha256.Sum256(armContent)

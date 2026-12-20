@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +22,7 @@ import (
 
 	"softweb/internal/config"
 	"softweb/internal/database"
+	"softweb/internal/netutil"
 )
 
 const (
@@ -98,21 +98,7 @@ func DetectValidImageExt(data []byte, origExt string) (string, bool) {
 }
 
 func newDynamicIconHTTPClient(cfg *config.Config, timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			Proxy: config.DynamicProxyFunc(cfg),
-			DialContext: (&net.Dialer{
-				Timeout:   8 * time.Second,
-				KeepAlive: 30 * time.Second,
-			}).DialContext,
-			ForceAttemptHTTP2:   true,
-			MaxIdleConns:        50,
-			MaxIdleConnsPerHost: 10,
-			IdleConnTimeout:     60 * time.Second,
-			TLSHandshakeTimeout: 8 * time.Second,
-		},
-	}
+	return netutil.NewSafeHTTPClient(timeout, config.DynamicProxyFunc(cfg))
 }
 
 func (s *StorageService) IconsDirPath() string {
@@ -168,8 +154,13 @@ func (s *StorageService) cacheRemoteIconWithClient(ctx context.Context, rawURL s
 		return trimmed
 	}
 
-	parsed, err := url.Parse(trimmed)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	parsed, err := netutil.ValidateTargetURL(ctx, trimmed)
+	if err != nil {
+		log.Printf("[IconCache] Blocked icon URL %s: %v", netutil.SanitizeURLForLog(trimmed), err)
 		return ""
 	}
 
@@ -220,13 +211,13 @@ func (s *StorageService) cacheRemoteIconWithClient(ctx context.Context, rawURL s
 
 	resp, err := client.Do(req)
 	if err != nil {
-		log.Printf("[IconCache] Failed to fetch icon %s: %v", trimmed, err)
+		log.Printf("[IconCache] Failed to fetch icon %s: %s", netutil.SanitizeURLForLog(trimmed), netutil.SanitizeError(err))
 		return ""
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("[IconCache] Icon endpoint returned HTTP %d for %s", resp.StatusCode, trimmed)
+		log.Printf("[IconCache] Icon endpoint returned HTTP %d for %s", resp.StatusCode, netutil.SanitizeURLForLog(trimmed))
 		return ""
 	}
 

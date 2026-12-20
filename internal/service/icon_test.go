@@ -15,6 +15,7 @@ import (
 
 	"softweb/internal/config"
 	"softweb/internal/model"
+	"softweb/internal/netutil"
 )
 
 var validSamplePNG = []byte{
@@ -103,6 +104,7 @@ func TestStorageService_SaveUploadedIconValidation(t *testing.T) {
 }
 
 func TestStorageService_CacheRemoteIcon_DedupAndHTMLReject(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	var pngHits int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -144,6 +146,7 @@ func TestStorageService_CacheRemoteIcon_DedupAndHTMLReject(t *testing.T) {
 }
 
 func TestIconResolver_MultiStagePipeline(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 

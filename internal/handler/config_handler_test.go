@@ -109,6 +109,7 @@ func TestAuthHandler_ChangePasswordInvalidatesAllSessions(t *testing.T) {
 	cfg.ConfigPath = filepath.Join(tmpDir, "config.yaml")
 	cfg.Auth.AdminUser = "admin"
 	cfg.Auth.AdminPass = "oldpass123"
+	cfg.Auth.SessionSecret = "test-session-secret-0123456789abcdef"
 
 	sessions := middleware.NewSessionStore(cfg)
 	h := NewAuthHandler(cfg, sessions)

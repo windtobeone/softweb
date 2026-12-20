@@ -345,13 +345,17 @@ func (f *WingetFetcher) LocatePackageDir(softwareID string) (string, error) {
 	manifestsDir := filepath.Join(cacheDir, "manifests")
 
 	softwareID = strings.TrimSpace(softwareID)
-	if softwareID == "" || strings.HasPrefix(softwareID, ".") {
+	if softwareID == "" || strings.HasPrefix(softwareID, ".") ||
+		strings.Contains(softwareID, "..") || strings.ContainsAny(softwareID, `/\`) {
 		return "", fmt.Errorf("invalid software_id: %s", softwareID)
 	}
 
 	parts := strings.Split(softwareID, ".")
 	if len(parts) < 2 || len(parts[0]) == 0 {
 		directPath := filepath.Join(manifestsDir, strings.ToLower(softwareID[:1]), softwareID)
+		if !config.IsPathWithinBase(directPath, manifestsDir) {
+			return "", fmt.Errorf("invalid software_id path: %s", softwareID)
+		}
 		if fi, err := os.Stat(directPath); err == nil && fi.IsDir() {
 			return directPath, nil
 		}
@@ -360,15 +364,21 @@ func (f *WingetFetcher) LocatePackageDir(softwareID string) (string, error) {
 
 	publisher := parts[0]
 	firstChar := strings.ToLower(string(publisher[0]))
-	appName := strings.Join(parts[1:], "/")
+	appName := filepath.Join(parts[1:]...)
 
 	targetPath := filepath.Join(manifestsDir, firstChar, publisher, appName)
+	if !config.IsPathWithinBase(targetPath, manifestsDir) {
+		return "", fmt.Errorf("invalid software_id path: %s", softwareID)
+	}
 	if fi, err := os.Stat(targetPath); err == nil && fi.IsDir() {
 		return targetPath, nil
 	}
 
 	// 容错：有些包没有二级目录 (如 manifests/g/Git/Git)
 	flatPath := filepath.Join(manifestsDir, firstChar, publisher, strings.Join(parts[1:], "."))
+	if !config.IsPathWithinBase(flatPath, manifestsDir) {
+		return "", fmt.Errorf("invalid software_id path: %s", softwareID)
+	}
 	if fi, err := os.Stat(flatPath); err == nil && fi.IsDir() {
 		return flatPath, nil
 	}

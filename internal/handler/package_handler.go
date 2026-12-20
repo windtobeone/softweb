@@ -99,8 +99,12 @@ func (h *PackageHandler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resolve local file path
-	absPath := h.storageService.ResolveAbsolutePath(pkg.LocalFilePath)
+	// Resolve and validate local file path stays strictly within storage boundaries
+	absPath, err := h.storageService.ResolveSafePath(pkg.LocalFilePath)
+	if err != nil {
+		JSONResponse(w, http.StatusForbidden, 403, "非法的文件存储路径", nil)
+		return
+	}
 	fileInfo, err := os.Stat(absPath)
 	if err != nil {
 		if os.IsNotExist(err) {

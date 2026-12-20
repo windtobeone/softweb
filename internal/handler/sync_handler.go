@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -104,10 +105,12 @@ func (h *SyncHandler) IngestPackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. 鉴权：校验 X-Internal-Secret 请求头
+	// 1. 鉴权：Fail-Closed 恒定时间校验 X-Internal-Secret 请求头
 	clientSecret := strings.TrimSpace(r.Header.Get("X-Internal-Secret"))
+	h.cfg.RLock()
 	configuredSecret := strings.TrimSpace(h.cfg.Webhook.InternalSecret)
-	if configuredSecret != "" && clientSecret != configuredSecret {
+	h.cfg.RUnlock()
+	if configuredSecret == "" || subtle.ConstantTimeCompare([]byte(clientSecret), []byte(configuredSecret)) != 1 {
 		Unauthorized(w, "invalid or missing X-Internal-Secret token")
 		return
 	}

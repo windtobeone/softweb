@@ -254,13 +254,29 @@ func (rt *Router) Setup() http.Handler {
 				path = "login.html"
 			}
 
-			// 优先读取本地磁盘 web/ 目录，方便实时热更新；若不存在则回退至 embed.FS
+			// 严格拦截隐藏点文件、路径穿越及源码文件（如 embed.go）
+			cleanPath := strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+path)), "/")
+			if cleanPath == "" || strings.HasSuffix(strings.ToLower(cleanPath), ".go") {
+				http.NotFound(w, r)
+				return
+			}
+			for _, seg := range strings.Split(cleanPath, "/") {
+				if strings.HasPrefix(seg, ".") {
+					http.NotFound(w, r)
+					return
+				}
+			}
+			path = cleanPath
+
+			// 仅在显式开发模式环境变量 SOFTWEB_DEV_WEB_DIR=true 下允许本地磁盘 web/ 覆盖，生产环境严格仅读 embed.FS
 			var data []byte
 			var err error
-			diskPath := filepath.Join("web", filepath.FromSlash(path))
-			if config.IsPathWithinBase(diskPath, "web") {
-				if diskData, diskErr := os.ReadFile(diskPath); diskErr == nil {
-					data = diskData
+			if strings.EqualFold(os.Getenv("SOFTWEB_DEV_WEB_DIR"), "true") {
+				diskPath := filepath.Join("web", filepath.FromSlash(path))
+				if config.IsPathWithinBase(diskPath, "web") {
+					if diskData, diskErr := os.ReadFile(diskPath); diskErr == nil {
+						data = diskData
+					}
 				}
 			}
 			if data == nil {
