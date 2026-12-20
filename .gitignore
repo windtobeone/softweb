@@ -28,7 +28,6 @@ config.yaml
 # === 本地运行数据、存储与数据库 (Storage, Logs & Database) ===
 /data/
 /storage/
-**/storage/
 /logs/
 *.log
 *.db

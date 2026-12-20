@@ -3,10 +3,9 @@
 .env
 .env.*
 config.yaml
-data/
-storage/
-**/storage/
-logs/
+/data/
+/storage/
+/logs/
 tools/
 360_soft_list.csv
 docker-compose.yml
