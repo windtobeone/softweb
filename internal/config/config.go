@@ -61,12 +61,6 @@ type BrewCaskSourceConfig struct {
 	APIURL  string `yaml:"api_url"`
 }
 
-// CustomSourceConfig 国内自定义官方源配置
-type CustomSourceConfig struct {
-	Enabled bool     `yaml:"enabled"`
-	Apps    []string `yaml:"apps"`
-}
-
 // QQSoftSourceConfig 腾讯软件中心官方源配置
 type QQSoftSourceConfig struct {
 	Enabled bool `yaml:"enabled"`
@@ -81,7 +75,6 @@ type Soft360SourceConfig struct {
 type SourcesConfig struct {
 	Winget   WingetSourceConfig   `yaml:"winget"`
 	BrewCask BrewCaskSourceConfig `yaml:"brew_cask"`
-	Custom   CustomSourceConfig   `yaml:"custom"`
 	QQSoft   QQSoftSourceConfig   `yaml:"qq_soft"`
 	Soft360  Soft360SourceConfig  `yaml:"soft360"`
 }
@@ -212,10 +205,6 @@ func DefaultConfig() *Config {
 			BrewCask: BrewCaskSourceConfig{
 				Enabled: true,
 				APIURL:  "https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api/cask.json",
-			},
-			Custom: CustomSourceConfig{
-				Enabled: true,
-				Apps:    []string{"wechat", "wpsoffice"},
 			},
 		},
 		Portal: PortalConfig{
@@ -382,12 +371,6 @@ func isWeakPlaceholderSecret(s string) bool {
 		trimmed == "softweb-internal-secret-change-in-prod-2026" ||
 		trimmed == "softweb-secure-internal-secret-token" ||
 		trimmed == "CHANGE_ME"
-}
-
-func (c *Config) Save() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.SaveLocked()
 }
 
 // SaveLocked 在调用方已持有 c.mu 锁的前提下原子且安全（0600）写回配置文件。

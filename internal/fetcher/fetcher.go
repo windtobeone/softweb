@@ -47,17 +47,6 @@ func LogProgress(format string, args ...interface{}) {
 	}
 }
 
-// NewPooledHTTPClient 创建支持高吞吐连接池与 Keep-Alive 长连接复用的高性能 HTTP 客户端
-func NewPooledHTTPClient(timeout time.Duration, proxyStr ...string) *http.Client {
-	proxyFn := http.ProxyFromEnvironment
-	if len(proxyStr) > 0 && strings.TrimSpace(proxyStr[0]) != "" {
-		if proxyURL, err := url.Parse(strings.TrimSpace(proxyStr[0])); err == nil {
-			proxyFn = http.ProxyURL(proxyURL)
-		}
-	}
-	return newPooledHTTPClientWithProxy(timeout, proxyFn)
-}
-
 // NewPooledHTTPClientFromConfig 创建支持按热配置实时动态切换代理的高性能 HTTP 客户端。
 func NewPooledHTTPClientFromConfig(timeout time.Duration, cfg *config.Config) *http.Client {
 	return newPooledHTTPClientWithProxy(timeout, config.DynamicProxyFunc(cfg))

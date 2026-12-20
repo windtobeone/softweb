@@ -269,13 +269,6 @@ func (s *SyncService) IngestPackage(req *IngestPackageRequest) (*model.Package, 
 	}, nil
 }
 
-// PruneSupersededPackages 自动清理软件超期历史版本，释放物理磁盘空间 (Storage GC)
-func (s *SyncService) PruneSupersededPackages(softwareID int64) {
-	if s.softwareSvc != nil {
-		s.softwareSvc.PruneSupersededPackages(softwareID)
-	}
-}
-
 // SaveCatalogBatch 批量保存/更新软件大盘索引
 func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 	if len(items) == 0 {
@@ -368,8 +361,10 @@ func (s *SyncService) RebuildCatalogFTSIndex() error {
 
 func (s *SyncService) getEnabledSources() []string {
 	if s.cfg == nil {
-		return []string{"qq_soft", "360_soft", "winget", "brew_cask", "custom"}
+		return []string{"qq_soft", "360_soft", "winget", "brew_cask"}
 	}
+	s.cfg.RLock()
+	defer s.cfg.RUnlock()
 	var res []string
 	if s.cfg.Sources.QQSoft.Enabled {
 		res = append(res, "qq_soft")
@@ -382,9 +377,6 @@ func (s *SyncService) getEnabledSources() []string {
 	}
 	if s.cfg.Sources.BrewCask.Enabled {
 		res = append(res, "brew_cask")
-	}
-	if s.cfg.Sources.Custom.Enabled {
-		res = append(res, "custom")
 	}
 	return res
 }

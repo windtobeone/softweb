@@ -17,6 +17,11 @@ func TestConfigHandler_PublicAndAdminPortalPlatforms(t *testing.T) {
 	cfgPath := filepath.Join(tmpDir, "config.yaml")
 	cfg := config.DefaultConfig()
 	cfg.ConfigPath = cfgPath
+	cfg.Storage.RootDir = filepath.Join(tmpDir, "files")
+	cfg.Storage.IncomingDir = filepath.Join(tmpDir, "incoming")
+	cfg.Storage.IconsDir = filepath.Join(tmpDir, "icons")
+	cfg.Storage.DBPath = filepath.Join(tmpDir, "db", "soft.db")
+	cfg.Sources.Winget.CacheDir = filepath.Join(tmpDir, "cache", "winget")
 
 	h := NewConfigHandler(cfgPath, cfg, nil)
 
@@ -46,7 +51,7 @@ func TestConfigHandler_PublicAndAdminPortalPlatforms(t *testing.T) {
 	}
 
 	// 2. Admin updates visible_platforms to Windows + Linux and display_versions_limit to 5, keep_versions_default to 10
-	updateBody := `{"sync":{"cron":"0 2 * * *","concurrency":3,"keep_versions_default":10},"sources":{"soft360":{"enabled":true},"qq_soft":{"enabled":true},"winget":{"enabled":true},"brew_cask":{"enabled":true},"custom":{"enabled":true}},"portal":{"visible_platforms":["linux","win"],"display_versions_limit":5},"notify":{}}`
+	updateBody := `{"sync":{"cron":"0 2 * * *","concurrency":3,"keep_versions_default":10},"sources":{"soft360":{"enabled":true},"qq_soft":{"enabled":true},"winget":{"enabled":true},"brew_cask":{"enabled":true}},"portal":{"visible_platforms":["linux","win"],"display_versions_limit":5},"notify":{}}`
 	putReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", bytes.NewBufferString(updateBody))
 	putRec := httptest.NewRecorder()
 	h.UpdateConfig(putRec, putReq)

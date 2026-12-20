@@ -317,16 +317,6 @@ function showConfirm(options) {
   });
 }
 
-function showAlert(message, title = '系统提示', type = 'info') {
-  return showConfirm({
-    title: title,
-    message: message,
-    cancelText: '',
-    confirmText: '我知道了',
-    type: type
-  });
-}
-
 function showPrompt(options) {
   let opts = {};
   if (typeof options === 'string') {

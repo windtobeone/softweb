@@ -48,9 +48,6 @@ sources:
     enabled: true
   qq_soft:
     enabled: true
-  custom:
-    enabled: false
-    manifest_url: ""
 
 webhook:
   softweb_ingest_url: "http://127.0.0.1:8080/api/v1/internal/package/ingest"

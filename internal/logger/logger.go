@@ -2,23 +2,11 @@ package logger
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
-	"os"
-	"time"
 
 	"softweb/internal/bus"
 )
-
-// LogEntry 结构化日志实体
-type LogEntry struct {
-	Timestamp string        `json:"timestamp"`
-	Level     string        `json:"level"`
-	EventType bus.EventType `json:"event_type,omitempty"`
-	Message   string        `json:"message"`
-	Payload   interface{}   `json:"payload,omitempty"`
-}
 
 // EventLogger 事件日志记录器
 type EventLogger struct {
@@ -61,25 +49,6 @@ func (el *EventLogger) handleEvent(ctx context.Context, event bus.Event) error {
 		}
 	}
 
-	// 打印标准格式日志
-	if level == "WARN" || level == "ERROR" {
-		log.Printf("[%s] [%s] %s", level, event.Type, msg)
-	} else {
-		log.Printf("[%s] [%s] %s", level, event.Type, msg)
-	}
-
+	log.Printf("[%s] [%s] %s", level, event.Type, msg)
 	return nil
-}
-
-
-// LogJSON 输出 JSON 格式结构化日志
-func LogJSON(level, msg string, extra interface{}) {
-	entry := LogEntry{
-		Timestamp: time.Now().Format(time.RFC3339),
-		Level:     level,
-		Message:   msg,
-		Payload:   extra,
-	}
-	data, _ := json.Marshal(entry)
-	fmt.Fprintln(os.Stdout, string(data))
 }

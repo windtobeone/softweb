@@ -494,10 +494,8 @@ func (h *SyncHandler) isSourceEnabled(name string) bool {
 		return h.cfg.Sources.Winget.Enabled
 	case "brew_cask", "brew":
 		return h.cfg.Sources.BrewCask.Enabled
-	case "custom":
-		return h.cfg.Sources.Custom.Enabled
 	default:
-		return true
+		return false
 	}
 }
 

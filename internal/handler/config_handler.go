@@ -61,9 +61,6 @@ type ConfigDTO struct {
 		BrewCask struct {
 			Enabled bool `json:"enabled"`
 		} `json:"brew_cask"`
-		Custom struct {
-			Enabled bool `json:"enabled"`
-		} `json:"custom"`
 	} `json:"sources"`
 	Portal struct {
 		VisiblePlatforms     []string `json:"visible_platforms"`
@@ -162,7 +159,6 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	dto.Sources.QQSoft.Enabled = h.cfg.Sources.QQSoft.Enabled
 	dto.Sources.Winget.Enabled = h.cfg.Sources.Winget.Enabled
 	dto.Sources.BrewCask.Enabled = h.cfg.Sources.BrewCask.Enabled
-	dto.Sources.Custom.Enabled = h.cfg.Sources.Custom.Enabled
 
 	if h.cfg.Portal.VisiblePlatforms != nil {
 		dto.Portal.VisiblePlatforms = append([]string{}, h.cfg.Portal.VisiblePlatforms...)
@@ -287,7 +283,6 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	h.cfg.Sources.QQSoft.Enabled = req.Sources.QQSoft.Enabled
 	h.cfg.Sources.Winget.Enabled = req.Sources.Winget.Enabled
 	h.cfg.Sources.BrewCask.Enabled = req.Sources.BrewCask.Enabled
-	h.cfg.Sources.Custom.Enabled = req.Sources.Custom.Enabled
 
 	if req.Portal.VisiblePlatforms != nil {
 		h.cfg.Portal.VisiblePlatforms = config.NormalizeVisiblePlatforms(req.Portal.VisiblePlatforms)

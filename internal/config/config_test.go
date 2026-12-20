@@ -26,6 +26,12 @@ func TestNormalizeVisiblePlatforms(t *testing.T) {
 
 func TestLoadConfig_DefaultsPortalVisiblePlatforms(t *testing.T) {
 	tmpDir := t.TempDir()
+	t.Setenv("SOFTWEB_STORAGE_ROOT", filepath.Join(tmpDir, "files"))
+	t.Setenv("SOFTWEB_INCOMING_DIR", filepath.Join(tmpDir, "incoming"))
+	t.Setenv("SOFTWEB_ICONS_DIR", filepath.Join(tmpDir, "icons"))
+	t.Setenv("SOFTWEB_DB_PATH", filepath.Join(tmpDir, "db", "soft.db"))
+	t.Setenv("SOFTWEB_WINGET_CACHE_DIR", filepath.Join(tmpDir, "cache", "winget"))
+
 	cfg, err := LoadConfig(filepath.Join(tmpDir, "nonexistent.yaml"))
 	if err != nil {
 		t.Fatalf("LoadConfig failed: %v", err)

@@ -7,12 +7,11 @@ import (
 )
 
 type StatsService struct {
-	db      *database.DB
-	storage *StorageService
+	db *database.DB
 }
 
-func NewStatsService(db *database.DB, storage *StorageService) *StatsService {
-	return &StatsService{db: db, storage: storage}
+func NewStatsService(db *database.DB) *StatsService {
+	return &StatsService{db: db}
 }
 
 type SystemStats struct {

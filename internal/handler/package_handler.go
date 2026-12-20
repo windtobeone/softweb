@@ -297,19 +297,6 @@ func (h *PackageHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	SuccessMsg(w, "安装包上传并入库成功", createdPkg)
 }
 
-// List packages
-func (h *PackageHandler) List(w http.ResponseWriter, r *http.Request) {
-	swIDStr := r.URL.Query().Get("software_id")
-	swID, _ := strconv.ParseInt(swIDStr, 10, 64)
-
-	list, err := h.packageService.List(swID)
-	if err != nil {
-		ServerError(w, err.Error())
-		return
-	}
-	Success(w, list)
-}
-
 // CheckFile checks local file integrity (state-mutating operation, POST only)
 func (h *PackageHandler) CheckFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {

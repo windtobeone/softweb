@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-
 
 	"softweb/internal/config"
 	"softweb/internal/model"
@@ -21,7 +19,6 @@ import (
 
 type DB struct {
 	*sql.DB
-	mu sync.RWMutex
 }
 
 func InitDB(cfg *config.Config) (*DB, error) {

@@ -2434,7 +2434,7 @@
         <div class="flex items-center gap-2">
           <span id="catalogModalStatusBadge" class="badge badge-success">🟢 运行就绪 (Idle)</span>
           <span id="catalogModalLineCount" class="text-xs text-muted font-mono">0 行日志</span>
-          <button type="button" class="btn btn-secondary btn-sm py-1 px-2.5 flex items-center gap-1" style="border-radius: 0.5rem; font-size: 0.72rem; padding: 0.25rem 0.6rem;" onclick="copyCatalogModalLogs()" title="一键复制控制台所有日志到剪贴板，方便发送给大模型">
+          <button type="button" class="btn btn-secondary btn-sm py-1 px-2.5 flex items-center gap-1" style="border-radius: 0.5rem; font-size: 0.72rem; padding: 0.25rem 0.6rem;" onclick="copyCatalogModalLogs()" title="一键复制控制台所有日志到剪贴板">
             📋 复制全部日志
           </button>
         </div>
@@ -2874,18 +2874,29 @@
       }).join('');
     }
 
+    const SOURCE_META = {
+      qq_soft: { label: '腾讯源', full: '腾讯中心', badgeClass: 'badge-success', colorStyle: 'background:#22c55e;color:#fff;' },
+      qq: { label: '腾讯源', full: '腾讯中心', badgeClass: 'badge-success', colorStyle: 'background:#22c55e;color:#fff;' },
+      '360_soft': { label: '360源', full: '360 宝库', badgeClass: 'badge-primary', colorStyle: 'background:#0ea5e9;color:#fff;' },
+      '360': { label: '360源', full: '360 宝库', badgeClass: 'badge-primary', colorStyle: 'background:#0ea5e9;color:#fff;' },
+      winget: { label: 'Winget', full: 'Winget 微软', badgeClass: 'badge-gray', colorStyle: 'background:#a855f7;color:#fff;' },
+      brew_cask: { label: 'Homebrew', full: 'Homebrew', badgeClass: 'badge-gray', colorStyle: 'background:#eab308;color:#000;' },
+      brew: { label: 'Homebrew', full: 'Homebrew', badgeClass: 'badge-gray', colorStyle: 'background:#eab308;color:#000;' },
+      all: { label: '全量源', full: '全量大盘', badgeClass: 'badge-warning', colorStyle: '' },
+      manual: { label: '手工录入', full: '手工录入', badgeClass: 'badge-gray', colorStyle: '' }
+    };
+
+    function getSourceDisplayName(src) {
+      const key = String(src || '').trim().toLowerCase();
+      return (SOURCE_META[key] && SOURCE_META[key].full) || String(src || '').toUpperCase();
+    }
+
     function formatAdminSourceTag(source) {
       const s = (source || '').trim();
       if (!s) return '';
-      const labelMap = {
-        qq_soft: '腾讯源',
-        '360_soft': '360源',
-        winget: 'Winget',
-        brew_cask: 'Homebrew',
-        custom: '自定义源',
-        manual: '手工录入'
-      };
-      return `<span class="badge badge-gray" style="font-size: 0.66rem; padding: 0.1rem 0.38rem; opacity: 0.85;">${escapeHtml(labelMap[s] || s)}</span>`;
+      const meta = SOURCE_META[s.toLowerCase()];
+      const label = meta ? meta.label : s;
+      return `<span class="badge badge-gray" style="font-size: 0.66rem; padding: 0.1rem 0.38rem; opacity: 0.85;">${escapeHtml(label)}</span>`;
     }
 
     function renderAdminSoftwareTable() {
@@ -3196,15 +3207,18 @@
         showToast('图标上传成功', 'success');
       } catch (err) {
         showToast('图标上传失败: ' + err.message, 'error');
+      } finally {
+        input.value = '';
       }
     }
 
     async function refreshMissingIcons() {
       const btn = document.getElementById('refreshIconsBtn');
-      const oldText = btn ? btn.innerText : '';
+      const labelEl = btn ? btn.querySelector('span') : null;
+      const oldLabel = labelEl ? labelEl.textContent : '';
       if (btn) {
         btn.disabled = true;
-        btn.innerText = '⏳ 正在补全图标...';
+        if (labelEl) labelEl.textContent = '补全中...';
       }
       try {
         const res = await fetchAPI('/api/v1/admin/software/refresh-icons', { method: 'POST' });
@@ -3215,7 +3229,7 @@
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.innerText = oldText || '🖼️ 补全本地图标';
+          if (labelEl) labelEl.textContent = oldLabel || '补全图标';
         }
       }
     }
@@ -3518,9 +3532,11 @@
       if (!ok) return;
 
       const batchBtn = document.getElementById('batchDeletePackagesBtn');
+      const oldBtnHTML = batchBtn ? batchBtn.innerHTML : '';
       if (batchBtn) {
         batchBtn.disabled = true;
-        batchBtn.innerText = '正在批量删除...';
+        const spanEl = batchBtn.querySelector('span');
+        if (spanEl) spanEl.textContent = '删除中...';
       }
 
       let successCount = 0;
@@ -3539,7 +3555,9 @@
       if (batchBtn) {
         batchBtn.disabled = false;
         batchBtn.style.display = 'none';
-        batchBtn.innerHTML = `🗑️ 批量删除 (<span id="selectedPkgCount">0</span>)`;
+        batchBtn.innerHTML = oldBtnHTML;
+        const countEl = document.getElementById('selectedPkgCount');
+        if (countEl) countEl.textContent = '0';
       }
 
       if (failCount === 0) {
@@ -4634,21 +4652,7 @@
 
     async function loadSyncStatus() {
       try {
-        const [statusRes, subRes] = await Promise.all([
-          fetchAPI('/api/v1/admin/sync/status'),
-          fetchAPI('/api/v1/admin/sync/subscriptions')
-        ]);
-
-        const isRunning = statusRes?.data?.is_running;
-        const nextSyncTime = statusRes?.data?.next_sync_time;
-        const statusBadge = document.getElementById('syncEngineStatusBadge');
-        if (statusBadge) {
-          const nextHtml = nextSyncTime ? `<span class="badge badge-info font-mono ml-1.5" title="下次自动巡检更新版本时间">⏰ 下次巡检: ${escapeHtml(nextSyncTime)}</span>` : '';
-          statusBadge.innerHTML = (isRunning 
-            ? '<span class="badge badge-warning">🔄 同步进行中 (Running)</span>' 
-            : '<span class="badge badge-success">运行就绪 (Idle)</span>') + nextHtml;
-        }
-
+        const subRes = await fetchAPI('/api/v1/admin/sync/subscriptions');
         subscribedMap.clear();
         const subs = subRes?.data || [];
         subs.forEach(s => subscribedMap.set(s.software_id, s));
@@ -5307,16 +5311,6 @@
       }
     }
 
-    // 兼容历史调用
-    function toggleActiveTasksView() { handleFloatingSyncWidgetClick(); }
-    function openActiveTasksView() { 
-      syncFilterMode = 'active'; 
-      clearAllSyncSelections(); 
-      refreshSyncDashboardHeaderAndBadges(); 
-      loadSyncCatalog(1); 
-    }
-    function clearOnlyActiveTasksFilter() { clearSyncTaskFilters(); }
-
     async function pauseAllActiveTasks() {
       const tasks = Array.from(syncProgressMap.values()).filter(t => t && (t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'connecting' || t.stage === 'queued'));
       if (tasks.length === 0) return;
@@ -5352,13 +5346,6 @@
       const name = (item.name || '').toLowerCase();
       const os = (item.os || '').toLowerCase();
       const source = (item.source || '').toLowerCase();
-
-      if (source === 'custom') {
-        if (os.includes('mac')) {
-          return '<span class="badge badge-success">Mac (国内直源)</span>';
-        }
-        return '<span class="badge badge-success">Win (国内直源)</span>';
-      }
 
       if (os.includes('mac') || source === 'brew_cask') {
         if (id.endsWith('-arm64') || id.includes('arm64') || name.includes('apple silicon') || name.includes('m系列')) {
@@ -5397,11 +5384,10 @@
       const tr = document.createElement('tr');
       tr.style.height = '52px';
 
-      let sourceBadge = '<span class="badge badge-gray">Winget</span>';
-      if (item.source === 'brew_cask') sourceBadge = '<span class="badge badge-gray">Homebrew</span>';
-      if (item.source === 'qq_soft') sourceBadge = '<span class="badge badge-success">腾讯源</span>';
-      if (item.source === '360_soft') sourceBadge = '<span class="badge badge-primary">360源</span>';
-      if (item.source === 'custom') sourceBadge = '<span class="badge badge-success">官方直源</span>';
+      const srcMeta = SOURCE_META[(item.source || '').toLowerCase()];
+      const sourceBadge = srcMeta
+        ? `<span class="badge ${srcMeta.badgeClass}">${escapeHtml(srcMeta.label)}</span>`
+        : `<span class="badge badge-gray">${escapeHtml(item.source || 'Winget')}</span>`;
 
       const domId = `sync-action-${sanitizeSoftwareDomId(item.id)}`;
       const displayName = formatCatalogSoftwareName(item);
@@ -6470,13 +6456,6 @@
       updateCatalogModalSourceCardStyle();
     }
 
-    // 兼容历史调用
-    function toggleCatalogSourceCheckbox(labelEl, e) {
-      if (!labelEl) return;
-      const srcVal = labelEl.dataset.source;
-      if (srcVal) toggleCatalogSourceCard(srcVal);
-    }
-
     function setCatalogModalSelectAll(selectAll) {
       const checkboxes = document.querySelectorAll('input[name="modalCatalogSources"]');
       checkboxes.forEach(cb => {
@@ -6613,48 +6592,28 @@
     let lastModalLogSummary = '';
     let lastInlineLogSummary = '';
 
-    async function copyCatalogModalLogs() {
-      const consoleEl = document.getElementById('catalogModalLogConsole');
+    async function copyConsoleElementLogs(elementId, placeholderPrefix) {
+      const consoleEl = document.getElementById(elementId);
       if (!consoleEl) return;
       const text = consoleEl.innerText.trim();
-      if (!text || text.startsWith('// 选择上方数据源')) {
+      if (!text || text.startsWith(placeholderPrefix)) {
         showToast('暂无日志可复制', 'info');
         return;
       }
       try {
-        await navigator.clipboard.writeText(text);
-        showToast('✅ 已复制全部日志到剪贴板，可直接发送给大模型！', 'success');
-      } catch (err) {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        showToast('✅ 已复制全部日志到剪贴板！', 'success');
+        await copyToClipboard(text);
+        showToast('已复制全部日志到剪贴板', 'success');
+      } catch (_) {
+        showToast('复制失败，请手动选取文字复制', 'warning');
       }
     }
 
-    async function copyCatalogSyncInlineLogs() {
-      const consoleEl = document.getElementById('catalogSyncInlineLogConsole');
-      if (!consoleEl) return;
-      const text = consoleEl.innerText.trim();
-      if (!text || text.startsWith('暂无正在运行')) {
-        showToast('暂无日志可复制', 'info');
-        return;
-      }
-      try {
-        await navigator.clipboard.writeText(text);
-        showToast('✅ 已复制全部日志到剪贴板，可直接发送给大模型！', 'success');
-      } catch (err) {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        showToast('✅ 已复制全部日志到剪贴板！', 'success');
-      }
+    function copyCatalogModalLogs() {
+      return copyConsoleElementLogs('catalogModalLogConsole', '// 选择上方数据源');
+    }
+
+    function copyCatalogSyncInlineLogs() {
+      return copyConsoleElementLogs('catalogSyncInlineLogConsole', '暂无正在运行');
     }
 
     function startCatalogModalPolling() {
@@ -6820,14 +6779,7 @@
             : '<span class="badge badge-success">🟢 运行就绪 (Idle)</span>';
         }
         if (sourceEl) {
-          let srcDisplay = currentSource.toUpperCase();
-          if (currentSource === '360' || currentSource === '360_soft') srcDisplay = '360 宝库';
-          else if (currentSource === 'qq' || currentSource === 'qq_soft') srcDisplay = '腾讯中心';
-          else if (currentSource === 'winget') srcDisplay = 'Winget 源';
-          else if (currentSource === 'brew' || currentSource === 'brew_cask') srcDisplay = 'Homebrew';
-          else if (currentSource === 'all') srcDisplay = '全量大盘';
-
-          sourceEl.innerText = srcDisplay;
+          sourceEl.innerText = getSourceDisplayName(currentSource);
           sourceEl.title = `目标数据源: ${currentSource}`;
         }
         if (countEl) {
@@ -6878,12 +6830,12 @@
         } else {
           tbody.innerHTML = items.map(item => {
             const rawSrc = String(item.source || '');
-            let sourceBadge = '<span class="badge badge-primary font-mono">' + escapeHtml(rawSrc.toUpperCase()) + '</span>';
-            if (rawSrc === '360' || rawSrc === '360_soft') sourceBadge = '<span class="badge" style="background:#0ea5e9;color:#fff;">360 宝库</span>';
-            else if (rawSrc === 'qq' || rawSrc === 'qq_soft') sourceBadge = '<span class="badge" style="background:#22c55e;color:#fff;">腾讯中心</span>';
-            else if (rawSrc === 'winget') sourceBadge = '<span class="badge" style="background:#a855f7;color:#fff;">Winget 微软</span>';
-            else if (rawSrc === 'brew' || rawSrc === 'brew_cask') sourceBadge = '<span class="badge" style="background:#eab308;color:#000;">Homebrew</span>';
-            else if (rawSrc === 'all') sourceBadge = '<span class="badge badge-warning">🌟 全量源</span>';
+            const meta = SOURCE_META[rawSrc.toLowerCase()];
+            const sourceBadge = meta
+              ? (meta.colorStyle
+                  ? `<span class="badge" style="${meta.colorStyle}">${escapeHtml(meta.full)}</span>`
+                  : `<span class="badge ${meta.badgeClass}">${escapeHtml(meta.full)}</span>`)
+              : `<span class="badge badge-primary font-mono">${escapeHtml(rawSrc.toUpperCase())}</span>`;
 
             let statusBadge = '<span class="badge badge-danger">❌ 采集异常</span>';
             if (item.status === 'success') statusBadge = '<span class="badge badge-success">✅ 采集入库成功</span>';
@@ -6957,13 +6909,7 @@
         const countEl = document.getElementById('catalogLogStatLineCount');
         const statusEl = document.getElementById('catalogLogStatStatus');
 
-        const rawSrc = String(data.source || '');
-        let srcName = rawSrc.toUpperCase();
-        if (rawSrc === '360' || rawSrc === '360_soft') srcName = '360 宝库';
-        else if (rawSrc === 'qq' || rawSrc === 'qq_soft') srcName = '腾讯中心';
-        else if (rawSrc === 'winget') srcName = 'Winget 源';
-        else if (rawSrc === 'brew' || rawSrc === 'brew_cask') srcName = 'Homebrew';
-        else if (rawSrc === 'all') srcName = '全量大盘';
+        const srcName = getSourceDisplayName(data.source);
 
         if (sourceEl) {
           sourceEl.innerText = `${srcName} (历史)`;
@@ -7021,12 +6967,6 @@
       }
     }
 
-    let cronPickerInitialized = false;
-
-    function ensureCronPickerInitialized() {
-      cronPickerInitialized = true;
-    }
-
     function onCronTimePartInput(el, maxVal) {
       if (!el) return;
       const digits = el.value.replace(/\D/g, '').slice(0, 2);
@@ -7066,7 +7006,6 @@
     }
 
     function onCronModeChange() {
-      ensureCronPickerInitialized();
       const mode = document.getElementById('cfgCronMode')?.value || 'daily';
       updateCronControlVisibility(mode);
       if (mode !== 'custom') {
@@ -7077,7 +7016,6 @@
     }
 
     function syncCronFromUI() {
-      ensureCronPickerInitialized();
       const mode = document.getElementById('cfgCronMode')?.value || 'daily';
       const cronInput = document.getElementById('cfgSyncCron');
       if (!cronInput) return;
@@ -7107,7 +7045,6 @@
     }
 
     function applyCronToUI(expr) {
-      ensureCronPickerInitialized();
       const raw = (expr || '0 2 * * *').trim();
       const cronInput = document.getElementById('cfgSyncCron');
       const modeSel = document.getElementById('cfgCronMode');
@@ -7263,8 +7200,7 @@
           soft360: { enabled: sourceSoft360 },
           qq_soft: { enabled: sourceQQSoft },
           winget: { enabled: sourceWinget },
-          brew_cask: { enabled: sourceBrewCask },
-          custom: { enabled: false }
+          brew_cask: { enabled: sourceBrewCask }
         },
         portal: {
           visible_platforms: visiblePlatforms,

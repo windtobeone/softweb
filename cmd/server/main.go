@@ -132,7 +132,7 @@ func (p *program) run() {
 	softwareSvc := svc.NewSoftwareService(db, storageSvc, cfg)
 	packageSvc := svc.NewPackageService(db, storageSvc, softwareSvc)
 	noticeSvc := svc.NewNoticeService(db)
-	statsSvc := svc.NewStatsService(db, storageSvc)
+	statsSvc := svc.NewStatsService(db)
 	syncSvc := svc.NewSyncService(db, storageSvc, softwareSvc, cfg)
 
 	// 异步后台补全/本地化存量软件缺失或外网遗留图标
@@ -146,24 +146,23 @@ func (p *program) run() {
 
 	logger.NewEventLogger(eb)
 
-	// 先注册 Coordinator 与核心消费链，确保 EventSyncStart 计数初始化在 Fetcher 派发之前执行
+	// 先注册 Coordinator 与核心消费链：StorageArchiver 必须先于 IngesterClient 订阅 EventDownloadSucceed，
+	// 以便归档器将临时文件移入正式目录并更新 payload.LocalFilePath 后，再由 IngesterClient 执行同进程入库。
 	coordinator.NewCoordinator(eb)
 	downloader.NewDownloader(eb, cfg)
 	storage.NewStorageArchiver(eb, cfg, db)
 	ingester_client.NewIngesterClient(eb, cfg, syncSvc.IngestPackage)
 	notifier := notify.NewNotifier(eb, cfg)
 
-	// Fetchers: Winget, BrewCask, Custom, QQSoft, Soft360
+	// Fetchers: Winget, BrewCask, QQSoft, Soft360
 	wingetFetcher := fetcher.NewWingetFetcher(eb, cfg, db, syncSvc)
 	brewCaskFetcher := fetcher.NewBrewCaskFetcher(eb, cfg, db, syncSvc)
-	customFetcher := fetcher.NewCustomFetcher(eb, cfg, db, syncSvc)
 	qqSoftFetcher := fetcher.NewQQSoftFetcher(eb, cfg, db, syncSvc)
 	soft360Fetcher := fetcher.NewSoft360Fetcher(eb, cfg, db, syncSvc)
 
-	// Parsers: Winget, BrewCask, Custom, QQSoft, Soft360
+	// Parsers: Winget, BrewCask, QQSoft, Soft360
 	parser.NewWingetParser(eb, db, cfg)
 	parser.NewBrewCaskParser(eb, db, cfg)
-	parser.NewCustomParser(eb, db, cfg)
 	parser.NewQQSoftParser(eb, db, cfg)
 	parser.NewSoft360Parser(eb, db, cfg)
 
@@ -197,7 +196,7 @@ func (p *program) run() {
 	packageHandler := handler.NewPackageHandler(cfg, packageSvc, storageSvc, softwareSvc, ipFilter, sessionStore)
 	noticeHandler := handler.NewNoticeHandler(noticeSvc)
 	statsHandler := handler.NewStatsHandler(statsSvc)
-	syncHandler := handler.NewSyncHandler(cfg, db, syncSvc, sch, soft360Fetcher, qqSoftFetcher, wingetFetcher, brewCaskFetcher, customFetcher)
+	syncHandler := handler.NewSyncHandler(cfg, db, syncSvc, sch, soft360Fetcher, qqSoftFetcher, wingetFetcher, brewCaskFetcher)
 	configHandler := handler.NewConfigHandler(p.configPath, cfg, sch)
 	logHandler := handler.NewLogHandler(logSvc)
 
