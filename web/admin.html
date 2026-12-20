@@ -1475,7 +1475,7 @@
                 </h4>
                 <p class="text-xs text-muted mt-1">向当前已在系统设置中配置的群机器人与邮件通道推送一条即时测试 Markdown 消息，验证网络出口连通性。</p>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminTab('config')">⚙️ 前往「系统配置中心」修改 Webhook</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="switchConfigSubTab('notify')">⚙️ 前往「系统配置中心」修改 Webhook</button>
             </div>
 
             <div class="flex flex-col gap-5">
@@ -2464,27 +2464,48 @@
     let adminPackages = [];
     let adminNotices = [];
     let adminRetentionConfig = { keepVersionsDefault: 3, displayVersionsLimit: 3 };
+    let statsPollTimer = null;
+    let activeUploadXHR = null;
+    let packagesReqSeq = 0;
+    let syncCatalogReqSeq = 0;
+    let downloadLogsReqSeq = 0;
+    let syncLogsReqSeq = 0;
+    let catalogHistoryDetailReqSeq = 0;
 
-    function escapeHtml(str) {
-      if (!str) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
+    function cleanupAdminSessionState() {
+      if (statsPollTimer) { clearInterval(statsPollTimer); statsPollTimer = null; }
+      if (syncProgressPollTimer) { clearInterval(syncProgressPollTimer); syncProgressPollTimer = null; }
+      if (catalogSyncLogTimer) { clearInterval(catalogSyncLogTimer); catalogSyncLogTimer = null; }
+      if (catalogModalLogTimer) { clearInterval(catalogModalLogTimer); catalogModalLogTimer = null; }
+      if (quietPostSyncRefreshTimer) { clearTimeout(quietPostSyncRefreshTimer); quietPostSyncRefreshTimer = null; }
+      if (activeUploadXHR) {
+        try { activeUploadXHR.abort(); } catch (_) {}
+        activeUploadXHR = null;
+      }
+      adminSoftwares = [];
+      adminCategories = [];
+      adminPackages = [];
+      adminNotices = [];
+      if (typeof syncProgressMap !== 'undefined') syncProgressMap.clear();
+      if (typeof subscribedMap !== 'undefined') subscribedMap.clear();
+      if (typeof selectedSyncSoftwareIds !== 'undefined') selectedSyncSoftwareIds.clear();
+      lastCatalogCacheData = null;
+      lastCatalogCacheKey = '';
+      try { localStorage.removeItem('softweb_token'); } catch (_) {}
     }
+    window.cleanupAdminSessionState = cleanupAdminSessionState;
 
     const VALID_ADMIN_TABS = ['software', 'packages', 'health', 'categories', 'notices', 'sync', 'stats', 'logs', 'config'];
     let currentActiveTab = 'software';
 
     document.addEventListener('DOMContentLoaded', async () => {
       applyCronToUI('0 2 * * *');
+      bindDelegatedAdminHandlers();
       // Check auth status
       try {
         await fetchAPI('/api/v1/auth/me');
       } catch (e) {
-        localStorage.removeItem('softweb_token');
+        cleanupAdminSessionState();
         window.location.href = '/login.html';
         return;
       }
@@ -2517,10 +2538,55 @@
       ]);
 
       // 仅当停留在「数据统计」页面时每 10 秒轮询刷新统计数字
-      setInterval(() => {
+      statsPollTimer = setInterval(() => {
         if (currentActiveTab === 'stats') loadStats();
       }, 10000);
     });
+
+    function bindDelegatedAdminHandlers() {
+      const syncTbody = document.getElementById('adminSyncCatalogTableBody');
+      if (syncTbody) {
+        syncTbody.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-sync-action]');
+          if (!btn) return;
+          const action = btn.dataset.syncAction;
+          const swId = btn.dataset.softwareId || '';
+          if (!swId) return;
+          if (action === 'sub') toggleSyncSubscription(swId, true);
+          else if (action === 'unsub') toggleSyncSubscription(swId, false);
+          else if (action === 'trigger') triggerManualSync(swId);
+          else if (action === 'error') openSyncErrorModal(swId);
+          else if (action === 'pause') pauseSyncTask(swId);
+          else if (action === 'resume') resumeSyncTask(swId);
+          else if (action === 'cancel') cancelSyncTask(swId);
+        });
+      }
+
+      const dlTbody = document.getElementById('downloadLogTableBody');
+      if (dlTbody) {
+        dlTbody.addEventListener('click', (e) => {
+          const ipEl = e.target.closest('[data-copy-ip]');
+          if (!ipEl) return;
+          const ip = ipEl.dataset.copyIp || '';
+          if (ip) copySHA256(ip, ipEl, 'IP 地址');
+        });
+      }
+
+      const retBanner = document.getElementById('packageRetentionBanner');
+      if (retBanner) {
+        retBanner.addEventListener('click', (e) => {
+          const adj = e.target.closest('[data-edit-keep-sub]');
+          if (adj) {
+            editSubscriptionKeepVersions(adj.dataset.editKeepSub);
+            return;
+          }
+          const up = e.target.closest('[data-open-upload-sw]');
+          if (up) {
+            openUploadPackageModal(parseInt(up.dataset.openUploadSw, 10));
+          }
+        });
+      }
+    }
 
     // 响应浏览器前进/后退 (hashchange 事件)
     window.addEventListener('hashchange', () => {
@@ -2532,12 +2598,12 @@
 
     async function handleLogout() {
       try {
-        localStorage.removeItem('softweb_token');
         await fetchAPI('/api/v1/auth/logout', { method: 'POST' });
+        cleanupAdminSessionState();
         showToast('已登出', 'success');
         setTimeout(() => window.location.href = '/login.html', 400);
       } catch (e) {
-        localStorage.removeItem('softweb_token');
+        cleanupAdminSessionState();
         window.location.href = '/login.html';
       }
     }
@@ -2578,6 +2644,7 @@
 
         showToast(res.msg || '密码修改成功，请重新登录', 'success');
         closeModal('changePasswordModal');
+        cleanupAdminSessionState();
         setTimeout(() => {
           window.location.href = '/login.html';
         }, 1200);
@@ -2646,6 +2713,9 @@
       if (stageTitleEl) stageTitleEl.innerText = meta[0];
       if (stageSubEl) stageSubEl.innerText = meta[1];
 
+      if (tabName !== 'logs') {
+        stopCatalogLogPolling();
+      }
       if (tabName === 'packages') loadAdminPackages();
       if (tabName === 'categories') loadAdminCategories();
       if (tabName === 'notices') loadAdminNotices();
@@ -2730,6 +2800,12 @@
     }
 
     function closeModal(id) {
+      if (id === 'uploadPackageModal' && activeUploadXHR) {
+        try { activeUploadXHR.abort(); } catch (_) {}
+        activeUploadXHR = null;
+        const submitBtn = document.getElementById('submitPkgBtn');
+        if (submitBtn) submitBtn.disabled = false;
+      }
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     }
@@ -2830,10 +2906,11 @@
 
       filtered.forEach(sw => {
         const tr = document.createElement('tr');
-        const iconSrc = sw.icon || '';
-        const fallbackBadge = `<div style="width: 2.25rem; height: 2.25rem; border-radius: 0.58rem; border: 1px solid var(--apple-hairline); background: var(--apple-surface); display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; color: var(--apple-text-secondary);">${escapeHtml((sw.name || 'SW').substring(0,2))}</div>`;
-        const iconTag = iconSrc ? 
-          `<img src="${escapeHtml(iconSrc)}" style="width: 2.25rem; height: 2.25rem; border-radius: 0.58rem; border: 1px solid var(--apple-hairline); background: var(--apple-surface); padding: 0.15rem; object-fit: contain;" onerror="this.onerror=null;this.outerHTML='<div style=\\'width:2.25rem;height:2.25rem;border-radius:0.58rem;border:1px solid var(--apple-hairline);background:var(--apple-surface);display:flex;align-items:center;justify-content:center;font-size:0.72rem;font-weight:700;color:var(--apple-text-secondary);\\'>${escapeHtml((sw.name || 'SW').substring(0,2))}</div>'">` :
+        const safeIconSrc = sanitizeUrl(sw.icon || '', true);
+        const initials = (sw.name || 'SW').substring(0, 2);
+        const fallbackBadge = `<div style="width: 2.25rem; height: 2.25rem; border-radius: 0.58rem; border: 1px solid var(--apple-hairline); background: var(--apple-surface); display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; color: var(--apple-text-secondary);">${escapeHtml(initials)}</div>`;
+        const iconTag = safeIconSrc ? 
+          `<img src="${escapeHtml(safeIconSrc)}" alt="${escapeHtml(sw.name)}" style="width: 2.25rem; height: 2.25rem; border-radius: 0.58rem; border: 1px solid var(--apple-hairline); background: var(--apple-surface); padding: 0.15rem; object-fit: contain;" data-fallback-initials="${escapeHtml(initials)}" data-fallback-width="2.25rem" data-fallback-height="2.25rem" data-fallback-radius="0.58rem" data-fallback-border="1px solid var(--apple-hairline)" data-fallback-bg="var(--apple-surface)" data-fallback-color="var(--apple-text-secondary)" data-fallback-font="0.72rem">` :
           fallbackBadge;
 
         const ut = (sw.update_time && !sw.update_time.startsWith('0001')) ? sw.update_time.substring(0, 10) : '-';
@@ -2867,6 +2944,7 @@
             </div>
           </td>
         `;
+        hydrateFallbackImages(tr);
         tbody.appendChild(tr);
       });
     }
@@ -3329,7 +3407,7 @@
       const displayText = displayLimit === 0 ? '前台展示<b>全部</b>版本' : `前台展示最新 <b>${displayLimit}</b> 版`;
 
       const adjustBtn = sub
-        ? `<button type="button" class="btn btn-secondary btn-sm" onclick="editSubscriptionKeepVersions('${escapeHtml(sub.software_id)}')">🎚️ 调整保留数</button>`
+        ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-keep-sub="${escapeHtml(sub.software_id)}">🎚️ 调整保留数</button>`
         : '';
 
       banner.innerHTML = `
@@ -3342,7 +3420,7 @@
         </div>
         <div class="flex items-center gap-2">
           ${adjustBtn}
-          <button type="button" class="btn btn-primary btn-sm" onclick="openUploadPackageModal(${filterVal})">📤 传新版</button>
+          <button type="button" class="btn btn-primary btn-sm" data-open-upload-sw="${Number(filterVal)}">📤 传新版</button>
         </div>
       `;
       banner.style.display = 'flex';
@@ -3384,12 +3462,15 @@
     }
 
     async function loadAdminPackages() {
+      const reqSeq = ++packagesReqSeq;
       const swId = document.getElementById('packageSoftwareFilter').value;
       try {
-        const res = await fetchAPI(`/api/v1/admin/package/list?software_id=${swId}`);
+        const res = await fetchAPI(`/api/v1/admin/package/list?software_id=${encodeURIComponent(swId)}`);
+        if (reqSeq !== packagesReqSeq) return;
         adminPackages = res.data || [];
         renderAdminPackageTable();
       } catch (err) {
+        if (reqSeq !== packagesReqSeq) return;
         showToast('加载版本包失败: ' + err.message, 'error');
       }
     }
@@ -3862,9 +3943,14 @@
       progressContainer.style.display = 'block';
       submitBtn.disabled = true;
 
-      // XHR for real upload progress
+      // XHR for real upload progress (cookie-authenticated, abortable on modal close, 401 handled)
+      if (activeUploadXHR) {
+        try { activeUploadXHR.abort(); } catch (_) {}
+      }
       const xhr = new XMLHttpRequest();
+      activeUploadXHR = xhr;
       xhr.open('POST', '/api/v1/package/upload', true);
+      xhr.withCredentials = true;
 
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable) {
@@ -3875,7 +3961,14 @@
       };
 
       xhr.onload = async () => {
+        if (activeUploadXHR === xhr) activeUploadXHR = null;
         submitBtn.disabled = false;
+        if (xhr.status === 401) {
+          cleanupAdminSessionState();
+          showToast('登录已过期，请重新登录', 'warning');
+          window.location.href = '/login.html';
+          return;
+        }
         try {
           const res = JSON.parse(xhr.responseText);
           if (xhr.status >= 200 && xhr.status < 300 && res.code === 200) {
@@ -3894,8 +3987,14 @@
       };
 
       xhr.onerror = () => {
+        if (activeUploadXHR === xhr) activeUploadXHR = null;
         submitBtn.disabled = false;
         showToast('网络请求错误，上传失败', 'error');
+      };
+
+      xhr.onabort = () => {
+        if (activeUploadXHR === xhr) activeUploadXHR = null;
+        submitBtn.disabled = false;
       };
 
       xhr.send(formData);
@@ -4028,31 +4127,31 @@
 
         // Build software select options (with Auto New option on top)
         const autoNewName = file.suggested_name || file.file_name.replace(/\.[^/.]+$/, '');
-        let swOptions = `<option value="auto_new" ${file.matched_software_id === 0 ? 'selected' : ''}>✨ 自动新建: 「${autoNewName}」</option>`;
+        let swOptions = `<option value="auto_new" ${file.matched_software_id === 0 ? 'selected' : ''}>✨ 自动新建: 「${escapeHtml(autoNewName)}」</option>`;
         
         adminSoftwares.forEach(sw => {
           const selected = (file.matched_software_id === sw.id) ? 'selected' : '';
-          swOptions += `<option value="${sw.id}" ${selected}>${sw.name}</option>`;
+          swOptions += `<option value="${Number(sw.id)}" ${selected}>${escapeHtml(sw.name)}</option>`;
         });
 
         // Build category select options
         let catOptions = '';
         adminCategories.forEach(cat => {
-          catOptions += `<option value="${cat.id}">${cat.name}</option>`;
+          catOptions += `<option value="${Number(cat.id)}">${escapeHtml(cat.name)}</option>`;
         });
 
         const isChecked = !file.is_imported;
         const statusBadge = file.is_imported 
-          ? `<span class="badge badge-gray" style="font-size: 0.7rem; padding: 0.1rem 0.3rem;">已入库 (${file.imported_version || 'v1.0'})</span>` 
-          : `<span class="badge badge-green" style="font-size: 0.7rem; padding: 0.1rem 0.3rem;">待入库</span>`;
+          ? `<span class="badge badge-gray" style="font-size: 0.7rem; padding: 0.1rem 0.3rem;">已入库 (${escapeHtml(file.imported_version || 'v1.0')})</span>` 
+          : `<span class="badge badge-success" style="font-size: 0.7rem; padding: 0.1rem 0.3rem;">待入库</span>`;
 
         tr.innerHTML = `
           <td style="text-align: center;">
             <input type="checkbox" class="scan-item-check" data-index="${origIndex}" ${isChecked ? 'checked' : ''} onchange="updateScanSelectedCount()">
           </td>
           <td>
-            <div class="font-medium text-xs text-primary" title="${file.absolute_path}">${file.file_name} ${statusBadge}</div>
-            <div class="text-xs text-muted">${file.size_str}</div>
+            <div class="font-medium text-xs text-primary" title="${escapeHtml(file.absolute_path)}">${escapeHtml(file.file_name)} ${statusBadge}</div>
+            <div class="text-xs text-muted">${escapeHtml(file.size_str)}</div>
           </td>
           <td>
             <select class="form-select form-select-sm scan-item-sw" style="padding: 0.25rem 0.5rem; font-size: 0.75rem; width: 100%;">
@@ -4065,7 +4164,7 @@
             </select>
           </td>
           <td>
-            <input type="text" class="form-input form-input-sm scan-item-ver" value="${file.suggested_ver || '1.0.0'}" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
+            <input type="text" class="form-input form-input-sm scan-item-ver" value="${escapeHtml(file.suggested_ver || '1.0.0')}" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">
           </td>
           <td>
             <select class="form-select form-select-sm scan-item-os" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;" onchange="updateScanItemArch(this)">
@@ -4171,8 +4270,18 @@
           body: JSON.stringify({ items })
         });
 
-        showToast(`批量导入成功！共入库 ${res.data.success_count} 个版本包`, 'success');
-        closeModal('scanLocalModal');
+        const successCount = res?.data?.success_count || 0;
+        const failCount = res?.data?.fail_count || 0;
+        const importErrors = Array.isArray(res?.data?.errors) ? res.data.errors : [];
+        if (failCount > 0) {
+          showToast(`批量导入部分失败：成功 ${successCount} 个，失败 ${failCount} 个`, 'warning');
+          if (importErrors.length > 0) {
+            showDetailModal('批量导入失败明细', importErrors.join('\n'));
+          }
+        } else {
+          showToast(`批量导入成功！共入库 ${successCount} 个版本包`, 'success');
+          closeModal('scanLocalModal');
+        }
         await loadAdminSoftwares();
         await loadAdminPackages();
         await loadStats();
@@ -4230,14 +4339,14 @@
       adminCategories.forEach(c => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td>${c.id}</td>
-          <td><b>${c.name}</b></td>
-          <td>${c.sort}</td>
+          <td>${Number(c.id)}</td>
+          <td><b>${escapeHtml(c.name)}</b></td>
+          <td>${Number(c.sort)}</td>
           <td>${c.status === 1 ? '<span class="badge badge-success">启用</span>' : '<span class="badge badge-danger">禁用</span>'}</td>
           <td style="text-align: right;">
             <div class="flex items-center justify-end gap-2">
-              <button class="btn btn-secondary btn-sm" onclick="editCategory(${c.id})">编辑</button>
-              <button class="btn btn-danger-tinted btn-sm" onclick="deleteCategory(${c.id})">删除</button>
+              <button class="btn btn-secondary btn-sm" onclick="editCategory(${Number(c.id)})">编辑</button>
+              <button class="btn btn-danger-tinted btn-sm" onclick="deleteCategory(${Number(c.id)})">删除</button>
             </div>
           </td>
         `;
@@ -4330,14 +4439,14 @@
       adminNotices.forEach(n => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td>${n.id}</td>
-          <td>${n.content}</td>
+          <td>${Number(n.id)}</td>
+          <td>${escapeHtml(n.content)}</td>
           <td>${n.status === 1 ? '<span class="badge badge-success">展示</span>' : '<span class="badge badge-danger">隐藏</span>'}</td>
-          <td class="text-xs text-muted">${(n.create_time || '').substring(0, 10)}</td>
+          <td class="text-xs text-muted">${escapeHtml((n.create_time || '').substring(0, 10))}</td>
           <td style="text-align: right;">
             <div class="flex items-center justify-end gap-2">
-              <button class="btn btn-secondary btn-sm" onclick="editNotice(${n.id})">编辑</button>
-              <button class="btn btn-danger-tinted btn-sm" onclick="deleteNotice(${n.id})">删除</button>
+              <button class="btn btn-secondary btn-sm" onclick="editNotice(${Number(n.id)})">编辑</button>
+              <button class="btn btn-danger-tinted btn-sm" onclick="deleteNotice(${Number(n.id)})">删除</button>
             </div>
           </td>
         `;
@@ -4659,13 +4768,16 @@
 
         // 若当前处于「仅看正在进行」或「仅看失败」筛选模式，仅当列表 ID 集合发生变化时才平滑重新加载
         if (syncFilterMode !== 'all') {
+          const allTracked = Array.from(syncProgressMap.values()).filter(t => t && t.stage !== 'canceled');
+          const activeRunningTasks = allTracked.filter(t => t.stage === 'downloading' || t.stage === 'prepare' || t.stage === 'verifying' || t.stage === 'paused' || t.stage === 'connecting' || t.stage === 'queued');
+          const failedTasks = allTracked.filter(t => t.stage === 'failed');
           const tbody = document.getElementById('adminSyncCatalogTableBody');
           const renderedRows = Array.from(document.querySelectorAll('.sync-row-checkbox'));
           const renderedIds = new Set(renderedRows.map(cb => cb.value));
           const targetList = syncFilterMode === 'active' ? activeRunningTasks : failedTasks;
           const currentTargetIds = targetList.map(t => t.software_id);
           const needsRefresh = currentTargetIds.some(id => !renderedIds.has(id)) || 
-                               Array.from(renderedIds).some(id => !activeIds.has(id));
+                               Array.from(renderedIds).some(id => !currentTargetIds.includes(id));
           if (needsRefresh && !tbody?.querySelector('.py-12')) {
             loadSyncCatalog(1);
           }
@@ -4682,18 +4794,20 @@
     }
 
     function buildSyncSubBtnHtml(softwareId, isSubscribed) {
+      const safeId = escapeHtml(softwareId);
       if (isSubscribed) {
-        return `<button class="btn btn-secondary btn-pill btn-sm" onclick="toggleSyncSubscription('${softwareId}', false)" style="background: rgba(255, 149, 0, 0.12); border-color: rgba(255, 149, 0, 0.32); color: #c25e00;" title="已加入每日定时自动更新计划，点击取消订阅">${appleIcon('pin', 12)}<span>已订阅</span></button>`;
+        return `<button class="btn btn-secondary btn-pill btn-sm" data-sync-action="unsub" data-software-id="${safeId}" style="background: rgba(255, 149, 0, 0.12); border-color: rgba(255, 149, 0, 0.32); color: #c25e00;" title="已加入每日定时自动更新计划，点击取消订阅">${appleIcon('pin', 12)}<span>已订阅</span></button>`;
       }
-      return `<button class="btn btn-secondary btn-pill btn-sm" onclick="toggleSyncSubscription('${softwareId}', true)" title="点击加入每日定时自动更新计划">${appleIcon('pin', 12)}<span>订阅</span></button>`;
+      return `<button class="btn btn-secondary btn-pill btn-sm" data-sync-action="sub" data-software-id="${safeId}" title="点击加入每日定时自动更新计划">${appleIcon('pin', 12)}<span>订阅</span></button>`;
     }
 
     function buildSyncIdleActionHtml(softwareId, isDownloaded) {
+      const safeId = escapeHtml(softwareId);
       if (isDownloaded) {
         return `<span class="badge badge-success">${appleIcon('check', 11)}<span>已上架</span></span>
-                <button class="btn btn-secondary btn-pill btn-sm" title="强制重新校验与下载最新安装包" onclick="triggerManualSync('${softwareId}')">${appleIcon('refresh', 12)}<span>重同步</span></button>`;
+                <button class="btn btn-secondary btn-pill btn-sm" title="强制重新校验与下载最新安装包" data-sync-action="trigger" data-software-id="${safeId}">${appleIcon('refresh', 12)}<span>重同步</span></button>`;
       }
-      return `<button class="btn btn-tinted btn-pill btn-sm" title="立即下载并上架到本地分发库" onclick="triggerManualSync('${softwareId}')">${appleIcon('download', 12)}<span>下载</span></button>`;
+      return `<button class="btn btn-tinted btn-pill btn-sm" title="立即下载并上架到本地分发库" data-sync-action="trigger" data-software-id="${safeId}">${appleIcon('download', 12)}<span>下载</span></button>`;
     }
 
     function renderRowActionOrProgress(softwareId, task) {
@@ -4768,11 +4882,12 @@
       if (task.stage === 'failed') {
         if (container.dataset.domType === 'failed') return;
         container.dataset.domType = 'failed';
+        const safeId = escapeHtml(softwareId);
         container.innerHTML = `
           <div class="sync-action-cell-box">
             <div class="flex items-center justify-end gap-1.5">
-              <button class="btn btn-danger-tinted btn-pill btn-sm" onclick="openSyncErrorModal('${softwareId}')" title="点击查看完整失败原因">${appleIcon('alert', 12)}<span>失败详情</span></button>
-              <button class="btn btn-tinted btn-pill btn-sm" onclick="triggerManualSync('${softwareId}')" title="重试下载此软件">${appleIcon('refresh', 12)}<span>重试</span></button>
+              <button class="btn btn-danger-tinted btn-pill btn-sm" data-sync-action="error" data-software-id="${safeId}" title="点击查看完整失败原因">${appleIcon('alert', 12)}<span>失败详情</span></button>
+              <button class="btn btn-tinted btn-pill btn-sm" data-sync-action="trigger" data-software-id="${safeId}" title="重试下载此软件">${appleIcon('refresh', 12)}<span>重试</span></button>
             </div>
           </div>
         `;
@@ -4794,7 +4909,7 @@
         if (fillEl && textTitleEl && textSizeEl && actionBtnEl) {
           if (task.stage === 'prepare' || task.stage === 'connecting' || task.stage === 'queued') {
             const tip = task.customTip || (task.stage === 'queued' ? '⏳ 排队等待槽位...' : '📡 正在连接 CDN...');
-            textTitleEl.innerHTML = `<span style="color: var(--color-primary);">${tip}</span>`;
+            textTitleEl.innerHTML = `<span style="color: var(--color-primary);">${escapeHtml(tip)}</span>`;
             textTitleEl.title = tip;
             textSizeEl.innerText = task.stage === 'queued' ? '排队中' : '连接中';
             fillEl.style.width = '25%';
@@ -4809,9 +4924,10 @@
             fillEl.className = 'sync-inline-progress-fill';
             actionBtnEl.style.display = '';
             actionBtnEl.className = 'btn btn-secondary sync-action-btn';
-            actionBtnEl.innerHTML = '⏸️';
+            actionBtnEl.textContent = '⏸️';
             actionBtnEl.title = '暂停下载';
-            actionBtnEl.onclick = () => pauseSyncTask(softwareId);
+            actionBtnEl.dataset.syncAction = 'pause';
+            actionBtnEl.dataset.softwareId = softwareId;
           } else if (task.stage === 'paused') {
             textTitleEl.innerHTML = `<span class="text-warning">⏸️ ${percent}%</span>`;
             textTitleEl.title = `已暂停 ${percent}%`;
@@ -4821,9 +4937,10 @@
             fillEl.className = 'sync-inline-progress-fill';
             actionBtnEl.style.display = '';
             actionBtnEl.className = 'btn btn-primary sync-action-btn';
-            actionBtnEl.innerHTML = '▶️';
+            actionBtnEl.textContent = '▶️';
             actionBtnEl.title = '继续断点续传';
-            actionBtnEl.onclick = () => resumeSyncTask(softwareId);
+            actionBtnEl.dataset.syncAction = 'resume';
+            actionBtnEl.dataset.softwareId = softwareId;
           } else if (task.stage === 'verifying') {
             textTitleEl.innerHTML = `<span class="text-warning">🔒 校验哈希...</span>`;
             textTitleEl.title = '校验 SHA256 哈希...';
@@ -4839,6 +4956,7 @@
 
       // 首次进入 progress 骨架构建
       container.dataset.domType = 'progress';
+      const safeId = escapeHtml(softwareId);
       const isPaused = task.stage === 'paused';
       const isQueued = task.stage === 'queued';
       const isPrepare = task.stage === 'prepare' || task.stage === 'connecting' || isQueued;
@@ -4847,13 +4965,13 @@
       let titleHtml = `📥 ${percent}%`;
       let titleColor = 'color: var(--color-primary);';
       let fillStyle = `width: ${percent}%; background: linear-gradient(90deg, rgba(16, 185, 129, 0.3), rgba(16, 185, 129, 0.6));`;
-      let btnHtml = `<button class="btn btn-secondary sync-action-btn" style="padding: 0.12rem 0.45rem; font-size: 0.72rem; line-height: 1; height: 22px;" onclick="pauseSyncTask('${softwareId}')" title="暂停下载">⏸️</button>`;
+      let btnHtml = `<button class="btn btn-secondary sync-action-btn" style="padding: 0.12rem 0.45rem; font-size: 0.72rem; line-height: 1; height: 22px;" data-sync-action="pause" data-software-id="${safeId}" title="暂停下载">⏸️</button>`;
 
       if (isPaused) {
         titleHtml = `⏸️ ${percent}%`;
         titleColor = 'color: var(--color-warning);';
         fillStyle = `width: ${percent}%; background: linear-gradient(90deg, rgba(245, 158, 11, 0.3), rgba(245, 158, 11, 0.6));`;
-        btnHtml = `<button class="btn btn-primary sync-action-btn" style="padding: 0.12rem 0.45rem; font-size: 0.72rem; line-height: 1; height: 22px;" onclick="resumeSyncTask('${softwareId}')" title="继续断点续传">▶️</button>`;
+        btnHtml = `<button class="btn btn-primary sync-action-btn" style="padding: 0.12rem 0.45rem; font-size: 0.72rem; line-height: 1; height: 22px;" data-sync-action="resume" data-software-id="${safeId}" title="继续断点续传">▶️</button>`;
       } else if (isPrepare) {
         titleHtml = task.customTip || (isQueued ? '⏳ 排队等待槽位...' : '📡 正在连接 CDN...');
         fillStyle = `width: 25%; background: linear-gradient(90deg, rgba(59, 130, 246, 0.3), rgba(59, 130, 246, 0.6));`;
@@ -4871,12 +4989,12 @@
             <div class="sync-inline-progress-fill ${isVerifying ? 'verifying' : ''}" style="${fillStyle}"></div>
             <div class="sync-inline-content">
               <div class="flex items-center gap-1.5 min-w-0" style="overflow: hidden;">
-                <span class="sync-text-title text-xs font-mono" style="${titleColor}" title="${titleHtml}">${titleHtml}</span>
-                <span class="sync-text-size text-[11px] text-muted font-mono flex-shrink-0">${isQueued ? '排队中' : (isPrepare ? '连接中' : (isVerifying ? '99%' : `${dlStr}/${totalStr}`))}</span>
+                <span class="sync-text-title text-xs font-mono" style="${titleColor}" title="${escapeHtml(titleHtml)}">${escapeHtml(titleHtml)}</span>
+                <span class="sync-text-size text-[11px] text-muted font-mono flex-shrink-0">${isQueued ? '排队中' : (isPrepare ? '连接中' : (isVerifying ? '99%' : `${escapeHtml(dlStr)}/${escapeHtml(totalStr)}`))}</span>
               </div>
               <div class="flex items-center gap-1 flex-shrink-0" style="pointer-events: auto;">
                 ${btnHtml}
-                <button class="btn btn-secondary" style="padding: 0.12rem 0.45rem; font-size: 0.72rem; line-height: 1; height: 22px;" onclick="cancelSyncTask('${softwareId}')" title="取消并清理临时分片">⏹️</button>
+                <button class="btn btn-secondary" style="padding: 0.12rem 0.45rem; font-size: 0.72rem; line-height: 1; height: 22px;" data-sync-action="cancel" data-software-id="${safeId}" title="取消并清理临时分片">⏹️</button>
               </div>
             </div>
           </div>
@@ -4983,7 +5101,7 @@
     function copySyncError() {
       if (!currentViewingErrorTask) return;
       const text = `【SoftWeb 软件同步失败详情】\n软件名称: ${currentViewingErrorTask.software_name || currentViewingErrorTask.software_id}\n软件ID: ${currentViewingErrorTask.software_id}\n版本: ${currentViewingErrorTask.version}\n下载直链: ${currentViewingErrorTask.download_url}\n失败原因: ${currentViewingErrorTask.error_msg}`;
-      navigator.clipboard.writeText(text).then(() => {
+      copyToClipboard(text).then(() => {
         showToast('失败日志已复制到剪贴板', 'success');
       }).catch(() => {
         showToast('复制失败，请手动选取文字复制', 'warning');
@@ -5266,10 +5384,10 @@
 
     function getCatalogPackageSizeBadge(item) {
       if (item.downloaded_size) {
-        return `<span class="badge badge-success" title="局域网本地已缓存物理安装包">${appleIcon('check', 10)}<span>${item.downloaded_size}</span></span>`;
+        return `<span class="badge badge-success" title="局域网本地已缓存物理安装包">${appleIcon('check', 10)}<span>${escapeHtml(item.downloaded_size)}</span></span>`;
       }
       if (item.upstream_size) {
-        return `<span class="text-xs text-muted font-mono" title="官方声明安装包体积">${item.upstream_size}</span>`;
+        return `<span class="text-xs text-muted font-mono" title="官方声明安装包体积">${escapeHtml(item.upstream_size)}</span>`;
       }
       return `<span class="text-xs text-muted" style="opacity: 0.65;">待同步</span>`;
     }
@@ -5293,7 +5411,7 @@
 
       let matchTagHtml = '';
       if (item.match_reason) {
-        matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.72rem;">匹配: ${item.match_reason}</span></div>`;
+        matchTagHtml = `<div class="mt-1"><span class="badge badge-warning text-xs" style="font-weight:normal;padding:2px 6px;font-size:0.72rem;">匹配: ${escapeHtml(item.match_reason)}</span></div>`;
       }
 
       const isChecked = selectedSyncSoftwareIds.has(item.id);
@@ -5303,17 +5421,17 @@
 
       tr.innerHTML = `
         <td style="width: 48px; text-align: center;">
-          <input type="checkbox" class="sync-row-checkbox" value="${item.id}" ${isChecked ? 'checked' : ''} onchange="handleSyncRowCheckboxChange(this)">
+          <input type="checkbox" class="sync-row-checkbox" value="${escapeHtml(item.id)}" ${isChecked ? 'checked' : ''} onchange="handleSyncRowCheckboxChange(this)">
         </td>
         <td style="overflow: hidden; text-overflow: ellipsis;">
-          <div class="font-bold text-sm leading-tight truncate" title="${displayName}">${displayName}</div>
-          <div class="text-xs text-muted font-mono truncate" style="margin-top: 2px;" title="${item.id}">${item.id}</div>
+          <div class="font-bold text-sm leading-tight truncate" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</div>
+          <div class="text-xs text-muted font-mono truncate" style="margin-top: 2px;" title="${escapeHtml(item.id)}">${escapeHtml(item.id)}</div>
           ${matchTagHtml}
         </td>
         <td style="width: 175px; text-align: center; overflow: hidden; padding: 6px 4px;">${archBadge}</td>
 
         <td style="width: 135px; text-align: center; overflow: hidden; text-overflow: ellipsis;">
-          <div><span class="font-mono text-xs font-semibold">${item.latest_version || '-'}</span></div>
+          <div><span class="font-mono text-xs font-semibold">${escapeHtml(item.latest_version || '-')}</span></div>
           <div style="margin-top: 2px;">${sizeBadge}</div>
         </td>
         <td style="width: 110px; text-align: center; overflow: hidden; text-overflow: ellipsis;">${sourceBadge}</td>
@@ -5444,8 +5562,8 @@
             os: taskOS || 'Windows',
             arch: taskArch || 'x64',
             latest_version: task.version || '最新版',
-            downloaded_size: task.downloaded_str || '',
-            upstream_size: task.total_str || '',
+            downloaded_size: task.downloaded_str || (task.downloaded_bytes > 0 ? formatBytes(task.downloaded_bytes) : ''),
+            upstream_size: task.total_str || (task.total_bytes > 0 ? formatBytes(task.total_bytes) : ''),
             source: taskSource || 'qq_soft'
           };
           renderSyncCatalogRow(tbody, item);
@@ -5588,9 +5706,11 @@
         }
       }
 
+      const reqSeq = ++syncCatalogReqSeq;
       try {
         const url = `/api/v1/admin/sync/catalog?keyword=${encodeURIComponent(keyword)}&os=${encodeURIComponent(os)}&source=${encodeURIComponent(source)}&page=${page}&page_size=${syncPageSize}`;
         const res = await fetchAPI(url);
+        if (reqSeq !== syncCatalogReqSeq || syncFilterMode !== 'all') return;
         const list = res?.data?.list || [];
         syncTotalCount = res?.data?.total || 0;
         lastCatalogCacheKey = cacheKey;
@@ -5632,8 +5752,9 @@
         });
         updateSelectedSyncCount();
       } catch (err) {
+        if (reqSeq !== syncCatalogReqSeq) return;
         if (!silent && tbody) {
-          tbody.innerHTML = getSyncTableAnchorRowHtml() + `<tr><td colspan="6" class="text-center py-4 text-danger">加载失败: ${err.message}</td></tr>`;
+          tbody.innerHTML = getSyncTableAnchorRowHtml() + `<tr><td colspan="6" class="text-center py-4 text-danger">加载失败: ${escapeHtml(err.message)}</td></tr>`;
         }
       }
     }
@@ -5993,6 +6114,7 @@
     }
 
     async function loadDownloadLogs(page = 1) {
+      const reqSeq = ++downloadLogsReqSeq;
       downloadLogPage = page;
       const keyword = (document.getElementById('downloadLogKeyword')?.value || '').trim();
       const tbody = document.getElementById('downloadLogTableBody');
@@ -6008,12 +6130,10 @@
       try {
         const url = `/api/v1/admin/logs/download?keyword=${encodeURIComponent(keyword)}&page=${page}&page_size=${downloadLogPageSize}`;
         const res = await fetchAPI(url);
+        if (reqSeq !== downloadLogsReqSeq) return;
         const data = res.data || {};
         const list = data.list || [];
         downloadLogTotal = data.total || 0;
-
-        tbody.style.opacity = '1';
-        tbody.style.pointerEvents = 'auto';
 
         // 渲染统计指标
         if (data.stats) {
@@ -6030,18 +6150,21 @@
         }
 
         tbody.innerHTML = list.map(item => {
-          const uaDisplay = item.user_agent ? `<span class="text-xs text-muted" title="${item.user_agent}">${item.user_agent.length > 55 ? item.user_agent.substring(0, 55) + '...' : item.user_agent}</span>` : '<span class="text-xs text-muted">未知</span>';
+          const rawUA = item.user_agent || '';
+          const shortUA = rawUA.length > 55 ? rawUA.substring(0, 55) + '...' : rawUA;
+          const uaDisplay = rawUA ? `<span class="text-xs text-muted" title="${escapeHtml(rawUA)}">${escapeHtml(shortUA)}</span>` : '<span class="text-xs text-muted">未知</span>';
+          const safeIP = escapeHtml(item.client_ip || '-');
           return `
             <tr>
-              <td><span class="text-xs font-mono">${item.downloaded_at}</span></td>
-              <td><strong>${item.software_name}</strong></td>
+              <td><span class="text-xs font-mono">${escapeHtml(item.downloaded_at)}</span></td>
+              <td><strong>${escapeHtml(item.software_name)}</strong></td>
               <td style="text-align: center;">
-                <span class="badge badge-primary">${item.version}</span>
-                <span class="badge badge-gray text-xs">${item.os}/${item.arch}</span>
+                <span class="badge badge-primary">${escapeHtml(item.version)}</span>
+                <span class="badge badge-gray text-xs">${escapeHtml(item.os)}/${escapeHtml(item.arch)}</span>
               </td>
               <td>
-                <span class="badge badge-gray font-mono cursor-pointer" onclick="copySHA256('${item.client_ip}', this)" title="点击复制 IP">
-                  📍 ${item.client_ip}
+                <span class="badge badge-gray font-mono cursor-pointer" data-copy-ip="${safeIP}" title="点击复制 IP">
+                  📍 ${safeIP}
                 </span>
               </td>
               <td>${uaDisplay}</td>
@@ -6051,9 +6174,13 @@
 
         updateDownloadLogPagination();
       } catch (err) {
-        tbody.style.opacity = '1';
-        tbody.style.pointerEvents = 'auto';
-        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-danger">加载失败: ${err.message}</td></tr>`;
+        if (reqSeq !== downloadLogsReqSeq) return;
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-danger">加载失败: ${escapeHtml(err.message)}</td></tr>`;
+      } finally {
+        if (reqSeq === downloadLogsReqSeq) {
+          tbody.style.opacity = '1';
+          tbody.style.pointerEvents = 'auto';
+        }
       }
     }
 
@@ -6114,6 +6241,7 @@
     }
 
     async function loadSyncLogs(page = 1) {
+      const reqSeq = ++syncLogsReqSeq;
       syncLogPage = page;
       const keyword = (document.getElementById('syncLogKeyword')?.value || '').trim();
       const status = document.getElementById('syncLogStatusFilter')?.value || 'ALL';
@@ -6130,12 +6258,10 @@
       try {
         const url = `/api/v1/admin/logs/sync?keyword=${encodeURIComponent(keyword)}&status=${encodeURIComponent(status)}&page=${page}&page_size=${syncLogPageSize}`;
         const res = await fetchAPI(url);
+        if (reqSeq !== syncLogsReqSeq) return;
         const data = res.data || {};
         const list = data.list || [];
         syncLogTotal = data.total || 0;
-
-        tbody.style.opacity = '1';
-        tbody.style.pointerEvents = 'auto';
 
         // 渲染统计指标
         if (data.stats) {
@@ -6159,31 +6285,31 @@
           if (isPending) {
             statusBadge = `<span class="badge badge-warning">⏳ 进行中 (PENDING)</span>`;
           } else if (!isSuccess) {
-            statusBadge = `<span class="badge badge-danger">✕ 失败 (${item.status})</span>`;
+            statusBadge = `<span class="badge badge-danger">✕ 失败 (${escapeHtml(item.status)})</span>`;
           }
 
           let resultHTML = '<span class="text-xs text-success">文件落盘与 SHA256 校验完毕</span>';
           if (!isSuccess && item.error_message) {
-            const shortErr = item.error_message.length > 60 ? item.error_message.substring(0, 60) + '...' : item.error_message;
-            const safeErrAttr = (item.error_message || '').replace(/"/g, '&quot;');
+            const rawErr = String(item.error_message);
+            const shortErr = rawErr.length > 60 ? rawErr.substring(0, 60) + '...' : rawErr;
             resultHTML = `
               <div class="flex items-center gap-2">
-                <span class="text-xs text-danger font-mono">${shortErr}</span>
-                <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.35rem; font-size: 0.7rem;" onclick="showDetailModal('同步任务异常完整明细', this.getAttribute('data-err'))" data-err="${safeErrAttr}">查看明细</button>
+                <span class="text-xs text-danger font-mono">${escapeHtml(shortErr)}</span>
+                <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.35rem; font-size: 0.7rem;" onclick="showDetailModal('同步任务异常完整明细', this.getAttribute('data-err'))" data-err="${escapeHtml(rawErr)}">查看明细</button>
               </div>
             `;
           }
 
           return `
             <tr>
-              <td><span class="text-xs font-mono">${item.synced_at}</span></td>
+              <td><span class="text-xs font-mono">${escapeHtml(item.synced_at)}</span></td>
               <td>
-                <div class="font-bold text-sm leading-tight">${item.software_name}</div>
-                <div class="text-xs text-muted font-mono">${item.software_id}</div>
+                <div class="font-bold text-sm leading-tight">${escapeHtml(item.software_name)}</div>
+                <div class="text-xs text-muted font-mono">${escapeHtml(item.software_id)}</div>
               </td>
               <td style="text-align: center;">
-                <span class="badge badge-primary">${item.version}</span>
-                <span class="badge badge-gray text-xs">${item.os}/${item.arch}</span>
+                <span class="badge badge-primary">${escapeHtml(item.version)}</span>
+                <span class="badge badge-gray text-xs">${escapeHtml(item.os)}/${escapeHtml(item.arch)}</span>
               </td>
               <td style="text-align: center;">${statusBadge}</td>
               <td>${resultHTML}</td>
@@ -6193,7 +6319,13 @@
 
         updateSyncLogPagination();
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-danger">加载失败: ${err.message}</td></tr>`;
+        if (reqSeq !== syncLogsReqSeq) return;
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-danger">加载失败: ${escapeHtml(err.message)}</td></tr>`;
+      } finally {
+        if (reqSeq === syncLogsReqSeq) {
+          tbody.style.opacity = '1';
+          tbody.style.pointerEvents = 'auto';
+        }
       }
     }
 
@@ -6290,7 +6422,7 @@
         btn.innerText = '⏳ 正在向 Webhook 广播测试消息...';
       }
       if (consoleEl) {
-        consoleEl.innerHTML = `<div class="text-primary font-bold">🚀 [${new Date().toLocaleTimeString()}] 正在向【${channel}】派发测试告警广播...</div>`;
+        consoleEl.innerHTML = `<div class="text-primary font-bold">🚀 [${escapeHtml(new Date().toLocaleTimeString())}] 正在向【${escapeHtml(channel)}】派发测试告警广播...</div>`;
       }
 
       try {
@@ -6301,13 +6433,13 @@
         });
         showToast(res.msg || '测试告警广播已成功发出！请检查对应机器人群', 'success');
         if (consoleEl) {
-          consoleEl.innerHTML += `<div class="text-success mt-1">✅ [${new Date().toLocaleTimeString()}] 广播成功: ${res.msg || '消息已成功推送至机器人网关'}</div>`;
+          consoleEl.innerHTML += `<div class="text-success mt-1">✅ [${escapeHtml(new Date().toLocaleTimeString())}] 广播成功: ${escapeHtml(res.msg || '消息已成功推送至机器人网关')}</div>`;
           consoleEl.innerHTML += `<div class="text-muted text-xs mt-2">💡 请在对应企业微信/钉钉群中查收由「局域网软件源调度引擎」发出的 Markdown 测试卡片。</div>`;
         }
       } catch (err) {
         showToast(err.message, 'error');
         if (consoleEl) {
-          consoleEl.innerHTML += `<div class="text-danger mt-1">❌ [${new Date().toLocaleTimeString()}] 广播异常: ${err.message}</div>`;
+          consoleEl.innerHTML += `<div class="text-danger mt-1">❌ [${escapeHtml(new Date().toLocaleTimeString())}] 广播异常: ${escapeHtml(err.message)}</div>`;
           consoleEl.innerHTML += `<div class="text-muted text-xs mt-2">💡 建议检查「系统配置中心」中的 Webhook 地址格式以及服务器出口外网网络连通性。</div>`;
         }
       } finally {
@@ -6453,7 +6585,7 @@
         statusBadge.innerHTML = '<span class="badge badge-warning">🔄 正在启动大盘采集...</span>';
       }
       if (consoleEl) {
-        consoleEl.innerHTML = `<div style="color: #60a5fa;">🚀 正在向服务端下发元数据同步指令 (已选 ${selectedSources.length} 个源: ${selectedSources.join(', ')})...</div>`;
+        consoleEl.innerHTML = `<div style="color: #60a5fa;">🚀 正在向服务端下发元数据同步指令 (已选 ${selectedSources.length} 个源: ${escapeHtml(selectedSources.join(', '))})...</div>`;
       }
 
       isCatalogModalSyncTriggered = true;
@@ -6742,29 +6874,30 @@
           tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-6">暂无历史大盘采集归档记录</td></tr>';
         } else {
           tbody.innerHTML = items.map(item => {
-            let sourceBadge = '<span class="badge badge-primary font-mono">' + item.source.toUpperCase() + '</span>';
-            if (item.source === '360' || item.source === '360_soft') sourceBadge = '<span class="badge" style="background:#0ea5e9;color:#fff;">360 宝库</span>';
-            else if (item.source === 'qq' || item.source === 'qq_soft') sourceBadge = '<span class="badge" style="background:#22c55e;color:#fff;">腾讯中心</span>';
-            else if (item.source === 'winget') sourceBadge = '<span class="badge" style="background:#a855f7;color:#fff;">Winget 微软</span>';
-            else if (item.source === 'brew' || item.source === 'brew_cask') sourceBadge = '<span class="badge" style="background:#eab308;color:#000;">Homebrew</span>';
-            else if (item.source === 'all') sourceBadge = '<span class="badge badge-warning">🌟 全量源</span>';
+            const rawSrc = String(item.source || '');
+            let sourceBadge = '<span class="badge badge-primary font-mono">' + escapeHtml(rawSrc.toUpperCase()) + '</span>';
+            if (rawSrc === '360' || rawSrc === '360_soft') sourceBadge = '<span class="badge" style="background:#0ea5e9;color:#fff;">360 宝库</span>';
+            else if (rawSrc === 'qq' || rawSrc === 'qq_soft') sourceBadge = '<span class="badge" style="background:#22c55e;color:#fff;">腾讯中心</span>';
+            else if (rawSrc === 'winget') sourceBadge = '<span class="badge" style="background:#a855f7;color:#fff;">Winget 微软</span>';
+            else if (rawSrc === 'brew' || rawSrc === 'brew_cask') sourceBadge = '<span class="badge" style="background:#eab308;color:#000;">Homebrew</span>';
+            else if (rawSrc === 'all') sourceBadge = '<span class="badge badge-warning">🌟 全量源</span>';
 
-            const statusBadge = item.status === 'success' 
-              ? '<span class="badge badge-success">✅ 采集入库成功</span>' 
-              : '<span class="badge badge-danger">❌ 采集异常</span>';
+            let statusBadge = '<span class="badge badge-danger">❌ 采集异常</span>';
+            if (item.status === 'success') statusBadge = '<span class="badge badge-success">✅ 采集入库成功</span>';
+            else if (item.status === 'partial') statusBadge = '<span class="badge badge-warning">⚠️ 部分源异常</span>';
 
-            const durationSec = (item.duration_ms / 1000).toFixed(1) + ' 秒';
+            const durationSec = ((item.duration_ms || 0) / 1000).toFixed(1) + ' 秒';
             const countStr = (item.collected_count || 0).toLocaleString() + ' 款';
 
             return `
               <tr>
-                <td class="font-mono text-xs">${item.created_at || '-'}</td>
+                <td class="font-mono text-xs">${escapeHtml(item.created_at || '-')}</td>
                 <td>${sourceBadge}</td>
                 <td style="text-align: center;">${statusBadge}</td>
-                <td style="text-align: center;" class="font-bold text-success">${countStr}</td>
-                <td style="text-align: center;" class="font-mono text-xs">${durationSec}</td>
+                <td style="text-align: center;" class="font-bold text-success">${escapeHtml(countStr)}</td>
+                <td style="text-align: center;" class="font-mono text-xs">${escapeHtml(durationSec)}</td>
                 <td style="text-align: center;">
-                  <button class="btn btn-secondary btn-sm" onclick="viewCatalogHistoryDetail(${item.id})">🔍 查看完整流水</button>
+                  <button class="btn btn-secondary btn-sm" onclick="viewCatalogHistoryDetail(${Number(item.id)})">🔍 查看完整流水</button>
                 </td>
               </tr>
             `;
@@ -6789,7 +6922,7 @@
         if (nextBtn) nextBtn.disabled = catalogHistoryPage >= totalPages;
 
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-6">加载历史失败: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-6">加载历史失败: ${escapeHtml(err.message)}</td></tr>`;
       }
     }
 
@@ -6802,8 +6935,10 @@
     }
 
     async function viewCatalogHistoryDetail(id) {
+      const reqSeq = ++catalogHistoryDetailReqSeq;
       try {
-        const res = await fetchAPI(`/api/v1/admin/sync/catalog/history/detail?id=${id}`);
+        const res = await fetchAPI(`/api/v1/admin/sync/catalog/history/detail?id=${encodeURIComponent(id)}`);
+        if (reqSeq !== catalogHistoryDetailReqSeq) return;
         const data = res.data;
         if (!data) return;
 
@@ -6819,12 +6954,13 @@
         const countEl = document.getElementById('catalogLogStatLineCount');
         const statusEl = document.getElementById('catalogLogStatStatus');
 
-        let srcName = data.source.toUpperCase();
-        if (data.source === '360' || data.source === '360_soft') srcName = '360 宝库';
-        else if (data.source === 'qq' || data.source === 'qq_soft') srcName = '腾讯中心';
-        else if (data.source === 'winget') srcName = 'Winget 源';
-        else if (data.source === 'brew' || data.source === 'brew_cask') srcName = 'Homebrew';
-        else if (data.source === 'all') srcName = '全量大盘';
+        const rawSrc = String(data.source || '');
+        let srcName = rawSrc.toUpperCase();
+        if (rawSrc === '360' || rawSrc === '360_soft') srcName = '360 宝库';
+        else if (rawSrc === 'qq' || rawSrc === 'qq_soft') srcName = '腾讯中心';
+        else if (rawSrc === 'winget') srcName = 'Winget 源';
+        else if (rawSrc === 'brew' || rawSrc === 'brew_cask') srcName = 'Homebrew';
+        else if (rawSrc === 'all') srcName = '全量大盘';
 
         if (sourceEl) {
           sourceEl.innerText = `${srcName} (历史)`;
@@ -6836,20 +6972,13 @@
         if (countEl) countEl.innerText = `${lines.length} 行`;
 
         if (consoleEl) {
-          consoleEl.innerHTML = lines.map(line => {
-            let color = '#e2e8f0';
-            if (line.includes('❌') || line.includes('Error') || line.includes('failed')) color = '#f87171';
-            else if (line.includes('✅') || line.includes('completed') || line.includes('成功') || line.includes('🎉')) color = '#4ade80';
-            else if (line.includes('🚀') || line.includes('Starting')) color = '#60a5fa';
-            else if (line.includes('⏳') || line.includes('Collecting')) color = '#fde047';
-            else if (line.includes('⏭️')) color = '#94a3b8';
-            return `<div style="color: ${color}; white-space: pre-wrap;">${line}</div>`;
-          }).join('');
+          consoleEl.innerHTML = lines.map(formatLogTerminalLine).join('');
           consoleEl.scrollTop = 0; // 仅重置内部滚动条，坚决不拉扯整页视口！
         }
 
         showToast(`已成功载入批次 [${data.batch_id}] 的历史完整流水`, 'success');
       } catch (err) {
+        if (reqSeq !== catalogHistoryDetailReqSeq) return;
         showToast('获取历史详情失败: ' + err.message, 'error');
       }
     }
@@ -7132,7 +7261,7 @@
           qq_soft: { enabled: sourceQQSoft },
           winget: { enabled: sourceWinget },
           brew_cask: { enabled: sourceBrewCask },
-          custom: { enabled: true }
+          custom: { enabled: false }
         },
         portal: {
           visible_platforms: visiblePlatforms,

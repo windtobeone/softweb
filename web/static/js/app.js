@@ -70,7 +70,14 @@ function showToast(message, type = 'info') {
     transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
   `;
   
-  toast.innerHTML = `<span style="font-size: 1rem; line-height: 1;">${icon}</span> <span>${message}</span>`;
+  toast.textContent = '';
+  const iconSpan = document.createElement('span');
+  iconSpan.style.cssText = 'font-size: 1rem; line-height: 1;';
+  iconSpan.textContent = icon;
+  const msgSpan = document.createElement('span');
+  msgSpan.textContent = message == null ? '' : String(message);
+  toast.appendChild(iconSpan);
+  toast.appendChild(msgSpan);
   container.appendChild(toast);
 
   requestAnimationFrame(() => {
@@ -88,13 +95,55 @@ function showToast(message, type = 'info') {
 }
 
 function escapeHtml(str) {
-  if (!str) return '';
+  if (str === null || str === undefined) return '';
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function sanitizeUrl(rawUrl, allowRelative = true) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (allowRelative && trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed, window.location.origin);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return trimmed;
+    }
+  } catch (_) {
+    return '';
+  }
+  return '';
+}
+
+function hydrateFallbackImages(root) {
+  const scope = root || document;
+  scope.querySelectorAll('img[data-fallback-initials]').forEach((img) => {
+    if (img.dataset.fallbackBound === '1') return;
+    img.dataset.fallbackBound = '1';
+    img.addEventListener('error', () => {
+      const fallback = document.createElement('div');
+      fallback.style.width = img.dataset.fallbackWidth || '100%';
+      fallback.style.height = img.dataset.fallbackHeight || '100%';
+      if (img.dataset.fallbackRadius) fallback.style.borderRadius = img.dataset.fallbackRadius;
+      if (img.dataset.fallbackBorder) fallback.style.border = img.dataset.fallbackBorder;
+      fallback.style.background = img.dataset.fallbackBg || 'var(--apple-surface, #f5f5f7)';
+      fallback.style.color = img.dataset.fallbackColor || '#ffffff';
+      fallback.style.display = 'flex';
+      fallback.style.alignItems = 'center';
+      fallback.style.justifyContent = 'center';
+      fallback.style.fontSize = img.dataset.fallbackFont || '1rem';
+      fallback.style.fontWeight = '700';
+      fallback.textContent = img.dataset.fallbackInitials || 'SW';
+      img.replaceWith(fallback);
+    }, { once: true });
+  });
 }
 
 // Universal Clipboard Copy with LAN HTTP & Legacy Browser Fallback
@@ -202,14 +251,14 @@ function showConfirm(options) {
       transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
     `;
 
-    const formattedMsg = String(message)
+    const formattedMsg = escapeHtml(message == null ? '' : String(message))
       .replace(/\n\n/g, '<div class="my-2"></div>')
       .replace(/\n/g, '<br/>');
 
     modal.innerHTML = `
       <div class="flex items-start gap-4" style="margin-bottom: 1.25rem;">
         <div style="width: 2.9rem; height: 2.9rem; border-radius: 0.85rem; background: ${iconBg}; color: ${iconColor}; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; flex-shrink: 0;">
-          ${iconSymbol}
+          ${escapeHtml(iconSymbol)}
         </div>
         <div class="flex-1 min-w-0" style="padding-top: 0.1rem;">
           <h3 class="font-bold text-main mb-1.5" style="line-height: 1.35; font-size: 1.05rem;">${escapeHtml(title)}</h3>
@@ -333,10 +382,11 @@ function showPrompt(options) {
       transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
     `;
 
+    const safeInputType = ['text', 'password', 'number', 'url', 'email'].includes(inputType) ? inputType : 'text';
     modal.innerHTML = `
       <div class="flex items-start gap-4" style="margin-bottom: 1.25rem;">
         <div style="width: 2.9rem; height: 2.9rem; border-radius: 0.85rem; background: rgba(59, 130, 246, 0.12); color: var(--color-primary, #3b82f6); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; flex-shrink: 0;">
-          ${icon}
+          ${escapeHtml(icon)}
         </div>
         <div class="flex-1 min-w-0" style="padding-top: 0.1rem;">
           <h3 class="font-bold text-main mb-1.5" style="line-height: 1.35; font-size: 1.05rem;">${escapeHtml(title)}</h3>
@@ -344,7 +394,7 @@ function showPrompt(options) {
         </div>
       </div>
       <div style="margin-bottom: 1.25rem;">
-        <input type="${inputType}" id="sw-prompt-input" class="form-input w-full" style="width: 100%; border-radius: 0.65rem; padding: 0.65rem 0.85rem; font-size: 0.9rem;" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(defaultValue)}">
+        <input type="${safeInputType}" id="sw-prompt-input" class="form-input w-full" style="width: 100%; border-radius: 0.65rem; padding: 0.65rem 0.85rem; font-size: 0.9rem;" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(defaultValue)}">
       </div>
       ${tip ? `
         <div style="padding: 0.85rem 1.15rem; margin-bottom: 1.35rem; border-radius: 0.75rem !important; background: var(--bg-subtle, rgba(0, 0, 0, 0.03)); border: 1px solid var(--border-color, #e2e8f0); color: var(--text-muted, #64748b); font-size: 0.8rem; line-height: 1.6; word-break: break-word;">
@@ -479,67 +529,39 @@ function showDetailModal(title, content) {
   });
 }
 
-// Copy SHA256 with robust dual-mode fallback (Secure Contexts + execCommand) and 1.2s feedback transition
-function copySHA256(text, btnElement) {
+// Copy SHA256 (or custom label) using unified copyToClipboard with 1.2s feedback
+function copySHA256(text, btnElement, label = 'SHA256 校验码') {
   if (!text) return;
 
-  function onSuccess() {
+  copyToClipboard(text).then(() => {
     if (btnElement) {
-      const originalHTML = btnElement.innerHTML;
-      btnElement.innerHTML = `
-        <span class="text-xs text-success font-bold">✓ 已复制</span>
-      `;
+      const originalNodes = Array.from(btnElement.childNodes).map(n => n.cloneNode(true));
+      btnElement.textContent = '';
+      const okSpan = document.createElement('span');
+      okSpan.className = 'text-xs text-success font-bold';
+      okSpan.textContent = '✓ 已复制';
+      btnElement.appendChild(okSpan);
       setTimeout(() => {
-        btnElement.innerHTML = originalHTML;
+        btnElement.textContent = '';
+        originalNodes.forEach(n => btnElement.appendChild(n));
       }, 1200);
     }
-    showToast('SHA256 校验码已复制到剪贴板', 'success');
-  }
-
-  function fallbackCopy() {
-    try {
-      const textArea = document.createElement('textarea');
-      textArea.value = text;
-      textArea.style.position = 'fixed';
-      textArea.style.left = '-9999px';
-      textArea.style.top = '0';
-      textArea.style.opacity = '0';
-      document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-      const successful = document.execCommand('copy');
-      document.body.removeChild(textArea);
-      if (successful) {
-        onSuccess();
-      } else {
-        showToast('复制失败，请手动选择复制', 'error');
-      }
-    } catch (err) {
-      console.error('Fallback copy failed:', err);
-      showToast('复制失败，请手动选择复制', 'error');
-    }
-  }
-
-  if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard.writeText(text).then(onSuccess).catch(() => fallbackCopy());
-  } else {
-    fallbackCopy();
-  }
+    showToast(`${label}已复制到剪贴板`, 'success');
+  }).catch(() => {
+    showToast('复制失败，请手动选择复制', 'error');
+  });
 }
 
-// API Helper
+// API Helper (Relies strictly on HttpOnly session cookie; never persists bearer tokens in localStorage)
 async function fetchAPI(url, options = {}) {
   try {
     const headers = {
       'Accept': 'application/json',
       ...(options.headers || {})
     };
-    const savedToken = localStorage.getItem('softweb_token');
-    if (savedToken && !headers['X-Admin-Token']) {
-      headers['X-Admin-Token'] = savedToken;
-    }
 
     const res = await fetch(url, {
+      credentials: 'same-origin',
       ...options,
       headers
     });
@@ -559,8 +581,14 @@ async function fetchAPI(url, options = {}) {
 
     if (!res.ok) {
       if (res.status === 401 && !url.includes('/auth/login') && !url.includes('/auth/me')) {
-        localStorage.removeItem('softweb_token');
-        window.location.href = '/login.html';
+        try { localStorage.removeItem('softweb_token'); } catch (_) {}
+        if (typeof window.cleanupAdminSessionState === 'function') {
+          window.cleanupAdminSessionState();
+        }
+        if (!window.__softwebRedirectingToLogin) {
+          window.__softwebRedirectingToLogin = true;
+          window.location.href = '/login.html';
+        }
       }
       throw new Error(data.msg || `请求错误 (${res.status})`);
     }
@@ -719,18 +747,19 @@ const PinyinUtil = (function() {
       return this.matchRange(text, keyword) !== null;
     },
 
-    // 动态字符高亮渲染 (Highlighting)
+    // 动态字符高亮渲染 (安全转义后包裹高亮，杜绝 XSS)
     highlight: function(text, keyword) {
       if (!text) return '';
-      if (!keyword || !keyword.trim()) return text;
+      const raw = String(text);
+      if (!keyword || !keyword.trim()) return escapeHtml(raw);
 
-      const range = this.matchRange(text, keyword);
-      if (!range) return text;
+      const range = this.matchRange(raw, keyword);
+      if (!range) return escapeHtml(raw);
 
       const [start, end] = range;
-      const before = text.substring(0, start);
-      const matched = text.substring(start, end + 1);
-      const after = text.substring(end + 1);
+      const before = escapeHtml(raw.substring(0, start));
+      const matched = escapeHtml(raw.substring(start, end + 1));
+      const after = escapeHtml(raw.substring(end + 1));
 
       return `${before}<span class="search-highlight" style="color: var(--color-primary); background: rgba(59, 130, 246, 0.15); border-radius: 3px; padding: 0 2px; font-weight: 700;">${matched}</span>${after}`;
     }

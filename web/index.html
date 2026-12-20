@@ -1420,6 +1420,8 @@
     let activeSoftwareId = 0;
     let currentSoftwareDetail = null;
     let selectedDetailOSFilter = 'all';
+    let detailRequestSeq = 0;
+    let detailAbortController = null;
 
     function renderSkeletons() {
       const grid = document.getElementById('softwareGrid');
@@ -1799,8 +1801,9 @@
     function buildSquircleIcon(sw, sizeCss, radiusCss, fontSizeCss) {
       const initials = getCleanInitials(sw.name);
       const bgGrad = getAvatarGradient(sw.name);
-      if (sw.icon) {
-        return `<img src="${escapeHtml(sw.icon)}" alt="${escapeHtml(sw.name)}" onerror="this.onerror=null;this.outerHTML='<div style=\\'width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:${fontSizeCss};font-weight:700;\\'>${escapeHtml(initials)}</div>'">`;
+      const safeIcon = sanitizeUrl(sw.icon, true);
+      if (safeIcon) {
+        return `<img src="${escapeHtml(safeIcon)}" alt="${escapeHtml(sw.name)}" data-fallback-initials="${escapeHtml(initials)}" data-fallback-bg="${escapeHtml(bgGrad)}" data-fallback-font="${escapeHtml(fontSizeCss)}">`;
       }
       return `<div style="width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:${fontSizeCss};font-weight:700;">${escapeHtml(initials)}</div>`;
     }
@@ -1880,7 +1883,7 @@
           <div class="squircle-icon">${buildSquircleIcon(sw, '3.85rem', '0.95rem', '1.25rem')}</div>
           <div class="app-row-info">
             <div class="app-row-title-line">
-              <a href="/?id=${sw.id}" class="app-row-title" onclick="if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey){event.preventDefault();openSoftwareDetail(${sw.id});}" title="${escapeHtml(sw.name)}">${nameHTML}</a>
+              <a href="/?id=${encodeURIComponent(sw.id)}" class="app-row-title" data-open-detail="${Number(sw.id)}" title="${escapeHtml(sw.name)}">${nameHTML}</a>
               <span class="app-ver-tag">${escapeHtml(sw.latest_ver || '1.0')}</span>
             </div>
             <div class="app-row-desc" title="${escapeHtml(sw.desc || '')}">${descHTML}</div>
@@ -1888,11 +1891,20 @@
               <span>${escapeHtml(sw.category_name || '常用工具')}</span>
               <span>&bull;</span>
               ${sizeHTML}
-              <span>${dlText}</span>
+              <span>${escapeHtml(dlText)}</span>
             </div>
           </div>
-          <a href="/?id=${sw.id}" class="get-pill-btn" onclick="if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey){event.preventDefault();openSoftwareDetail(${sw.id});}">下载</a>
+          <a href="/?id=${encodeURIComponent(sw.id)}" class="get-pill-btn" data-open-detail="${Number(sw.id)}">下载</a>
         `;
+        row.querySelectorAll('[data-open-detail]').forEach(link => {
+          link.addEventListener('click', (e) => {
+            if (!e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
+              e.preventDefault();
+              openSoftwareDetail(sw.id);
+            }
+          });
+        });
+        hydrateFallbackImages(row);
         grid.appendChild(row);
       });
     }
@@ -1928,6 +1940,11 @@
     }
 
     function showListStage(opts = {}) {
+      detailRequestSeq++;
+      if (detailAbortController) {
+        detailAbortController.abort();
+        detailAbortController = null;
+      }
       activeSoftwareId = 0;
       currentSoftwareDetail = null;
       document.title = 'SoftWeb App Store - 局域网软件分发中心';
@@ -1951,6 +1968,11 @@
       const targetId = parseInt(id, 10);
       if (!targetId) return;
 
+      const reqSeq = ++detailRequestSeq;
+      if (detailAbortController) {
+        detailAbortController.abort();
+      }
+      detailAbortController = new AbortController();
       activeSoftwareId = targetId;
       selectedDetailOSFilter = 'all';
 
@@ -1974,8 +1996,8 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
 
       try {
-        const res = await fetchAPI(`/api/v1/software/detail?id=${targetId}`);
-        if (activeSoftwareId !== targetId) return;
+        const res = await fetchAPI(`/api/v1/software/detail?id=${targetId}`, { signal: detailAbortController.signal });
+        if (reqSeq !== detailRequestSeq || activeSoftwareId !== targetId) return;
         const sw = res.data;
         if (!sw) throw new Error('未获取到软件信息');
 
@@ -2006,8 +2028,10 @@
         const iconContainer = document.getElementById('detailIconContainer');
         const initials = getCleanInitials(sw.name);
         const bgGrad = getAvatarGradient(sw.name);
-        if (sw.icon) {
-          iconContainer.innerHTML = `<img src="${escapeHtml(sw.icon)}" alt="${escapeHtml(sw.name)}" onerror="this.onerror=null;this.parentElement.innerHTML='<div style=\\'width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;\\'>${escapeHtml(initials)}</div>'">`;
+        const safeIcon = sanitizeUrl(sw.icon, true);
+        if (safeIcon) {
+          iconContainer.innerHTML = `<img src="${escapeHtml(safeIcon)}" alt="${escapeHtml(sw.name)}" data-fallback-initials="${escapeHtml(initials)}" data-fallback-bg="${escapeHtml(bgGrad)}" data-fallback-font="2rem">`;
+          hydrateFallbackImages(iconContainer);
         } else {
           iconContainer.innerHTML = `<div style="width:100%;height:100%;background:${bgGrad};color:#fff;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;">${escapeHtml(initials)}</div>`;
         }
@@ -2033,7 +2057,7 @@
           document.getElementById('detailInfoVersion').innerText = latestPkg.version || sw.latest_ver || '1.0';
           document.getElementById('detailInfoSize').innerText = latestPkg.size || '-';
           quickDl.innerHTML = `
-            <a href="/api/v1/package/local-download?package_id=${latestPkg.id}" class="apple-btn-primary">
+            <a href="/api/v1/package/local-download?package_id=${encodeURIComponent(latestPkg.id)}" class="apple-btn-primary">
               <span>下载最新版本</span> <span style="opacity: 0.85; font-size: 0.78rem;">(${escapeHtml(latestPkg.version)})</span>
             </a>
           `;
@@ -2045,6 +2069,8 @@
         if (loadingEl) loadingEl.style.display = 'none';
         if (bodyEl) bodyEl.style.display = 'block';
       } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        if (reqSeq !== detailRequestSeq || activeSoftwareId !== targetId) return;
         showToast('加载软件详情失败: ' + err.message, 'error');
         showListStage();
       }
@@ -2111,7 +2137,7 @@
           <td>${getDetailArchBadge(pkg.arch)}</td>
           <td class="font-mono text-xs font-medium">${escapeHtml(pkg.size || '-')}</td>
           <td>
-            <button type="button" class="sha-pill-btn" onclick="copySHA256('${escapeHtml(pkg.sha256)}', this)" title="点击复制完整校验码: ${escapeHtml(pkg.sha256)}">
+            <button type="button" class="sha-pill-btn" data-copy-sha="${escapeHtml(pkg.sha256 || '')}" title="点击复制完整校验码: ${escapeHtml(pkg.sha256 || '')}">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
               <span>${escapeHtml(shortSHA)}</span>
             </button>
@@ -2119,13 +2145,21 @@
           <td class="text-xs font-mono" style="color: var(--apple-text-secondary);">${escapeHtml((pkg.publish_time || '-').substring(0, 10))}</td>
           <td style="text-align: center; white-space: nowrap;">
             <div class="flex items-center justify-center gap-1.5">
-              <a href="/api/v1/package/local-download?package_id=${pkg.id}" class="row-get-btn" title="高速下载安装包">下载</a>
-              <button type="button" class="row-icon-btn" onclick="copyPackageDownloadLink(event, '${pkg.id}', '${escapeHtml(sw.name)}', '${escapeHtml(pkg.version)}')" title="复制文件下载直链">
+              <a href="/api/v1/package/local-download?package_id=${encodeURIComponent(pkg.id)}" class="row-get-btn" title="高速下载安装包">下载</a>
+              <button type="button" class="row-icon-btn" data-copy-pkg-link="1" title="复制文件下载直链">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
               </button>
             </div>
           </td>
         `;
+        const shaBtn = tr.querySelector('[data-copy-sha]');
+        if (shaBtn) {
+          shaBtn.addEventListener('click', () => copySHA256(pkg.sha256 || '', shaBtn));
+        }
+        const copyLinkBtn = tr.querySelector('[data-copy-pkg-link]');
+        if (copyLinkBtn) {
+          copyLinkBtn.addEventListener('click', (e) => copyPackageDownloadLink(e, String(pkg.id), sw.name || '', pkg.version || ''));
+        }
         tbody.appendChild(tr);
       });
     }
