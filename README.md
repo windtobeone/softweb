@@ -28,8 +28,10 @@ softweb/
 │   └── server/
 │       └── main.go              # 主服务入口 (Web 门户 + 内置自动化同步引擎)
 ├── config.example.yaml          # 无密钥系统配置模板 (首次部署复制为 config.yaml)
-├── Dockerfile                   # 摘要锁定多阶段非 root Linux 容器镜像构建
-├── docker-compose.yml           # Linux 容器化编排 (read_only + cap_drop ALL + 18081->8080)
+├── Dockerfile                   # 多架构(amd64/arm64) 摘要锁定非 root 容器镜像构建
+├── docker-compose.yml           # 生产编排 (直接拉取 GHCR 镜像，read_only + cap_drop ALL)
+├── docker-compose.build.yml     # 开发者本地源码构建覆盖配置
+├── .github/workflows/           # GitHub Actions 自动测试与 GHCR 多架构镜像发布流水线
 ├── go.mod                       # Go 模块定义
 ├── internal/
 │   ├── bus/                     # 事件总线
@@ -55,32 +57,52 @@ softweb/
 
 ---
 
-## 🐳 Linux Docker 容器化部署 (推荐)
+## 🐳 Linux Docker 容器化部署 (推荐 · 直接拉取 GHCR 镜像)
 
-> 说明：`winget-builder` 已独立解耦；`SoftWeb` 可通过 `config.yaml` 中的 `sources.winget.api_url`（可选外部 Gzip JSON 聚合源，留空则回退本地 Git）对接。
+> 说明：`winget-builder` 已独立解耦；`SoftWeb` 可通过 `config.yaml` 中的 `sources.winget.api_url`（可选外部 Gzip JSON 聚合源，留空则回退本地 Git）对接。  
+> 镜像支持 **`linux/amd64`** 与 **`linux/arm64`** 多架构（x86 服务器、群晖/飞牛 NAS、ARM 服务器通用）。
 
-### 1. 首次准备配置与权限
+### 1. 生产环境极简部署（无需拉取代码库）
+
+在目标服务器上新建一个目录（如 `/opt/softweb`），仅需下载或保存 [docker-compose.yml](docker-compose.yml)：
 
 ```bash
-mkdir -p data/config data/storage
-cp config.example.yaml data/config/config.yaml
-# 请在 data/config/config.yaml 中设置 auth.admin_pass（或通过环境变量 SOFTWEB_ADMIN_PASS 注入）
-chmod 600 data/config/config.yaml
+mkdir -p /opt/softweb/data/{config,storage}
+cd /opt/softweb
+curl -fsSL https://raw.githubusercontent.com/windtobeone/softweb/main/docker-compose.yml -o docker-compose.yml
+
+# 赋权给容器非 root 用户 (UID/GID 1000)
 chown -R 1000:1000 data/
+
+# 拉取预构建镜像并后台启动
+docker compose pull
+docker compose up -d
 ```
 
-### 2. 一键构建并启动
-
-```bash
-docker compose up -d --build
-```
-
+- **首次启动初始化**：首次启动会自动从镜像内置模板生成 `0600` 权限的 `data/config/config.yaml` 及随机 256-bit `session_secret` / `internal_secret`。建议通过环境变量 `SOFTWEB_ADMIN_PASS` 指定初始管理员密码，或在首次登录后立即在后台右上角修改为 10 位以上强密码。
 - **宿主机访问地址**：`http://<内网IP>:18081`
 - **管理控制台**：`http://<内网IP>:18081/admin.html`（容器以非 root 用户 `UID 1000` + 只读根文件系统运行）
 - **健康探针**：`GET http://127.0.0.1:18081/api/v1/health`
 - **持久化目录**：
-  - `./data/config` -> `/app/config`（首次启动自动初始化 `config.yaml` 并设置 `0600` 权限，自动生成高熵 `session_secret` 与 `internal_secret`）
+  - `./data/config` -> `/app/config`
   - `./data/storage` -> `/app/storage`（包含 SQLite 数据库、安装包归档、临时目录、图标与缓存）
+
+### 2. 日常升级与版本回滚
+
+```bash
+# 升级至最新镜像（零数据丢失）
+docker compose pull && docker compose up -d
+
+# 生产建议锁定具体版本号（如 ghcr.io/windtobeone/softweb:v1.0.0），回滚只需改回旧标签再执行 docker compose up -d
+```
+
+> 若 GitHub 仓库或 GHCR Package 设为私有，拉取前先执行 `echo <GITHUB_PAT> | docker login ghcr.io -u <你的用户名> --password-stdin`；若希望内网免登录拉取，在 GitHub 仓库右侧 **Packages → softweb → Package settings** 将可见性设为 **Public** 即可。
+
+### 3. 本地源码构建（开发者使用）
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
 
 ---
 

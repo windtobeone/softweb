@@ -1,4 +1,5 @@
 .git
+.github
 .gitignore
 .env
 .env.*
@@ -8,7 +9,7 @@ config.yaml
 /logs/
 tools/
 360_soft_list.csv
-docker-compose.yml
+docker-compose*.yml
 *.md
 *_test.go
 *.db

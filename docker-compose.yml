@@ -2,9 +2,7 @@ name: softweb
 
 services:
   softweb:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ghcr.io/windtobeone/softweb:latest
     container_name: softweb
     restart: unless-stopped
     read_only: true

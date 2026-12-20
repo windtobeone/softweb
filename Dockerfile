@@ -1,20 +1,26 @@
 # ==============================================================================
-# Stage 1: Pure Go static build (CGO_ENABLED=0, embedded web assets)
+# Stage 1: Pure Go static cross-build (CGO_ENABLED=0, embedded web assets)
 # ==============================================================================
-FROM golang:1.23-alpine@sha256:383395b794dffa5b53012a212365d40c8e37109a626ca30d6151c8348d380b5f AS builder
+FROM --platform=$BUILDPLATFORM golang:1.23-alpine@sha256:383395b794dffa5b53012a212365d40c8e37109a626ca30d6151c8348d380b5f AS builder
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 WORKDIR /src
 
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/softweb ./cmd/server
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /bin/softweb ./cmd/server
 
 # ==============================================================================
 # Stage 2: Minimal Alpine runtime (non-root user, git for Winget fallback)
 # ==============================================================================
 FROM alpine@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 WORKDIR /app
+
+LABEL org.opencontainers.image.title="SoftWeb" \
+      org.opencontainers.image.description="SoftWeb LAN Software Distribution Hub" \
+      org.opencontainers.image.source="https://github.com/windtobeone/softweb"
 
 RUN apk add --no-cache git ca-certificates tzdata curl \
     && addgroup -g 1000 -S softweb \
