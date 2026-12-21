@@ -59,6 +59,7 @@ softweb/
 
 ## 🐳 Linux Docker 容器化部署 (推荐 · 直接拉取 GHCR 镜像)
 
+> 📘 **完整生产部署、首次初始化密码、Nginx HTTPS 反向代理、备份迁移与排障指南，请查阅 [DEPLOY.md](DEPLOY.md)**。  
 > 说明：`winget-builder` 已独立解耦；`SoftWeb` 可通过 `config.yaml` 中的 `sources.winget.api_url`（可选外部 Gzip JSON 聚合源，留空则回退本地 Git）对接。  
 > 镜像支持 **`linux/amd64`** 与 **`linux/arm64`** 多架构（x86 服务器、群晖/飞牛 NAS、ARM 服务器通用）。
 
