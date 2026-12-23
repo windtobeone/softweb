@@ -17,7 +17,10 @@ import (
 	"softweb/internal/bus"
 	"softweb/internal/config"
 	"softweb/internal/database"
+	"softweb/internal/model"
 	"softweb/internal/netutil"
+	"softweb/internal/parser"
+	"softweb/internal/service"
 )
 
 func TestWingetCloudCatalog_RangeResumeOnTruncatedStream(t *testing.T) {
@@ -195,6 +198,98 @@ func TestBrewCaskFetcher_SingleCaskEndpointAndLocalCacheFallback(t *testing.T) {
 	cached, ok := f.readCaskFromLocalCatalog("wechat")
 	if !ok || cached == nil || cached.URL != cachedItem.URL {
 		t.Fatalf("expected local catalog fallback to return cached CaskItem, got ok=%v item=%+v", ok, cached)
+	}
+}
+
+func TestWingetCloudSync_PersistsRawMetaAndReadsWithoutGitCache(t *testing.T) {
+	netutil.SetAllowPrivateForTest(t, true)
+
+	payloadJSON := `[{
+		"package_identifier": "Tencent.QQ.NT",
+		"package_name": "QQ",
+		"publisher": "Tencent",
+		"package_version": "9.9.38.55173",
+		"description": "QQ NT",
+		"installers": [{
+			"architecture": "x64",
+			"installer_type": "exe",
+			"installer_url": "https://dldir1.qq.com/qqfile/qq/QQNT/Windows/QQ_9.9.38_260101_x64_01.exe",
+			"installer_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		}]
+	}]`
+
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	_, _ = gw.Write([]byte(payloadJSON))
+	_ = gw.Close()
+	gzBytes := gzBuf.Bytes()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(gzBytes)))
+		_, _ = w.Write(gzBytes)
+	}))
+	defer srv.Close()
+
+	tmpDir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Storage.DBPath = filepath.Join(tmpDir, "winget.db")
+	cfg.Storage.RootDir = filepath.Join(tmpDir, "files")
+	cfg.Storage.IncomingDir = filepath.Join(tmpDir, "incoming")
+	cfg.Storage.IconsDir = filepath.Join(tmpDir, "icons")
+	cfg.Sources.Winget.Enabled = true
+	cfg.Sources.Winget.APIURL = srv.URL + "/winget.json.gz"
+	cfg.Sources.Winget.CacheDir = filepath.Join(tmpDir, "nonexistent-git-cache")
+
+	db, err := database.InitDB(cfg)
+	if err != nil {
+		t.Fatalf("InitDB failed: %v", err)
+	}
+	defer db.Close()
+
+	syncSvc := service.NewSyncService(db, nil, nil, cfg)
+	f := NewWingetFetcher(nil, cfg, db, syncSvc)
+
+	// 1. Cloud catalog sync persists raw_meta via SaveCatalogBatch
+	if err := f.syncCatalogFromCloudAPI(context.Background(), cfg.Sources.Winget.APIURL); err != nil {
+		t.Fatalf("syncCatalogFromCloudAPI failed: %v", err)
+	}
+
+	// 2. ReadSoftwareRawMeta succeeds purely from SQLite raw_meta even with no Git directory
+	rawPayload, err := f.ReadSoftwareRawMeta("batch-cloud", "Tencent.QQ.NT")
+	if err != nil {
+		t.Fatalf("ReadSoftwareRawMeta failed without Git cache: %v", err)
+	}
+	if rawPayload.Format != "json" || len(rawPayload.RawBytes) == 0 {
+		t.Fatalf("expected json raw payload, got format=%q len=%d", rawPayload.Format, len(rawPayload.RawBytes))
+	}
+
+	// 3. WingetParser decodes installer URL from the persisted raw_meta
+	wp := parser.NewWingetParser(nil, db, cfg)
+	tasks, err := wp.ParseRawBytes(rawPayload)
+	if err != nil || len(tasks) == 0 {
+		t.Fatalf("WingetParser.ParseRawBytes failed: err=%v tasks=%d", err, len(tasks))
+	}
+	if tasks[0].DownloadURL != "https://dldir1.qq.com/qqfile/qq/QQNT/Windows/QQ_9.9.38_260101_x64_01.exe" {
+		t.Fatalf("unexpected DownloadURL: %q", tasks[0].DownloadURL)
+	}
+
+	// 4. Subsequent SaveCatalogBatch with empty RawMeta must NOT wipe existing raw_meta
+	err = syncSvc.SaveCatalogBatch([]*model.SyncCatalog{{
+		ID:            "Tencent.QQ.NT",
+		Name:          "QQ",
+		Publisher:     "Tencent",
+		LatestVersion: "9.9.38.55173",
+		OS:            "Windows",
+		Source:        "winget",
+		RawMeta:       "",
+	}})
+	if err != nil {
+		t.Fatalf("second SaveCatalogBatch failed: %v", err)
+	}
+	rawPayload2, err := f.ReadSoftwareRawMeta("batch-cloud-2", "Tencent.QQ.NT")
+	if err != nil || len(rawPayload2.RawBytes) == 0 {
+		t.Fatalf("expected existing raw_meta to be preserved on empty update, err=%v", err)
 	}
 }
 

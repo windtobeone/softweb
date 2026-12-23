@@ -67,6 +67,7 @@ func (d *DB) migrate() error {
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN norm_names TEXT DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN commands TEXT DEFAULT ''")
 	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN icon_url VARCHAR(255) DEFAULT ''")
+	_, _ = d.Exec("ALTER TABLE tool_sync_catalog ADD COLUMN raw_meta TEXT DEFAULT ''")
 	// 自动将大盘中的官方高清 Logo 回填至前台 tool_software
 	_, _ = d.Exec(`
 		UPDATE tool_software 

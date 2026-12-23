@@ -77,12 +77,13 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 
 	targets := wingetTargets
 	isTargeted := len(targetIDs) > 0
-	hasCloudAPI := false
+	cloudAPIURL := ""
 	if f.cfg != nil {
 		f.cfg.RLock()
-		hasCloudAPI = strings.TrimSpace(f.cfg.Sources.Winget.APIURL) != ""
+		cloudAPIURL = strings.TrimSpace(f.cfg.Sources.Winget.APIURL)
 		f.cfg.RUnlock()
 	}
+	hasCloudAPI := cloudAPIURL != ""
 
 	// 2. 仅在未配置云端 APIURL 且为全量巡检时，才触发本地 Git 仓更新；单包直通车或已配置云端 Gzip API 时直接复用索引
 	if !isTargeted && !hasCloudAPI {
@@ -99,13 +100,25 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 	log.Printf("[WingetFetcher] Starting fetch for %d targets in batch [%s]...", len(targets), batchID)
 
 	// 3. 逐个读取目标软件的最新元数据
+	cloudRefreshedInBatch := false
 	for _, targetID := range targets {
 		rawMeta, err := f.ReadSoftwareRawMeta(batchID, targetID)
 		if err != nil && isTargeted {
-			// 若指定单包在本地索引中确实缺失，按需触发一次 Git 兜底拉取
-			log.Printf("[WingetFetcher] 软件 [%s] 本地清单未命中，正在执行按需 Git 兜底...", targetID)
-			_, _, _ = f.updateGitRepo(ctx)
-			rawMeta, err = f.ReadSoftwareRawMeta(batchID, targetID)
+			if hasCloudAPI {
+				if !cloudRefreshedInBatch {
+					cloudRefreshedInBatch = true
+					log.Printf("[WingetFetcher] 软件 [%s] 本地 raw_meta 缺失，优先通过云端聚合源 [%s] 补齐索引...", targetID, cloudAPIURL)
+					if syncErr := f.syncCatalogFromCloudAPI(ctx, cloudAPIURL); syncErr != nil {
+						log.Printf("[WingetFetcher] Cloud API backfill failed for [%s]: %v", targetID, syncErr)
+					}
+				}
+				rawMeta, err = f.ReadSoftwareRawMeta(batchID, targetID)
+			} else {
+				// 仅在未配置云端聚合源时，按需触发一次本地 Git 兜底拉取
+				log.Printf("[WingetFetcher] 软件 [%s] 本地清单未命中，正在执行按需 Git 兜底...", targetID)
+				_, _, _ = f.updateGitRepo(ctx)
+				rawMeta, err = f.ReadSoftwareRawMeta(batchID, targetID)
+			}
 		}
 		if err != nil {
 			log.Printf("[WingetFetcher] Failed to read raw meta for [%s]: %v", targetID, err)

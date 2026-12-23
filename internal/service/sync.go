@@ -281,8 +281,8 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 	defer tx.Rollback()
 
 	stmt, err := tx.Prepare(`
-		INSERT INTO tool_sync_catalog (id, name, publisher, latest_version, os, source, description, homepage, moniker, tags, norm_names, commands, update_time)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		INSERT INTO tool_sync_catalog (id, name, publisher, latest_version, os, source, description, homepage, icon_url, moniker, tags, norm_names, commands, raw_meta, update_time)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			publisher = excluded.publisher,
@@ -291,10 +291,12 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 			source = excluded.source,
 			description = excluded.description,
 			homepage = excluded.homepage,
+			icon_url = CASE WHEN excluded.icon_url != '' THEN excluded.icon_url ELSE tool_sync_catalog.icon_url END,
 			moniker = excluded.moniker,
 			tags = excluded.tags,
 			norm_names = excluded.norm_names,
 			commands = excluded.commands,
+			raw_meta = CASE WHEN excluded.raw_meta != '' THEN excluded.raw_meta ELSE tool_sync_catalog.raw_meta END,
 			update_time = CURRENT_TIMESTAMP
 	`)
 	if err != nil {
@@ -306,7 +308,7 @@ func (s *SyncService) SaveCatalogBatch(items []*model.SyncCatalog) error {
 		_, err := stmt.Exec(
 			item.ID, item.Name, item.Publisher, item.LatestVersion,
 			item.OS, item.Source, item.Description, item.Homepage,
-			item.Moniker, item.Tags, item.NormNames, item.Commands,
+			item.IconURL, item.Moniker, item.Tags, item.NormNames, item.Commands, item.RawMeta,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to save catalog item %s: %w", item.ID, err)
