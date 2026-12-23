@@ -32,7 +32,15 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 	archKey := taskArchKey(task)
 	d.storeTaskPayload(task)
 
-	// 🚀 立即更新直链并推进为 downloading 准备态，杜绝被看门狗误判超时
+	// 🚀 立即更新直链并推进为 downloading 准备态（若此前处于续传/准备态则保留已下载进度避免进度条闪回 0%）
+	var prevDL, prevTot int64
+	var prevPct float64
+	if oldP, ok := GlobalProgress.Get(task.SoftwareID); ok && oldP != nil &&
+		(oldP.Stage == "prepare" || oldP.Stage == "paused" || oldP.Stage == "connecting") {
+		prevDL = oldP.DownloadedBytes
+		prevTot = oldP.TotalBytes
+		prevPct = oldP.Percent
+	}
 	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
 		TaskID:          task.TaskID,
 		SoftwareID:      task.SoftwareID,
@@ -43,9 +51,9 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 		Source:          task.Source,
 		DownloadURL:     task.DownloadURL,
 		Stage:           "downloading",
-		DownloadedBytes: 0,
-		TotalBytes:      0,
-		Percent:         0.0,
+		DownloadedBytes: prevDL,
+		TotalBytes:      prevTot,
+		Percent:         prevPct,
 	})
 
 	d.wg.Add(1)
@@ -159,6 +167,14 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	downloadCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	var connDL, connTot int64
+	var connPct float64
+	if oldP, ok := GlobalProgress.Get(task.SoftwareID); ok && oldP != nil &&
+		(oldP.Stage == "prepare" || oldP.Stage == "paused" || oldP.Stage == "downloading") {
+		connDL = oldP.DownloadedBytes
+		connTot = oldP.TotalBytes
+		connPct = oldP.Percent
+	}
 	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
 		TaskID:          task.TaskID,
 		SoftwareID:      task.SoftwareID,
@@ -169,9 +185,9 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		Source:          task.Source,
 		DownloadURL:     task.DownloadURL,
 		Stage:           "connecting",
-		DownloadedBytes: 0,
-		TotalBytes:      0,
-		Percent:         0,
+		DownloadedBytes: connDL,
+		TotalBytes:      connTot,
+		Percent:         connPct,
 	})
 
 	// 1. 确定存储临时文件名 (基于软件ID+版本+架构+文件名，支持多架构并发与跨轮次断点续传)
@@ -258,6 +274,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		if canceled {
 			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
 			_ = os.Remove(tmpFilePath)
+			removeDownloadCheckpoint(tmpFilePath)
 			GlobalProgress.Clear(task.SoftwareID)
 			return
 		}
@@ -295,6 +312,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	} else if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
 		// 416 Range 不满足，重置临时文件并重新全量拉取
 		_ = os.Remove(tmpFilePath)
+		removeDownloadCheckpoint(tmpFilePath)
 		existingBytes = 0
 		req2, _ := http.NewRequestWithContext(downloadCtx, http.MethodGet, task.DownloadURL, nil)
 		d.setDownloadHeaders(req2, task.DownloadURL, task.SoftwareID)
@@ -334,6 +352,19 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		d.emitFailed(ctx, task, "download_http", fmt.Sprintf("下载源站响应异常: HTTP %s", resp.Status))
 		return
 	}
+
+	// 轻量落盘 1 次伴随元数据 (.meta.json)，支持重启/断电后精确恢复暂停态与真实进度（流拷贝期 0 额外写盘）
+	saveDownloadCheckpoint(tmpFilePath, &downloadCheckpoint{
+		TaskID:       task.TaskID,
+		SoftwareID:   task.SoftwareID,
+		SoftwareName: task.SoftwareName,
+		Version:      task.Version,
+		OS:           task.OS,
+		Arch:         task.Arch,
+		Source:       task.Source,
+		DownloadURL:  task.DownloadURL,
+		TotalBytes:   totalBytes,
+	})
 
 	initialPct := float64(0)
 	if totalBytes > 0 {
@@ -401,6 +432,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		if canceled {
 			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
 			_ = os.Remove(tmpFilePath)
+			removeDownloadCheckpoint(tmpFilePath)
 			GlobalProgress.Clear(task.SoftwareID)
 			return
 		}
@@ -415,6 +447,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	if totalBytes > 0 && finalFileBytes != totalBytes {
 		if finalFileBytes > totalBytes {
 			_ = os.Remove(tmpFilePath)
+			removeDownloadCheckpoint(tmpFilePath)
 		}
 		d.emitFailed(ctx, task, "download_truncated", fmt.Sprintf("downloaded size mismatch (got %d bytes, expected %d bytes)", finalFileBytes, totalBytes))
 		return
@@ -441,6 +474,7 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	if expectedHash != "" && calculatedHash != expectedHash {
 		// 校验不一致，立即物理删除损坏文件
 		_ = os.Remove(tmpFilePath)
+		removeDownloadCheckpoint(tmpFilePath)
 		errMsg := fmt.Sprintf("SHA256 checksum mismatch! Expected: %s, Calculated: %s", expectedHash, calculatedHash)
 		log.Printf("[Downloader] ERROR for [%s]: %s", task.SoftwareName, errMsg)
 		d.emitFailed(ctx, task, "verify", errMsg)
@@ -450,7 +484,8 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	log.Printf("[Downloader] Success for [%s %s %s]: %d bytes, SHA256 verified (%s)",
 		task.SoftwareName, task.Version, task.Arch, verifiedSize, calculatedHash)
 
-	// 先释放当前架构的活跃与缓存记录，确保 handleDownloadSucceedEvent 能准确判断是否还有其他架构在途
+	// 先清理伴随断点元数据并释放当前架构的活跃与缓存记录，确保 handleDownloadSucceedEvent 能准确判断是否还有其他架构在途
+	removeDownloadCheckpoint(tmpFilePath)
 	cleanupActive()
 	d.removeTaskPayload(task.SoftwareID, archKey)
 

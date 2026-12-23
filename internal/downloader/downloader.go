@@ -2,11 +2,9 @@ package downloader
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -408,68 +406,15 @@ func (d *Downloader) Cancel(softwareID string) bool {
 		act.cancel()
 		if act.tmpFilePath != "" {
 			_ = os.Remove(act.tmpFilePath)
+			removeDownloadCheckpoint(act.tmpFilePath)
 		}
 		act.mu.Unlock()
 	}
 
-	// 同时安全扫描删除磁盘中的 .tmp 分片（覆盖多架构残留）
-	cleanSoftID := config.SanitizePathSegment(softwareID, "unknown")
-	pattern := filepath.Join(d.cfg.Storage.IncomingDir, fmt.Sprintf(".tmp_%s_*", cleanSoftID))
-	matches, _ := filepath.Glob(pattern)
-	for _, m := range matches {
-		if config.IsPathWithinBase(m, d.cfg.Storage.IncomingDir) {
-			_ = os.Remove(m)
-		}
-	}
+	// 同时安全扫描删除磁盘中的 .tmp 分片与伴随 .meta.json（覆盖多架构及重启残留）
+	removeCheckpointsForSoftware(d.cfg.Storage.IncomingDir, softwareID)
 	GlobalProgress.Clear(softwareID)
 	return true
-}
-
-// RecoverInterrupted 宕机冷启动自愈巡检：扫描 incoming 目录中未完成的 .tmp 分片，自动登记到进度管理器中
-func RecoverInterrupted(cfg *config.Config) {
-	incomingDir := cfg.Storage.IncomingDir
-	if fi, err := os.Stat(incomingDir); err != nil || !fi.IsDir() {
-		return
-	}
-
-	files, err := os.ReadDir(incomingDir)
-	if err != nil {
-		return
-	}
-
-	count := 0
-	for _, file := range files {
-		if file.IsDir() || !strings.HasPrefix(file.Name(), ".tmp_") {
-			continue
-		}
-
-		info, err := file.Info()
-		if err != nil || info.Size() <= 0 {
-			continue
-		}
-
-		parts := strings.SplitN(file.Name(), "_", 4)
-		if len(parts) >= 3 {
-			cleanSoftID := parts[1]
-			version := parts[2]
-			softID := strings.ReplaceAll(cleanSoftID, "_", ".")
-
-			GlobalProgress.Update(softID, &TaskProgress{
-				SoftwareID:      softID,
-				SoftwareName:    softID,
-				Version:         version,
-				Stage:           "paused",
-				DownloadedBytes: info.Size(),
-				TotalBytes:      info.Size(),
-				Percent:         50.0,
-			})
-			count++
-			log.Printf("[Downloader] 🛡️ [冷启动自愈] 发现未完成分片 [%s %s] (已缓存 %d 字节)，已就绪支持断点续传！", softID, version, info.Size())
-		}
-	}
-	if count > 0 {
-		log.Printf("[Downloader] 🛡️ [冷启动自愈] 共恢复 %d 个未完成分片任务，已保留断点数据！", count)
-	}
 }
 
 
