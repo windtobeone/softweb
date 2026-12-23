@@ -343,19 +343,8 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 	log.Println("[Soft360Fetcher] Starting robust full catalog sync for 18 360 categories...")
 	startTime := time.Now()
 
-	type CatalogEntry struct {
-		ID         string
-		Name       string
-		Version    string
-		Size       string
-		Desc       string
-		IconURL    string
-		Categories []string
-		DetailURL  string
-	}
-
 	var mu sync.Mutex
-	catalogMap := make(map[string]*CatalogEntry)
+	catalogMap := make(map[string]*domesticCatalogEntry)
 
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, 3) // 3并发平稳防封采集
@@ -489,7 +478,7 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 							existing.Categories = append(existing.Categories, cname)
 						}
 					} else {
-						catalogMap[canonicalID] = &CatalogEntry{
+						catalogMap[canonicalID] = &domesticCatalogEntry{
 							ID:         canonicalID,
 							Name:       name,
 							Version:    "最新版",
@@ -513,6 +502,33 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 	}
 
 	wg.Wait()
+
+	for _, entry := range catalogMap {
+		entryName := strings.TrimSpace(entry.Name)
+		if entryName == "" || entryName == "1" {
+			if entry.ID == "360soft.1" {
+				entryName = "360安全卫士"
+			} else {
+				pureID := strings.TrimPrefix(entry.ID, "360soft.")
+				entryName = "360软件 " + pureID
+			}
+		}
+		entry.Name = entryName
+	}
+
+	existingVers := make(map[string]string)
+	if vRows, vErr := f.db.Query(`SELECT id, COALESCE(latest_version, '') FROM tool_sync_catalog WHERE source = '360_soft'`); vErr == nil {
+		for vRows.Next() {
+			var vid, vver string
+			if vRows.Scan(&vid, &vver) == nil {
+				existingVers[vid] = vver
+			}
+		}
+		vRows.Close()
+	}
+	if pruned := dedupeCatalogMapInPlace(catalogMap, existingVers, loadSubscribedCatalogIDs(f.db)); pruned > 0 {
+		LogProgress("🧹 [Soft360Fetcher] 同名多条记录自动去重：淘汰 %d 条重复项，保留 %d 款主记录", pruned, len(catalogMap))
+	}
 
 	totalCollected := len(catalogMap)
 	LogProgress("💾 [Soft360Fetcher] 19 个分类全部采集完毕，共 %d 款 360 软件。正在批量写入 SQLite...", totalCollected)
@@ -550,15 +566,7 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 	defer stmt.Close()
 
 	for _, entry := range catalogMap {
-		entryName := strings.TrimSpace(entry.Name)
-		if entryName == "" || entryName == "1" {
-			if entry.ID == "360soft.1" {
-				entryName = "360安全卫士"
-			} else {
-				pureID := strings.TrimPrefix(entry.ID, "360soft.")
-				entryName = "360软件 " + pureID
-			}
-		}
+		entryName := entry.Name
 
 		normNames := pinyin.GenerateIndex(entryName)
 		tagsStr := strings.Join(entry.Categories, ",")
@@ -595,6 +603,12 @@ func (f *Soft360Fetcher) SyncCatalog(ctx context.Context) error {
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit catalog: %w", err)
+	}
+
+	if cleaned, cleanErr := CleanupDuplicateCatalogEntries(f.db, "360_soft"); cleanErr != nil {
+		log.Printf("[Soft360Fetcher] Warning: failed to cleanup legacy duplicate entries: %v", cleanErr)
+	} else if cleaned > 0 {
+		LogProgress("🧹 [Soft360Fetcher] 已清理大盘历史残留的 %d 条同名重复记录", cleaned)
 	}
 
 	log.Printf("[Soft360Fetcher] Catalog sync completed successfully in %v. Total: %d apps.", time.Since(startTime), totalCollected)

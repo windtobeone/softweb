@@ -126,6 +126,13 @@ func (p *program) run() {
 	// 启动自愈看门狗：自动扫描并修复因断电、崩溃遗留的死锁任务与日志
 	watchdog.RecoverStartupState(db, cfg)
 
+	// 启动时自动清理国内源历史残留的同名重复大盘记录（豁免已订阅项）
+	for _, src := range []string{"qq_soft", "360_soft"} {
+		if _, err := fetcher.CleanupDuplicateCatalogEntries(db, src); err != nil {
+			log.Printf("[Startup] Warning: failed to deduplicate %s catalog: %v", src, err)
+		}
+	}
+
 	// 3. Initialize Core Services
 	storageSvc := svc.NewStorageService(cfg)
 	categorySvc := svc.NewCategoryService(db)

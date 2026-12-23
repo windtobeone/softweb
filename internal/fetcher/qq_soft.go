@@ -370,20 +370,8 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 	log.Println("[QQSoftFetcher] Starting robust full catalog sync for 17 categories with retry engine...")
 	startTime := time.Now()
 
-	// 收集并去重所有分类软件
-	type CatalogEntry struct {
-		ID          string
-		Name        string
-		Version     string
-		Size        string
-		Desc        string
-		IconURL     string
-		Categories  []string
-		DetailURL   string
-	}
-
 	var mu sync.Mutex
-	catalogMap := make(map[string]*CatalogEntry)
+	catalogMap := make(map[string]*domesticCatalogEntry)
 
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, 3) // 3并发平稳防封采集
@@ -453,9 +441,9 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 							existing.Categories = append(existing.Categories, cname)
 						}
 					} else {
-						catalogMap[canonicalID] = &CatalogEntry{
+						catalogMap[canonicalID] = &domesticCatalogEntry{
 							ID:         canonicalID,
-							Name:       raw.Sn,
+							Name:       strings.TrimSpace(raw.Sn),
 							Version:    raw.Ver,
 							Size:       raw.Fs,
 							Desc:       raw.Fe,
@@ -493,6 +481,11 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 			}
 		}
 		vRows.Close()
+	}
+
+	// 同名多条记录去重：优先保留高版本/官方专区/完整大包/经典主 ID，同时豁免已订阅项
+	if pruned := dedupeCatalogMapInPlace(catalogMap, existingVers, loadSubscribedCatalogIDs(f.db)); pruned > 0 {
+		LogProgress("🧹 [QQSoftFetcher] 同名多条记录自动去重：淘汰 %d 条旧版或重复渠道项，保留 %d 款主记录", pruned, len(catalogMap))
 	}
 
 	// 批量写入 SQLite 数据库
@@ -566,6 +559,12 @@ func (f *QQSoftFetcher) SyncCatalog(ctx context.Context) error {
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit catalog transaction: %w", err)
+	}
+
+	if cleaned, cleanErr := CleanupDuplicateCatalogEntries(f.db, "qq_soft"); cleanErr != nil {
+		log.Printf("[QQSoftFetcher] Warning: failed to cleanup legacy duplicate entries: %v", cleanErr)
+	} else if cleaned > 0 {
+		LogProgress("🧹 [QQSoftFetcher] 已清理大盘历史残留的 %d 条同名重复记录", cleaned)
 	}
 
 	log.Printf("[QQSoftFetcher] Successfully ingested %d Tencent software items into tool_sync_catalog in %v!",
