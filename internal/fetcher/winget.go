@@ -77,7 +77,12 @@ func (f *WingetFetcher) Fetch(ctx context.Context, batchID string, targetIDs []s
 
 	targets := wingetTargets
 	isTargeted := len(targetIDs) > 0
-	hasCloudAPI := f.cfg != nil && strings.TrimSpace(f.cfg.Sources.Winget.APIURL) != ""
+	hasCloudAPI := false
+	if f.cfg != nil {
+		f.cfg.RLock()
+		hasCloudAPI = strings.TrimSpace(f.cfg.Sources.Winget.APIURL) != ""
+		f.cfg.RUnlock()
+	}
 
 	// 2. 仅在未配置云端 APIURL 且为全量巡检时，才触发本地 Git 仓更新；单包直通车或已配置云端 Gzip API 时直接复用索引
 	if !isTargeted && !hasCloudAPI {

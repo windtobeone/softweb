@@ -119,16 +119,20 @@ func (f *WingetFetcher) syncCatalogFromCloudAPI(ctx context.Context, apiURL stri
 
 // SyncCatalog 基于 Git 提交 Diff 智能秒级增量同步，并在首次时执行多协程全量建库
 func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
+	f.cfg.RLock()
+	apiURL := strings.TrimSpace(f.cfg.Sources.Winget.APIURL)
+	cacheDir := f.cfg.Sources.Winget.CacheDir
+	f.cfg.RUnlock()
+
 	// 0. 【方案 A 云端静态聚合源优先路径】
-	if f.cfg.Sources.Winget.APIURL != "" {
-		LogProgress("🚀 [WingetFetcher] 正在从云端静态聚合源 [%s] 拉取微软 Winget 全量大盘...", f.cfg.Sources.Winget.APIURL)
-		if err := f.syncCatalogFromCloudAPI(ctx, f.cfg.Sources.Winget.APIURL); err == nil {
+	if apiURL != "" {
+		LogProgress("🚀 [WingetFetcher] 正在从云端静态聚合源 [%s] 拉取微软 Winget 全量大盘...", apiURL)
+		if err := f.syncCatalogFromCloudAPI(ctx, apiURL); err == nil {
 			return nil
 		} else {
 			LogProgress("⚠️ [WingetFetcher] 云端聚合源同步失败: %v，将尝试降级为本地 Git 模式", err)
 		}
 	}
-	cacheDir := f.cfg.Sources.Winget.CacheDir
 
 	// 1. 检查数据库中现有 Winget 大盘记录数
 	var existingCount int
@@ -137,13 +141,17 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 	}
 
 	// 2. 增量拉取微软官方最新 Git 提交，并获取拉取前后的 Commit Hash
-	oldCommit, newCommit, err := f.updateGitRepo(ctx)
-	if err != nil {
-		log.Printf("[WingetFetcher] Git update warning: %v", err)
+	oldCommit, newCommit, gitErr := f.updateGitRepo(ctx)
+	if gitErr != nil {
+		log.Printf("[WingetFetcher] Git update warning: %v", gitErr)
+		LogProgress("⚠️ [WingetFetcher] Git 同步异常: %v", gitErr)
 	}
 
 	manifestsDir := filepath.Join(cacheDir, "manifests")
 	if _, err := os.Stat(manifestsDir); err != nil {
+		if gitErr != nil {
+			return fmt.Errorf("winget Git 同步失败且无本地缓存: %w（建议在「系统配置中心 → 官方数据源」配置 Winget 聚合源 API URL 或网络代理）", gitErr)
+		}
 		return fmt.Errorf("winget manifests directory not found in %s: %w", cacheDir, err)
 	}
 
@@ -161,7 +169,7 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 
 	// 4. 【极速路径 2】：若大盘已有数据且前后 Commit 不同，通过 git diff 精准秒级更新变动软件
 	if existingCount > 0 && oldCommit != "" && newCommit != "" && oldCommit != newCommit {
-		diffCmd := exec.CommandContext(ctx, gitExe, "-C", cacheDir, "diff", "--name-only", oldCommit, newCommit, "--", "manifests")
+		diffCmd := exec.CommandContext(ctx, gitExe, "-c", "safe.directory=*", "-C", cacheDir, "diff", "--name-only", oldCommit, newCommit, "--", "manifests")
 		diffOutput, diffErr := diffCmd.Output()
 		if diffErr == nil {
 			changedPkgMap := make(map[string]bool)
@@ -287,7 +295,7 @@ func (f *WingetFetcher) SyncCatalog(ctx context.Context) error {
 	// 5. 【全量初始化路径】：首次建库或大盘为空时执行全量多协程索引
 	LogProgress("📂 [WingetFetcher] 首次同步大盘：正在通过 Git 索引秒级扫描全量 manifests 清单树...")
 
-	cmd := exec.CommandContext(ctx, gitExe, "-C", cacheDir, "ls-files", "manifests")
+	cmd := exec.CommandContext(ctx, gitExe, "-c", "safe.directory=*", "-C", cacheDir, "ls-files", "manifests")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("failed to open git ls-files stdout: %w", err)

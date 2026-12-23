@@ -56,7 +56,8 @@ type ConfigDTO struct {
 			Enabled bool `json:"enabled"`
 		} `json:"qq_soft"`
 		Winget struct {
-			Enabled bool `json:"enabled"`
+			Enabled bool   `json:"enabled"`
+			APIURL  string `json:"api_url"`
 		} `json:"winget"`
 		BrewCask struct {
 			Enabled bool `json:"enabled"`
@@ -158,6 +159,7 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	dto.Sources.Soft360.Enabled = h.cfg.Sources.Soft360.Enabled
 	dto.Sources.QQSoft.Enabled = h.cfg.Sources.QQSoft.Enabled
 	dto.Sources.Winget.Enabled = h.cfg.Sources.Winget.Enabled
+	dto.Sources.Winget.APIURL = strings.TrimSpace(h.cfg.Sources.Winget.APIURL)
 	dto.Sources.BrewCask.Enabled = h.cfg.Sources.BrewCask.Enabled
 
 	if h.cfg.Portal.VisiblePlatforms != nil {
@@ -227,6 +229,14 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	wingetAPIURL := strings.TrimSpace(req.Sources.Winget.APIURL)
+	if wingetAPIURL != "" {
+		if _, err := netutil.ValidateTargetURL(r.Context(), wingetAPIURL); err != nil {
+			BadRequest(w, "Winget 聚合源 API URL 不合法或指向受限内网地址: "+err.Error())
+			return
+		}
+	}
+
 	wecomURL := strings.TrimSpace(req.Notify.WeComWebhook)
 	if strings.Contains(wecomURL, maskedSecretMarker) {
 		wecomURL = existingWeCom
@@ -282,6 +292,7 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	h.cfg.Sources.Soft360.Enabled = req.Sources.Soft360.Enabled
 	h.cfg.Sources.QQSoft.Enabled = req.Sources.QQSoft.Enabled
 	h.cfg.Sources.Winget.Enabled = req.Sources.Winget.Enabled
+	h.cfg.Sources.Winget.APIURL = wingetAPIURL
 	h.cfg.Sources.BrewCask.Enabled = req.Sources.BrewCask.Enabled
 
 	if req.Portal.VisiblePlatforms != nil {

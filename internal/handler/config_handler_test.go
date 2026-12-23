@@ -85,6 +85,40 @@ func TestConfigHandler_PublicAndAdminPortalPlatforms(t *testing.T) {
 		t.Fatalf("expected persisted display_versions_limit=5 & keep_versions_default=10, got %d & %d",
 			reloaded.Portal.DisplayVersionsLimit, reloaded.Sync.KeepVersionsDefault)
 	}
+
+	// 5. Reject SSRF private IP in winget.api_url
+	ssrfBody := `{"sync":{"cron":"0 2 * * *","concurrency":3,"keep_versions_default":3},"sources":{"winget":{"enabled":true,"api_url":"http://127.0.0.1:8080/winget.json.gz"}},"portal":{"visible_platforms":["Windows"],"display_versions_limit":3},"notify":{}}`
+	ssrfReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", bytes.NewBufferString(ssrfBody))
+	ssrfRec := httptest.NewRecorder()
+	h.UpdateConfig(ssrfRec, ssrfReq)
+	if ssrfRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for loopback winget.api_url, got %d: %s", ssrfRec.Code, ssrfRec.Body.String())
+	}
+
+	// 6. Accept valid public winget.api_url and persist/return it via GetConfig
+	validBody := `{"sync":{"cron":"0 2 * * *","concurrency":3,"keep_versions_default":3},"sources":{"winget":{"enabled":true,"api_url":"https://1.1.1.1/winget.json.gz"}},"portal":{"visible_platforms":["Windows"],"display_versions_limit":3},"notify":{}}`
+	validReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", bytes.NewBufferString(validBody))
+	validRec := httptest.NewRecorder()
+	h.UpdateConfig(validRec, validReq)
+	if validRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid winget.api_url, got %d: %s", validRec.Code, validRec.Body.String())
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config", nil)
+	getRec := httptest.NewRecorder()
+	h.GetConfig(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GetConfig failed: %d", getRec.Code)
+	}
+	var adminResp struct {
+		Data ConfigDTO `json:"data"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &adminResp); err != nil {
+		t.Fatalf("unmarshal admin config failed: %v", err)
+	}
+	if adminResp.Data.Sources.Winget.APIURL != "https://1.1.1.1/winget.json.gz" {
+		t.Fatalf("expected winget.api_url to round-trip, got %q", adminResp.Data.Sources.Winget.APIURL)
+	}
 }
 
 func TestShouldCountDownload_RangeAndMethodFiltering(t *testing.T) {

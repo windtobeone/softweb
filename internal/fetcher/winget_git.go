@@ -53,12 +53,57 @@ func getGitExecutable() string {
 }
 
 func getGitCommit(ctx context.Context, gitExe, cacheDir, ref string) string {
-	cmd := exec.CommandContext(ctx, gitExe, "-C", cacheDir, "rev-parse", ref)
+	cmd := exec.CommandContext(ctx, gitExe, "-c", "safe.directory=*", "-C", cacheDir, "rev-parse", ref)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// cleanDirectoryContents removes all entries inside dir without removing dir itself
+// (safe even when dir is a pre-created directory or container mount point).
+func cleanDirectoryContents(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for _, entry := range entries {
+		if rmErr := os.RemoveAll(filepath.Join(dir, entry.Name())); rmErr != nil {
+			return rmErr
+		}
+	}
+	return nil
+}
+
+// isHealthyWingetGitRepo returns true only if cacheDir has .git, manifests/, and a valid HEAD commit.
+func isHealthyWingetGitRepo(ctx context.Context, gitExe, cacheDir string) (bool, string) {
+	gitDir := filepath.Join(cacheDir, ".git")
+	fi, err := os.Stat(gitDir)
+	if err != nil || !fi.IsDir() {
+		return false, ""
+	}
+	manifestsDir := filepath.Join(cacheDir, "manifests")
+	mfi, merr := os.Stat(manifestsDir)
+	if merr != nil || !mfi.IsDir() {
+		return false, ""
+	}
+	head := getGitCommit(ctx, gitExe, cacheDir, "HEAD")
+	if head == "" {
+		return false, ""
+	}
+	return true, head
+}
+
+func summarizeGitOutput(raw []byte) string {
+	s := strings.TrimSpace(string(raw))
+	if len(s) > 400 {
+		s = s[len(s)-400:]
+	}
+	return strings.ReplaceAll(s, "\r", "")
 }
 
 func extractPkgIDFromManifestPath(relPath string) string {
@@ -87,7 +132,7 @@ func getRemoteCommit(ctx context.Context, gitExe, cacheDir, repoURL string, prox
 	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(probeCtx, gitExe, "-C", cacheDir, "ls-remote", "--heads", "origin", "master")
+	cmd := exec.CommandContext(probeCtx, gitExe, "-c", "safe.directory=*", "-C", cacheDir, "ls-remote", "--heads", "origin", "master")
 	if proxy != "" {
 		cmd.Env = append(os.Environ(),
 			fmt.Sprintf("HTTP_PROXY=%s", proxy),
@@ -119,94 +164,105 @@ func getRemoteCommit(ctx context.Context, gitExe, cacheDir, repoURL string, prox
 
 // updateGitRepo 执行 Git 浅克隆或增量拉取，并返回更新前后的 Commit Hash
 func (f *WingetFetcher) updateGitRepo(ctx context.Context) (string, string, error) {
+	f.cfg.RLock()
 	cacheDir := f.cfg.Sources.Winget.CacheDir
 	repoURL := f.cfg.Sources.Winget.RepoURL
+	proxy := f.cfg.Sync.Proxy
+	f.cfg.RUnlock()
+
 	if repoURL == "" {
 		repoURL = "https://github.com/microsoft/winget-pkgs.git"
 	}
 
-	gitDir := filepath.Join(cacheDir, ".git")
-	hasGit := false
-	if fi, err := os.Stat(gitDir); err == nil && fi.IsDir() {
-		hasGit = true
-	}
-
-	timeoutCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
-	defer cancel()
-
 	gitExe := getGitExecutable()
+	probeCtx, probeCancel := context.WithTimeout(ctx, 15*time.Second)
+	hasHealthyGit, oldCommit := isHealthyWingetGitRepo(probeCtx, gitExe, cacheDir)
+	probeCancel()
 
-	var oldCommit, newCommit string
-	if hasGit {
-		oldCommit = getGitCommit(timeoutCtx, gitExe, cacheDir, "HEAD")
-		if oldCommit != "" {
-			LogProgress("📡 [WingetFetcher] 正在执行轻量级远端 Commit 探针探测微软官方仓库最新提交...")
-			remoteCommit := getRemoteCommit(timeoutCtx, gitExe, cacheDir, repoURL, f.cfg.Sync.Proxy)
-			if remoteCommit != "" && remoteCommit == oldCommit {
-				shortHash := oldCommit
-				if len(shortHash) > 8 {
-					shortHash = shortHash[:8]
-				}
-				LogProgress("⚡ [WingetFetcher] 远端探针检测完毕：本地已是微软官方最新提交 [%s]，无需重复拉取！", shortHash)
-				return oldCommit, oldCommit, nil
-			}
-			if remoteCommit != "" {
-				oldShort := oldCommit
-				if len(oldShort) > 8 {
-					oldShort = oldShort[:8]
-				}
-				remShort := remoteCommit
-				if len(remShort) > 8 {
-					remShort = remShort[:8]
-				}
-				LogProgress("⏳ [WingetFetcher] 远端探针检测到微软官方有新提交 [%s -> %s]，正在高速同步...", oldShort, remShort)
+	// Detect broken/partial .git or stray files left over from an interrupted clone and self-heal
+	if !hasHealthyGit {
+		if entries, readErr := os.ReadDir(cacheDir); readErr == nil && len(entries) > 0 {
+			LogProgress("⚠️ [WingetFetcher] 检测到缓存目录存在中断残留或不完整 Git 仓库，正在自动清理并重建...")
+			if cleanErr := cleanDirectoryContents(cacheDir); cleanErr != nil {
+				return "", "", fmt.Errorf("failed to clean incomplete winget cache dir %s: %w", cacheDir, cleanErr)
 			}
 		}
 	}
 
-	if !hasGit {
-		LogProgress(fmt.Sprintf("⏳ [WingetFetcher] 首次同步：正在通过 Git [%s] 浅克隆微软 winget-pkgs 官方仓库 (depth=1)...", filepath.Base(gitExe)))
-		_ = os.MkdirAll(cacheDir, 0755)
-		cmd := exec.CommandContext(timeoutCtx, gitExe, "clone", "--depth=1", repoURL, cacheDir)
-		if f.cfg.Sync.Proxy != "" {
-			cmd.Env = append(os.Environ(),
-				fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
-				fmt.Sprintf("HTTPS_PROXY=%s", f.cfg.Sync.Proxy),
-				fmt.Sprintf("http_proxy=%s", f.cfg.Sync.Proxy),
-				fmt.Sprintf("https_proxy=%s", f.cfg.Sync.Proxy),
-			)
+	var gitEnv []string
+	if proxy != "" {
+		gitEnv = append(os.Environ(),
+			fmt.Sprintf("HTTP_PROXY=%s", proxy),
+			fmt.Sprintf("HTTPS_PROXY=%s", proxy),
+			fmt.Sprintf("http_proxy=%s", proxy),
+			fmt.Sprintf("https_proxy=%s", proxy),
+		)
+	}
+
+	var newCommit string
+	if hasHealthyGit {
+		timeoutCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
+		defer cancel()
+
+		LogProgress("📡 [WingetFetcher] 正在执行轻量级远端 Commit 探针探测微软官方仓库最新提交...")
+		remoteCommit := getRemoteCommit(timeoutCtx, gitExe, cacheDir, repoURL, proxy)
+		if remoteCommit != "" && remoteCommit == oldCommit {
+			shortHash := oldCommit
+			if len(shortHash) > 8 {
+				shortHash = shortHash[:8]
+			}
+			LogProgress("⚡ [WingetFetcher] 远端探针检测完毕：本地已是微软官方最新提交 [%s]，无需重复拉取！", shortHash)
+			return oldCommit, oldCommit, nil
 		}
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			return "", "", fmt.Errorf("git clone failed: %v (output: %s)", err, string(output))
+		if remoteCommit != "" {
+			oldShort := oldCommit
+			if len(oldShort) > 8 {
+				oldShort = oldShort[:8]
+			}
+			remShort := remoteCommit
+			if len(remShort) > 8 {
+				remShort = remShort[:8]
+			}
+			LogProgress("⏳ [WingetFetcher] 远端探针检测到微软官方有新提交 [%s -> %s]，正在高速同步...", oldShort, remShort)
+		}
+
+		LogProgress("⏳ [WingetFetcher] 正在执行 Git 增量拉取微软官方仓库最新提交 (depth=1)...")
+		fetchCmd := exec.CommandContext(timeoutCtx, gitExe, "-c", "safe.directory=*", "-C", cacheDir, "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", "origin", "master")
+		if len(gitEnv) > 0 {
+			fetchCmd.Env = gitEnv
+		}
+		if output, err := fetchCmd.CombinedOutput(); err != nil {
+			errSummary := summarizeGitOutput(output)
+			log.Printf("[WingetFetcher] Git fetch warning: %v (output: %s)", err, errSummary)
+			LogProgress("⚠️ [WingetFetcher] Git 增量拉取失败 (%v: %s)，将继续基于本地已有清单库同步", err, errSummary)
+			return oldCommit, oldCommit, nil
+		}
+
+		resetCmd := exec.CommandContext(timeoutCtx, gitExe, "-c", "safe.directory=*", "-C", cacheDir, "reset", "--hard", "FETCH_HEAD")
+		if output, err := resetCmd.CombinedOutput(); err != nil {
+			log.Printf("[WingetFetcher] Git reset warning: %v (output: %s)", err, summarizeGitOutput(output))
 		}
 		newCommit = getGitCommit(timeoutCtx, gitExe, cacheDir, "HEAD")
 	} else {
-		LogProgress("⏳ [WingetFetcher] 正在执行 Git 增量拉取微软官方仓库最新提交 (depth=1)...")
-		fetchCmd := exec.CommandContext(timeoutCtx, gitExe, "-C", cacheDir, "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", "origin", "master")
-		if f.cfg.Sync.Proxy != "" {
-			fetchCmd.Env = append(os.Environ(),
-				fmt.Sprintf("HTTP_PROXY=%s", f.cfg.Sync.Proxy),
-				fmt.Sprintf("HTTPS_PROXY=%s", f.cfg.Sync.Proxy),
-				fmt.Sprintf("http_proxy=%s", f.cfg.Sync.Proxy),
-				fmt.Sprintf("https_proxy=%s", f.cfg.Sync.Proxy),
-			)
-		}
-		if output, err := fetchCmd.CombinedOutput(); err != nil {
-			log.Printf("[WingetFetcher] Git fetch warning: %v (output: %s)", err, string(output))
-			manifestsDir := filepath.Join(cacheDir, "manifests")
-			if fi, statErr := os.Stat(manifestsDir); statErr == nil && fi.IsDir() {
-				LogProgress("⚠️ [WingetFetcher] Git 增量拉取网络受限，将继续基于本地已有清单库同步")
-				return oldCommit, oldCommit, nil
-			}
-			return "", "", fmt.Errorf("git fetch failed and no local cache available: %w", err)
-		}
+		cloneCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
 
-		resetCmd := exec.CommandContext(timeoutCtx, gitExe, "-C", cacheDir, "reset", "--hard", "FETCH_HEAD")
-		if output, err := resetCmd.CombinedOutput(); err != nil {
-			log.Printf("[WingetFetcher] Git reset warning: %v (output: %s)", err, string(output))
+		LogProgress(fmt.Sprintf("⏳ [WingetFetcher] 首次同步：正在通过 Git [%s] 浅克隆微软 winget-pkgs 官方仓库 (depth=1)...", filepath.Base(gitExe)))
+		if err := os.MkdirAll(cacheDir, 0755); err != nil {
+			return "", "", fmt.Errorf("failed to create winget cache dir: %w", err)
 		}
-		newCommit = getGitCommit(timeoutCtx, gitExe, cacheDir, "HEAD")
+		cmd := exec.CommandContext(cloneCtx, gitExe, "-c", "safe.directory=*", "clone", "--depth=1", repoURL, cacheDir)
+		if len(gitEnv) > 0 {
+			cmd.Env = gitEnv
+		}
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			errSummary := summarizeGitOutput(output)
+			// Clean partial .git leftovers so subsequent runs don't mistake it for a valid repo
+			_ = cleanDirectoryContents(cacheDir)
+			return "", "", fmt.Errorf("git clone failed: %v (%s)", err, errSummary)
+		}
+		newCommit = getGitCommit(cloneCtx, gitExe, cacheDir, "HEAD")
 	}
 
 	LogProgress("✅ [WingetFetcher] 微软 winget-pkgs 官方清单库增量拉取成功！")

@@ -14,6 +14,7 @@ async function loadSystemConfig() {
     if (document.getElementById('cfgSourceSoft360')) document.getElementById('cfgSourceSoft360').checked = !!c.sources?.soft360?.enabled;
     if (document.getElementById('cfgSourceQQSoft')) document.getElementById('cfgSourceQQSoft').checked = !!c.sources?.qq_soft?.enabled;
     if (document.getElementById('cfgSourceWinget')) document.getElementById('cfgSourceWinget').checked = !!c.sources?.winget?.enabled;
+    if (document.getElementById('cfgWingetAPIURL')) document.getElementById('cfgWingetAPIURL').value = c.sources?.winget?.api_url || '';
     if (document.getElementById('cfgSourceBrewCask')) document.getElementById('cfgSourceBrewCask').checked = !!c.sources?.brew_cask?.enabled;
 
     const visiblePlats = Array.isArray(c.portal?.visible_platforms) ? c.portal.visible_platforms : ['Windows', 'macOS'];
@@ -226,6 +227,7 @@ async function saveSystemConfig(e) {
   const sourceSoft360 = document.getElementById('cfgSourceSoft360')?.checked || false;
   const sourceQQSoft = document.getElementById('cfgSourceQQSoft')?.checked || false;
   const sourceWinget = document.getElementById('cfgSourceWinget')?.checked || false;
+  const wingetAPIURL = document.getElementById('cfgWingetAPIURL')?.value.trim() || '';
   const sourceBrewCask = document.getElementById('cfgSourceBrewCask')?.checked || false;
 
   const visiblePlatforms = [];
@@ -256,7 +258,7 @@ async function saveSystemConfig(e) {
     sources: {
       soft360: { enabled: sourceSoft360 },
       qq_soft: { enabled: sourceQQSoft },
-      winget: { enabled: sourceWinget },
+      winget: { enabled: sourceWinget, api_url: wingetAPIURL },
       brew_cask: { enabled: sourceBrewCask }
     },
     portal: {

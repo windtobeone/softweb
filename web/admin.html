@@ -916,6 +916,12 @@
               </label>
             </div>
 
+            <div class="mt-4 pt-4" style="border-top: 1px solid var(--border-color);">
+              <label class="form-label font-semibold" for="cfgWingetAPIURL">Winget 云端预聚合源 API URL (可选，推荐)</label>
+              <input type="url" id="cfgWingetAPIURL" class="form-input font-mono form-input-medium" placeholder="如 https://example.com/winget.json.gz，留空则回退本地 Git 克隆">
+              <span class="text-xs text-muted mt-1 block">配置预聚合 winget.json.gz 地址后可秒级同步全量目录，免去克隆数 GB 微软官方 GitHub 仓库</span>
+            </div>
+
             <div class="mt-4 pt-4 flex items-center justify-between flex-wrap gap-3" style="border-top: 1px solid var(--border-color);">
               <div>
                 <div class="font-bold text-sm">官方大盘元数据采集</div>
@@ -1644,7 +1650,7 @@
   <script src="/static/js/admin/sync-catalog.js?v=4.0" defer></script>
   <script src="/static/js/admin/logs.js?v=4.0" defer></script>
   <script src="/static/js/admin/catalog-modal.js?v=4.0" defer></script>
-  <script src="/static/js/admin/config.js?v=4.0" defer></script>
+  <script src="/static/js/admin/config.js?v=4.1" defer></script>
   <script src="/static/js/admin/events.js?v=4.0" defer></script>
 </body>
 </html>
