@@ -148,7 +148,11 @@ func (pt *ProgressTracker) Update(softwareID string, p *TaskProgress) {
 		if cp.Version == "" {
 			cp.Version = old.Version
 		}
-		if cp.DownloadURL == "" {
+		// Only inherit DownloadURL within the same active run; when restarting from a
+		// terminal stage (failed/success/canceled) into prepare/queued, clear stale URLs.
+		isFreshRestart := (cp.Stage == "prepare" || cp.Stage == "queued") &&
+			(old.Stage == "failed" || old.Stage == "success" || old.Stage == "canceled")
+		if !isFreshRestart && cp.DownloadURL == "" {
 			cp.DownloadURL = old.DownloadURL
 		}
 		if cp.Stage == "downloading" && !old.UpdatedAt.IsZero() && cp.DownloadedBytes > old.DownloadedBytes {

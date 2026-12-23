@@ -2,6 +2,7 @@ package fetcher
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -15,35 +16,137 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"softweb/internal/model"
 	"softweb/internal/parser"
 	"softweb/internal/pinyin"
 )
-// syncCatalogFromCloudAPI 从云端静态 Gzip 聚合源拉取并极速导入大盘 (方案 A)
-func (f *WingetFetcher) syncCatalogFromCloudAPI(ctx context.Context, apiURL string) error {
+
+// downloadCloudCatalogBytes 下载云端聚合目录文件；当单次流被代理/Nginx 提前截断且服务端支持 Range 时，
+// 自动切换为 512KB 分片 Range 续传拼齐完整文件。
+func (f *WingetFetcher) downloadCloudCatalogBytes(ctx context.Context, apiURL string, maxBytes int64) ([]byte, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	req.Header.Set("User-Agent", "SoftWeb-Sync/2.0")
 
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("http request failed: %w", err)
+		return nil, false, fmt.Errorf("http request failed: %w", err)
 	}
-	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected http status: %s", resp.Status)
+		status := resp.Status
+		resp.Body.Close()
+		return nil, false, fmt.Errorf("unexpected http status: %s", status)
 	}
 
-	const maxCloudCatalogBytes = 256 << 20 // 256 MB decompression/read cap
-	var reader io.Reader = io.LimitReader(resp.Body, maxCloudCatalogBytes)
+	isGzip := strings.HasSuffix(strings.ToLower(apiURL), ".gz") || strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip")
+	totalLen := resp.ContentLength
+	if totalLen > maxBytes {
+		resp.Body.Close()
+		return nil, false, fmt.Errorf("cloud catalog size %d exceeds limit %d", totalLen, maxBytes)
+	}
 
-	// 自动识别 Gzip 压缩流 (URL 以 .gz 结尾，或 Content-Encoding 为 gzip)
-	if strings.HasSuffix(strings.ToLower(apiURL), ".gz") || resp.Header.Get("Content-Encoding") == "gzip" {
-		gzReader, err := gzip.NewReader(io.LimitReader(resp.Body, maxCloudCatalogBytes))
+	var buf bytes.Buffer
+	if totalLen > 0 && totalLen <= 32<<20 {
+		buf.Grow(int(totalLen))
+	}
+	_, readErr := io.Copy(&buf, io.LimitReader(resp.Body, maxBytes))
+	resp.Body.Close()
+
+	// 正常完整读取完毕
+	if readErr == nil && (totalLen <= 0 || int64(buf.Len()) >= totalLen) {
+		return buf.Bytes(), isGzip, nil
+	}
+
+	// 若服务端未告知总长度，无法安全按 Range 拼接，直接返回错误
+	if totalLen <= 0 {
+		if readErr != nil {
+			return nil, false, fmt.Errorf("stream read failed: %w", readErr)
+		}
+		return buf.Bytes(), isGzip, nil
+	}
+
+	LogProgress("⚠️ [WingetFetcher] 云端流在 %d / %d 字节处中断 (%v)，自动切换 Range 分片续传模式...", buf.Len(), totalLen, readErr)
+
+	const chunkSize int64 = 512 << 10 // 512 KB per Range request
+	const maxChunkRetries = 3
+
+	for int64(buf.Len()) < totalLen {
+		start := int64(buf.Len())
+		end := start + chunkSize - 1
+		if end >= totalLen {
+			end = totalLen - 1
+		}
+		expected := end - start + 1
+
+		var chunkData []byte
+		var lastErr error
+		for attempt := 0; attempt < maxChunkRetries; attempt++ {
+			if attempt > 0 {
+				select {
+				case <-ctx.Done():
+					return nil, false, ctx.Err()
+				case <-time.After(time.Duration(attempt) * 500 * time.Millisecond):
+				}
+			}
+
+			rReq, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+			if err != nil {
+				return nil, false, err
+			}
+			rReq.Header.Set("User-Agent", "SoftWeb-Sync/2.0")
+			rReq.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
+
+			rResp, err := f.client.Do(rReq)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			if rResp.StatusCode != http.StatusPartialContent {
+				status := rResp.Status
+				rResp.Body.Close()
+				return nil, false, fmt.Errorf("range resume unsupported (expected 206, got %s) after stream error: %v", status, readErr)
+			}
+
+			part, err := io.ReadAll(io.LimitReader(rResp.Body, expected+1))
+			rResp.Body.Close()
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			if int64(len(part)) != expected {
+				lastErr = fmt.Errorf("short range chunk %d-%d: got %d bytes, want %d", start, end, len(part), expected)
+				continue
+			}
+			chunkData = part
+			lastErr = nil
+			break
+		}
+		if lastErr != nil {
+			return nil, false, fmt.Errorf("range resume failed at offset %d/%d: %w", start, totalLen, lastErr)
+		}
+		buf.Write(chunkData)
+	}
+
+	LogProgress("✅ [WingetFetcher] Range 分片续传成功，已完整接收 %.2f MB 云端元数据包！", float64(buf.Len())/(1024*1024))
+	return buf.Bytes(), isGzip, nil
+}
+
+// syncCatalogFromCloudAPI 从云端静态 Gzip 聚合源拉取并极速导入大盘 (方案 A)
+func (f *WingetFetcher) syncCatalogFromCloudAPI(ctx context.Context, apiURL string) error {
+	const maxCloudCatalogBytes = 256 << 20 // 256 MB decompression/read cap
+	rawData, isGzip, err := f.downloadCloudCatalogBytes(ctx, apiURL, maxCloudCatalogBytes)
+	if err != nil {
+		return err
+	}
+
+	// 自动识别 Gzip（后缀 / Content-Encoding / Gzip 魔数 0x1f 0x8b）
+	var reader io.Reader = bytes.NewReader(rawData)
+	if isGzip || (len(rawData) >= 2 && rawData[0] == 0x1f && rawData[1] == 0x8b) {
+		gzReader, err := gzip.NewReader(bytes.NewReader(rawData))
 		if err != nil {
 			return fmt.Errorf("gzip reader error: %w", err)
 		}
