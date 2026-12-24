@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/static/css/tailwind.min.css?v=4.0">
   <link rel="stylesheet" href="/static/css/apple-shell.css?v=4.0">
   <link rel="stylesheet" href="/static/css/admin.css?v=4.0">
-  <link rel="stylesheet" href="/static/css/admin-sync.css?v=4.0">
+  <link rel="stylesheet" href="/static/css/admin-sync.css?v=4.1">
   <script src="/static/js/app.js?v=4.0"></script>
 </head>
 
@@ -922,6 +922,16 @@
               <span class="text-xs text-muted mt-1 block">配置预聚合 winget.json.gz 地址后可秒级同步全量目录，免去克隆数 GB 微软官方 GitHub 仓库</span>
             </div>
 
+            <div class="mt-4 pt-4" style="border-top: 1px solid var(--border-color);">
+              <label class="form-label font-semibold" for="cfgBrewArchPolicy">Homebrew (macOS) 芯片架构下载策略</label>
+              <select id="cfgBrewArchPolicy" class="form-select form-input-medium">
+                <option value="both">双架构全量下载（Apple Silicon + Intel，默认）</option>
+                <option value="arm64">仅下载 Apple Silicon（M1 / M2 / M3 / M4）</option>
+                <option value="x64">仅下载 Intel（x64）</option>
+              </select>
+              <span class="text-xs text-muted mt-1 block">当官方同时提供独立 M 芯片包与 Intel 包时按此策略拉取；若软件本身为单文件通用包 (Universal) 则正常下载</span>
+            </div>
+
             <div class="mt-4 pt-4 flex items-center justify-between flex-wrap gap-3" style="border-top: 1px solid var(--border-color);">
               <div>
                 <div class="font-bold text-sm">官方大盘元数据采集</div>
@@ -1516,7 +1526,7 @@
           <pre class="font-mono p-3.5 text-danger select-all" style="margin: 0; border-radius: 0.75rem !important; background: rgba(0,0,0,0.35); border: 1px solid rgba(239, 68, 68, 0.3); line-height: 1.6; max-height: 12rem; overflow-y: auto; overflow-x: hidden; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere;" id="syncErrorDetail">-</pre>
         </div>
 
-        <div class="p-3.5 text-muted leading-relaxed" style="border-radius: 0.75rem !important; background: var(--bg-subtle, rgba(0,0,0,0.03)); border: 1px solid var(--border-color); font-size: 0.8rem; line-height: 1.6;">
+        <div id="syncErrorHint" class="p-3.5 text-muted leading-relaxed" style="border-radius: 0.75rem !important; background: var(--bg-subtle, rgba(0,0,0,0.03)); border: 1px solid var(--border-color); font-size: 0.8rem; line-height: 1.6;">
           💡 <b>排查提示</b>：如果是国外 GitHub/CDN 网络抖动，可稍后点击重试；若为特定企业防火墙/内网隔离，可在 <code>config.yaml</code> 的 <code>sync.proxy</code> 中配置 HTTP/SOCKS5 代理。
         </div>
       </div>
@@ -1646,11 +1656,11 @@
   <script src="/static/js/admin/packages.js?v=4.0" defer></script>
   <script src="/static/js/admin/scan-health.js?v=4.0" defer></script>
   <script src="/static/js/admin/taxonomy.js?v=4.0" defer></script>
-  <script src="/static/js/admin/sync-progress.js?v=4.0" defer></script>
+  <script src="/static/js/admin/sync-progress.js?v=4.1" defer></script>
   <script src="/static/js/admin/sync-catalog.js?v=4.0" defer></script>
   <script src="/static/js/admin/logs.js?v=4.0" defer></script>
   <script src="/static/js/admin/catalog-modal.js?v=4.0" defer></script>
-  <script src="/static/js/admin/config.js?v=4.1" defer></script>
+  <script src="/static/js/admin/config.js?v=4.2" defer></script>
   <script src="/static/js/admin/events.js?v=4.0" defer></script>
 </body>
 </html>

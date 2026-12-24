@@ -337,3 +337,88 @@ func CleanupDuplicateCatalogEntries(db *database.DB, source string) (int, error)
 	return deleted, nil
 }
 
+// CleanupDisabledBrewCatalogEntries removes Homebrew Cask catalog entries marked disabled:true
+// (either passed via disabledTokens during SyncCatalog or detected inside stored raw_meta),
+// syncing tool_sync_catalog_fts while strictly protecting any subscribed software_id.
+func CleanupDisabledBrewCatalogEntries(db *database.DB, disabledTokens []string) (int, error) {
+	if db == nil {
+		return 0, nil
+	}
+
+	subscribed := loadSubscribedCatalogIDs(db)
+	dropSet := make(map[string]bool, len(disabledTokens))
+
+	for _, tok := range disabledTokens {
+		t := strings.TrimSpace(tok)
+		if t != "" && !subscribed[t] {
+			dropSet[t] = true
+		}
+	}
+
+	rows, err := db.Query(`
+		SELECT id, COALESCE(raw_meta, '')
+		FROM tool_sync_catalog
+		WHERE source = 'brew_cask' AND raw_meta LIKE '%"disabled":true%'
+	`)
+	if err == nil {
+		for rows.Next() {
+			var id, rawMeta string
+			if rows.Scan(&id, &rawMeta) != nil || id == "" || subscribed[id] {
+				continue
+			}
+			var meta struct {
+				Disabled bool `json:"disabled"`
+			}
+			if json.Unmarshal([]byte(rawMeta), &meta) == nil && meta.Disabled {
+				dropSet[id] = true
+			}
+		}
+		_ = rows.Close()
+	}
+
+	if len(dropSet) == 0 {
+		return 0, nil
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("failed to begin disabled brew cleanup tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	delCatalogStmt, err := tx.Prepare(`DELETE FROM tool_sync_catalog WHERE id = ? AND source = 'brew_cask'`)
+	if err != nil {
+		return 0, fmt.Errorf("failed to prepare disabled brew delete stmt: %w", err)
+	}
+	defer delCatalogStmt.Close()
+
+	delFtsStmt, _ := tx.Prepare(`DELETE FROM tool_sync_catalog_fts WHERE id = ?`)
+	if delFtsStmt != nil {
+		defer delFtsStmt.Close()
+	}
+
+	deleted := 0
+	for id := range dropSet {
+		res, execErr := delCatalogStmt.Exec(id)
+		if execErr != nil {
+			log.Printf("[BrewCaskCleanup] Warning: failed to delete disabled cask %s: %v", id, execErr)
+			continue
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			deleted += int(n)
+			if delFtsStmt != nil {
+				_, _ = delFtsStmt.Exec(id)
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("failed to commit disabled brew cleanup tx: %w", err)
+	}
+
+	if deleted > 0 {
+		log.Printf("[BrewCaskCleanup] Pruned %d disabled brew_cask catalog entries (protected %d subscriptions).", deleted, len(subscribed))
+	}
+	return deleted, nil
+}
+

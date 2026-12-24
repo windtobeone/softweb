@@ -169,6 +169,179 @@ function buildSyncIdleActionHtml(softwareId, isDownloaded) {
   return `<button type="button" class="btn btn-tinted btn-pill btn-sm" title="立即下载并上架到本地分发库" data-sync-action="trigger" data-software-id="${safeId}">${appleIcon('download', 12)}<span>下载</span></button>`;
 }
 
+function formatCompactBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return '0M';
+  const KB = 1024;
+  const MB = 1024 * KB;
+  const GB = 1024 * MB;
+  if (n >= GB) return `${(n / GB).toFixed(1)}G`;
+  if (n >= MB) return `${(n / MB).toFixed(1)}M`;
+  if (n >= KB) return `${Math.round(n / KB)}K`;
+  return `${n}B`;
+}
+
+function getDualTrackDisplay(sub) {
+  const label = sub.label || sub.arch || '-';
+  const stage = sub.stage || 'connecting';
+  const pctNum = Math.min(100, Math.max(0, Number(sub.percent) || 0));
+  const pctStr = `${pctNum.toFixed(1)}%`;
+
+  if (stage === 'success') {
+    return {
+      label,
+      fillClass: 'is-success',
+      fillWidth: '100%',
+      pctClass: 'is-success',
+      pctText: '✓ 完成',
+      sizeText: sub.downloaded_bytes > 0 ? formatCompactBytes(sub.downloaded_bytes) : '100%',
+      title: `${label}: 已完成`
+    };
+  }
+  if (stage === 'failed') {
+    return {
+      label,
+      fillClass: 'is-failed',
+      fillWidth: '100%',
+      pctClass: 'is-failed',
+      pctText: '✕ 失败',
+      sizeText: '异常',
+      title: `${label}: ${sub.error_msg || '下载失败'}`
+    };
+  }
+  if (stage === 'verifying') {
+    return {
+      label,
+      fillClass: 'is-verifying',
+      fillWidth: '100%',
+      pctClass: 'is-paused',
+      pctText: '校验中',
+      sizeText: '99%',
+      title: `${label}: 正在校验 SHA256`
+    };
+  }
+  if (stage === 'paused') {
+    const sizeText = sub.total_bytes > 0
+      ? `${formatCompactBytes(sub.downloaded_bytes)}/${formatCompactBytes(sub.total_bytes)}`
+      : (sub.downloaded_bytes > 0 ? formatCompactBytes(sub.downloaded_bytes) : '已暂停');
+    return {
+      label,
+      fillClass: 'is-paused',
+      fillWidth: `${pctNum.toFixed(1)}%`,
+      pctClass: 'is-paused',
+      pctText: `⏸ ${pctStr}`,
+      sizeText,
+      title: `${label}: 已暂停 ${pctStr}`
+    };
+  }
+  if (stage === 'prepare' || stage === 'connecting' || stage === 'queued') {
+    const statusText = stage === 'queued' ? '排队中' : '连接中';
+    const hasPartial = sub.downloaded_bytes > 0 && sub.total_bytes > 0;
+    return {
+      label,
+      fillClass: 'is-connecting',
+      fillWidth: hasPartial ? `${pctNum.toFixed(1)}%` : '22%',
+      pctClass: '',
+      pctText: hasPartial ? pctStr : statusText,
+      sizeText: hasPartial ? `${formatCompactBytes(sub.downloaded_bytes)}/${formatCompactBytes(sub.total_bytes)}` : statusText,
+      title: `${label}: ${statusText}`
+    };
+  }
+
+  const sizeText = sub.total_bytes > 0
+    ? `${formatCompactBytes(sub.downloaded_bytes)}/${formatCompactBytes(sub.total_bytes)}`
+    : (sub.downloaded_bytes > 0 ? `${formatCompactBytes(sub.downloaded_bytes)}/流式` : '连接中');
+  return {
+    label,
+    fillClass: '',
+    fillWidth: `${pctNum.toFixed(1)}%`,
+    pctClass: '',
+    pctText: pctStr,
+    sizeText,
+    title: `${label}: 下载中 ${pctStr}`
+  };
+}
+
+function renderDualTrackProgress(container, softwareId, task) {
+  const subs = task.sub_tasks.slice(0, 2);
+  const safeId = escapeHtml(softwareId);
+  const isPaused = task.stage === 'paused';
+  const canTogglePause = task.stage === 'downloading' || task.stage === 'paused';
+
+  if (container.dataset.domType === 'progress-dual') {
+    const trackEls = container.querySelectorAll('.sync-dual-track');
+    const actionBtnEl = container.querySelector('.sync-action-btn');
+    if (trackEls.length === subs.length && actionBtnEl) {
+      subs.forEach((sub, idx) => {
+        const info = getDualTrackDisplay(sub);
+        const trackEl = trackEls[idx];
+        trackEl.title = info.title;
+        const fillEl = trackEl.querySelector('.sync-dual-track-fill');
+        const tagEl = trackEl.querySelector('.sync-dual-arch-tag');
+        const pctEl = trackEl.querySelector('.sync-dual-pct');
+        const sizeEl = trackEl.querySelector('.sync-dual-size');
+        if (fillEl) {
+          fillEl.style.width = info.fillWidth;
+          fillEl.className = `sync-dual-track-fill ${info.fillClass}`.trim();
+        }
+        if (tagEl) tagEl.textContent = info.label;
+        if (pctEl) {
+          pctEl.className = `sync-dual-pct ${info.pctClass}`.trim();
+          pctEl.textContent = info.pctText;
+        }
+        if (sizeEl) sizeEl.textContent = info.sizeText;
+      });
+
+      if (canTogglePause) {
+        actionBtnEl.style.display = '';
+        actionBtnEl.className = `btn ${isPaused ? 'btn-primary' : 'btn-secondary'} sync-action-btn sync-dual-btn`;
+        actionBtnEl.textContent = isPaused ? '▶️' : '⏸️';
+        actionBtnEl.title = isPaused ? '继续双架构断点续传' : '暂停全部架构下载';
+        actionBtnEl.dataset.syncAction = isPaused ? 'resume' : 'pause';
+        actionBtnEl.dataset.softwareId = softwareId;
+      } else {
+        actionBtnEl.style.display = 'none';
+      }
+      return;
+    }
+  }
+
+  container.dataset.domType = 'progress-dual';
+  const tracksHtml = subs.map((sub) => {
+    const info = getDualTrackDisplay(sub);
+    return `
+      <div class="sync-dual-track" title="${escapeHtml(info.title)}">
+        <div class="sync-dual-track-fill ${info.fillClass}" style="width: ${info.fillWidth};"></div>
+        <div class="sync-dual-track-content font-mono">
+          <div class="sync-dual-track-left">
+            <span class="sync-dual-arch-tag">${escapeHtml(info.label)}</span>
+            <span class="sync-dual-pct ${info.pctClass}">${escapeHtml(info.pctText)}</span>
+          </div>
+          <span class="sync-dual-size">${escapeHtml(info.sizeText)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const toggleBtnStyle = canTogglePause ? '' : 'display:none;';
+  const toggleBtnClass = `btn ${isPaused ? 'btn-primary' : 'btn-secondary'} sync-action-btn sync-dual-btn`;
+  const toggleBtnAction = isPaused ? 'resume' : 'pause';
+  const toggleBtnIcon = isPaused ? '▶️' : '⏸️';
+  const toggleBtnTitle = isPaused ? '继续双架构断点续传' : '暂停全部架构下载';
+
+  container.innerHTML = `
+    <div class="sync-action-cell-box is-dual-track">
+      <div class="sync-dual-pill">
+        <div class="sync-dual-tracks">${tracksHtml}</div>
+        <div class="sync-dual-actions">
+          <button type="button" class="${toggleBtnClass}" style="${toggleBtnStyle}" data-sync-action="${toggleBtnAction}" data-software-id="${safeId}" title="${toggleBtnTitle}">${toggleBtnIcon}</button>
+          <button type="button" class="btn btn-secondary sync-dual-btn" data-sync-action="cancel" data-software-id="${safeId}" title="取消并清理所有架构临时分片">⏹️</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderRowActionOrProgress(softwareId, task) {
   const container = document.getElementById(`sync-action-${sanitizeSoftwareDomId(softwareId)}`);
   if (!container) return;
@@ -241,6 +414,11 @@ function renderRowActionOrProgress(softwareId, task) {
         </div>
       </div>
     `;
+    return;
+  }
+
+  if (Array.isArray(task.sub_tasks) && task.sub_tasks.length >= 2) {
+    renderDualTrackProgress(container, softwareId, task);
     return;
   }
 
@@ -335,7 +513,7 @@ function renderRowActionOrProgress(softwareId, task) {
       <div class="sync-inline-progress-pill">
         <div class="sync-inline-progress-fill ${isVerifying ? 'verifying' : ''}" style="${fillStyle}"></div>
         <div class="sync-inline-content">
-          <div class="flex items-center gap-1.5 min-w-0" style="overflow: hidden;">
+          <div class="sync-inline-meta">
             <span class="sync-text-title text-xs font-mono" style="${titleColor}" title="${escapeHtml(titleHtml)}">${escapeHtml(titleHtml)}</span>
             <span class="sync-text-size text-[11px] text-muted font-mono flex-shrink-0">${isQueued ? '排队中' : (isPrepare ? '连接中' : (isVerifying ? '99%' : `${escapeHtml(dlStr)}/${escapeHtml(totalStr)}`))}</span>
           </div>
@@ -352,6 +530,9 @@ function renderRowActionOrProgress(softwareId, task) {
 async function pauseSyncTask(softwareId) {
   const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 0 };
   p.stage = 'paused';
+  if (Array.isArray(p.sub_tasks)) {
+    p.sub_tasks.forEach(s => { if (s && s.stage !== 'success' && s.stage !== 'failed') s.stage = 'paused'; });
+  }
   syncProgressMap.set(softwareId, p);
   optimisticLocks.set(softwareId, { stage: 'paused', expiresAt: Date.now() + 1200 });
   renderRowActionOrProgress(softwareId, p);
@@ -373,6 +554,9 @@ async function resumeSyncTask(softwareId) {
   const p = syncProgressMap.get(softwareId) || { software_id: softwareId, percent: 0 };
   p.stage = 'prepare';
   p.customTip = '⏳ 正在恢复断点续传...';
+  if (Array.isArray(p.sub_tasks)) {
+    p.sub_tasks.forEach(s => { if (s && s.stage === 'paused') s.stage = 'connecting'; });
+  }
   syncProgressMap.set(softwareId, p);
   optimisticLocks.set(softwareId, { stage: 'prepare', expiresAt: Date.now() + 1500 });
   renderRowActionOrProgress(softwareId, p);
@@ -427,6 +611,18 @@ function openSyncErrorModal(softwareId) {
     urlEl.innerText = task.download_url || '未获取到直链';
   }
   document.getElementById('syncErrorDetail').innerText = task.error_msg || '未知异常错误';
+
+  const hintEl = document.getElementById('syncErrorHint');
+  if (hintEl) {
+    const errLower = (task.error_msg || '').toLowerCase();
+    if (errLower.includes('sha256') || errLower.includes('checksum mismatch')) {
+      hintEl.innerHTML = '💡 <b>排查提示</b>：下载文件哈希与官方清单不一致，通常是因为上游厂商静默替换了安装包或官方源已停止维护该版本，SoftWeb 出于安全已自动拦截。请勿盲目重试；若确认可信且急需使用，可点击上方「浏览器直下」人工核验后，通过「版本包上传与管理」手工上传入库。';
+    } else if (errLower.includes('http 404') || errLower.includes('http 403') || errLower.includes('http 410') || errLower.includes('下架')) {
+      hintEl.innerHTML = '💡 <b>排查提示</b>：官方下载链接返回访问拒绝或资源不存在，该版本可能已被上游撤回或变更链接。建议先在「系统配置中心 → 官方数据源」重新抓取官方大盘元数据后再重试，或点击浏览器直下核实。';
+    } else {
+      hintEl.innerHTML = '💡 <b>排查提示</b>：如果是国外 GitHub/CDN 网络抖动，可稍后点击重试；若为特定企业防火墙/内网隔离，可在「系统配置中心 → 同步与调度」中配置 HTTP/SOCKS5 代理。';
+    }
+  }
 
   const retryBtn = document.getElementById('syncErrorRetryBtn');
   if (retryBtn) {

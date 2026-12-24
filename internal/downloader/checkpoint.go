@@ -117,6 +117,7 @@ type recoveredTaskAgg struct {
 	downloadedBytes int64
 	totalBytes      int64
 	hasValidTotal   bool
+	subs            []SubTaskProgress
 }
 
 // RecoverInterrupted 宕机/重启冷启动自愈巡检：扫描 incoming 目录中未完成的 .tmp_ 分片与伴随 .meta.json，
@@ -182,11 +183,30 @@ func RecoverInterrupted(cfg *config.Config) {
 			aggregated[cp.SoftwareID] = agg
 		}
 		agg.downloadedBytes += fi.Size()
+		var subPct float64
 		if cp.TotalBytes > 0 {
 			agg.totalBytes += cp.TotalBytes
+			subPct = float64(int64((float64(fi.Size())/float64(cp.TotalBytes))*1000)) / 10.0
+			if subPct >= 100.0 {
+				subPct = 99.9
+			}
 		} else {
 			agg.hasValidTotal = false
 		}
+		subArch := strings.ToLower(strings.TrimSpace(cp.Arch))
+		if subArch == "" {
+			subArch = "default"
+		}
+		agg.subs = append(agg.subs, SubTaskProgress{
+			Arch:            subArch,
+			Label:           archDisplayLabel(subArch),
+			Stage:           "paused",
+			DownloadURL:     cp.DownloadURL,
+			DownloadedBytes: fi.Size(),
+			TotalBytes:      cp.TotalBytes,
+			Percent:         subPct,
+			UpdatedAt:       time.Now(),
+		})
 		if agg.cp.SoftwareName == "" && cp.SoftwareName != "" {
 			agg.cp.SoftwareName = cp.SoftwareName
 		}
@@ -197,6 +217,21 @@ func RecoverInterrupted(cfg *config.Config) {
 
 	count := 0
 	for softID, agg := range aggregated {
+		swName := agg.cp.SoftwareName
+		if swName == "" {
+			swName = softID
+		}
+		parentMeta := &TaskProgress{
+			TaskID:       agg.cp.TaskID,
+			SoftwareID:   softID,
+			SoftwareName: swName,
+			Version:      agg.cp.Version,
+			OS:           agg.cp.OS,
+			Source:       agg.cp.Source,
+		}
+		for _, sub := range agg.subs {
+			GlobalProgress.UpdateSubTask(softID, parentMeta, sub)
+		}
 		totalBytes := int64(0)
 		pct := float64(0)
 		if agg.hasValidTotal && agg.totalBytes > 0 {
@@ -206,26 +241,6 @@ func RecoverInterrupted(cfg *config.Config) {
 				pct = 99.9
 			}
 		}
-
-		swName := agg.cp.SoftwareName
-		if swName == "" {
-			swName = softID
-		}
-
-		GlobalProgress.Update(softID, &TaskProgress{
-			TaskID:          agg.cp.TaskID,
-			SoftwareID:      softID,
-			SoftwareName:    swName,
-			Version:         agg.cp.Version,
-			OS:              agg.cp.OS,
-			Arch:            agg.cp.Arch,
-			Source:          agg.cp.Source,
-			DownloadURL:     agg.cp.DownloadURL,
-			Stage:           "paused",
-			DownloadedBytes: agg.downloadedBytes,
-			TotalBytes:      totalBytes,
-			Percent:         pct,
-		})
 		count++
 		log.Printf("[Downloader] 🛡️ [冷启动自愈] 恢复暂停/中断任务 [%s (%s) %s] (已下载 %d / %d 字节, %.1f%%)，支持继续断点续传",
 			swName, softID, agg.cp.Version, agg.downloadedBytes, totalBytes, pct)

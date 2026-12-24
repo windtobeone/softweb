@@ -146,3 +146,69 @@ func TestCleanupDuplicateCatalogEntries_ProtectsSubscriptionsAndSyncsFTS(t *test
 	}
 }
 
+func TestCleanupDisabledBrewCatalogEntries_ProtectsSubscriptionsAndSyncsFTS(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Storage.RootDir = tmpDir
+	cfg.Storage.DBPath = filepath.Join(tmpDir, "test_disabled_brew.db")
+
+	db, err := database.InitDB(cfg)
+	if err != nil {
+		t.Fatalf("InitDB failed: %v", err)
+	}
+	defer db.Close()
+
+	insertBrew := func(id, name, rawMeta string) {
+		t.Helper()
+		_, err := db.Exec(`
+			INSERT INTO tool_sync_catalog (
+				id, name, publisher, latest_version, os, source, description, homepage, icon_url, tags, norm_names, raw_meta
+			) VALUES (?, ?, 'Homebrew', '1.0.0', 'macOS', 'brew_cask', 'desc', '', '', '', ?, ?)
+		`, id, name, name, rawMeta)
+		if err != nil {
+			t.Fatalf("insert brew %s failed: %v", id, err)
+		}
+		_, err = db.Exec(`INSERT INTO tool_sync_catalog_fts (id, name, pinyin_initials, pinyin_full) VALUES (?, ?, ?, ?)`,
+			id, name, name, name)
+		if err != nil {
+			t.Fatalf("insert fts %s failed: %v", id, err)
+		}
+	}
+
+	insertBrew("dotnet-reactor", ".NET Reactor", `{"token":"dotnet-reactor","disabled":true}`)
+	insertBrew("old-legacy-app", "Old Legacy App", `{}`)
+	insertBrew("subscribed-disabled", "Subscribed Disabled", `{"token":"subscribed-disabled","disabled":true}`)
+	insertBrew("active-app", "Active App", `{"token":"active-app","disabled":false}`)
+
+	if _, err := db.Exec(`INSERT INTO tool_sync_subscription (software_id, enabled, category_id) VALUES ('subscribed-disabled', 1, 1)`); err != nil {
+		t.Fatalf("insert subscription failed: %v", err)
+	}
+
+	deleted, err := CleanupDisabledBrewCatalogEntries(db, []string{"old-legacy-app", "subscribed-disabled"})
+	if err != nil {
+		t.Fatalf("CleanupDisabledBrewCatalogEntries failed: %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("expected 2 unsubscribed disabled casks deleted, got %d", deleted)
+	}
+
+	existsIn := func(table, id string) bool {
+		var cnt int
+		_ = db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE id = ?", id).Scan(&cnt)
+		return cnt > 0
+	}
+
+	if existsIn("tool_sync_catalog", "dotnet-reactor") || existsIn("tool_sync_catalog_fts", "dotnet-reactor") {
+		t.Fatalf("expected disabled dotnet-reactor removed from catalog and fts")
+	}
+	if existsIn("tool_sync_catalog", "old-legacy-app") || existsIn("tool_sync_catalog_fts", "old-legacy-app") {
+		t.Fatalf("expected disabled old-legacy-app removed from catalog and fts")
+	}
+	if !existsIn("tool_sync_catalog", "subscribed-disabled") {
+		t.Fatalf("expected subscribed disabled cask to be protected")
+	}
+	if !existsIn("tool_sync_catalog", "active-app") {
+		t.Fatalf("expected active brew cask to remain")
+	}
+}
+

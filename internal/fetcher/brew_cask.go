@@ -24,14 +24,17 @@ import (
 
 
 type CaskItem struct {
-	Token      string                   `json:"token"`
-	Name       []string                 `json:"name"`
-	Desc       string                   `json:"desc"`
-	Homepage   string                   `json:"homepage"`
-	Version    string                   `json:"version"`
-	URL        string                   `json:"url"`
-	SHA256     string                   `json:"sha256"`
-	Variations map[string]CaskVariation `json:"variations,omitempty"`
+	Token         string                   `json:"token"`
+	Name          []string                 `json:"name"`
+	Desc          string                   `json:"desc"`
+	Homepage      string                   `json:"homepage"`
+	Version       string                   `json:"version"`
+	URL           string                   `json:"url"`
+	SHA256        string                   `json:"sha256"`
+	Disabled      bool                     `json:"disabled,omitempty"`
+	DisableReason string                   `json:"disable_reason,omitempty"`
+	DisableDate   string                   `json:"disable_date,omitempty"`
+	Variations    map[string]CaskVariation `json:"variations,omitempty"`
 }
 
 type CaskVariation struct {
@@ -292,7 +295,15 @@ func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
 	LogProgress("💾 [BrewCaskFetcher] 成功解析 %d 款 Mac 软件包，正在批量同步至大盘数据库...", len(casks))
 
 	var catalogBatch []*model.SyncCatalog
+	var disabledTokens []string
 	for _, c := range casks {
+		if c.Disabled {
+			if tok := strings.TrimSpace(c.Token); tok != "" {
+				disabledTokens = append(disabledTokens, tok)
+			}
+			continue
+		}
+
 		name := formatCaskDisplayName(c)
 
 		if parser.IsStableVersion(c.Version) {
@@ -321,6 +332,13 @@ func (f *BrewCaskFetcher) SyncCatalog(ctx context.Context) error {
 
 	if len(catalogBatch) > 0 && f.syncSvc != nil {
 		_ = f.syncSvc.SaveCatalogBatch(catalogBatch)
+	}
+
+	prunedDisabled, cleanErr := CleanupDisabledBrewCatalogEntries(f.db, disabledTokens)
+	if cleanErr != nil {
+		log.Printf("[BrewCaskFetcher] Warning: failed to prune disabled brew casks: %v", cleanErr)
+	} else if len(disabledTokens) > 0 || prunedDisabled > 0 {
+		LogProgress("🧹 [BrewCaskFetcher] 已过滤 %d 款官方已停用软件，清理历史失效条目 %d 条（已订阅项已豁免保护）", len(disabledTokens), prunedDisabled)
 	}
 
 	LogProgress("✅ [BrewCaskFetcher] Homebrew Cask 大盘目录全部同步入库完毕！")

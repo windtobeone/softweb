@@ -67,8 +67,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.45rem;
   box-sizing: border-box;
+}
+
+.sync-inline-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
 }
 
 .sync-text-title {
@@ -77,6 +86,153 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   display: inline-block;
+  flex-shrink: 0;
+}
+
+/* 双架构（M / Intel）上下双轨进度胶囊：总高 40px，稳稳落于 52px 固定行内，零表格抖动 */
+.sync-action-cell-box.is-dual-track {
+  height: 40px !important;
+  min-height: 40px !important;
+  max-height: 40px !important;
+}
+
+.sync-dual-pill {
+  width: 100%;
+  max-width: 290px;
+  height: 40px;
+  border-radius: 7px;
+  padding: 2px 5px 2px 3px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.sync-dual-tracks {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.sync-dual-track {
+  position: relative;
+  width: 100%;
+  height: 16px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.sync-dual-track-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  transition: width 0.22s ease-out;
+  z-index: 1;
+  opacity: 0.26;
+  background: var(--color-success);
+}
+
+.sync-dual-track-fill.is-connecting {
+  background: var(--color-primary);
+  opacity: 0.22;
+}
+
+.sync-dual-track-fill.is-paused {
+  background: var(--color-warning);
+  opacity: 0.28;
+}
+
+.sync-dual-track-fill.is-verifying {
+  background: var(--color-primary);
+  opacity: 0.32;
+  animation: pulse-bar 1.2s infinite ease-in-out;
+}
+
+.sync-dual-track-fill.is-success {
+  background: var(--color-success);
+  opacity: 0.24;
+}
+
+.sync-dual-track-fill.is-failed {
+  background: var(--color-danger);
+  opacity: 0.22;
+}
+
+.sync-dual-track-content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 0 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+
+.sync-dual-track-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sync-dual-arch-tag {
+  display: inline-block;
+  min-width: 28px;
+  font-weight: 700;
+  color: var(--text-color);
+  flex-shrink: 0;
+}
+
+.sync-dual-pct {
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--color-primary);
+}
+
+.sync-dual-pct.is-paused { color: var(--color-warning); }
+.sync-dual-pct.is-success { color: var(--color-success); }
+.sync-dual-pct.is-failed { color: var(--color-danger); }
+
+.sync-dual-size {
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 10px;
+}
+
+.sync-dual-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.sync-dual-btn {
+  padding: 0 0.38rem !important;
+  font-size: 0.7rem !important;
+  line-height: 1 !important;
+  height: 24px !important;
+  min-height: 24px !important;
 }
 
 @keyframes pulse-bar {

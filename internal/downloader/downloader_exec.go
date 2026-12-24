@@ -32,28 +32,18 @@ func (d *Downloader) handleDownloadTaskReady(ctx context.Context, event bus.Even
 	archKey := taskArchKey(task)
 	d.storeTaskPayload(task)
 
-	// 🚀 立即更新直链并推进为 downloading 准备态（若此前处于续传/准备态则保留已下载进度避免进度条闪回 0%）
-	var prevDL, prevTot int64
-	var prevPct float64
-	if oldP, ok := GlobalProgress.Get(task.SoftwareID); ok && oldP != nil &&
-		(oldP.Stage == "prepare" || oldP.Stage == "paused" || oldP.Stage == "connecting") {
-		prevDL = oldP.DownloadedBytes
-		prevTot = oldP.TotalBytes
-		prevPct = oldP.Percent
-	}
-	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-		TaskID:          task.TaskID,
-		SoftwareID:      task.SoftwareID,
-		SoftwareName:    task.SoftwareName,
-		Version:         task.Version,
-		OS:              task.OS,
-		Arch:            task.Arch,
-		Source:          task.Source,
-		DownloadURL:     task.DownloadURL,
-		Stage:           "downloading",
-		DownloadedBytes: prevDL,
-		TotalBytes:      prevTot,
-		Percent:         prevPct,
+	// 🚀 按架构注册子任务进度（多架构如 M + Intel 各自独立追踪，互不覆盖）
+	GlobalProgress.UpdateSubTask(task.SoftwareID, &TaskProgress{
+		TaskID:       task.TaskID,
+		SoftwareID:   task.SoftwareID,
+		SoftwareName: task.SoftwareName,
+		Version:      task.Version,
+		OS:           task.OS,
+		Source:       task.Source,
+	}, SubTaskProgress{
+		Arch:        archKey,
+		Stage:       "downloading",
+		DownloadURL: task.DownloadURL,
 	})
 
 	d.wg.Add(1)
@@ -90,25 +80,31 @@ func (d *Downloader) handleDownloadSucceedEvent(ctx context.Context, event bus.E
 	log.Printf("[Downloader] ✅ 收到成功事件: 软件 [%s (%s) %s %s] 已成功上架",
 		payload.SoftwareName, payload.SoftwareID, payload.Version, payload.Arch)
 
-	// 若同一软件仍有另一架构（如 macOS arm64 + x64）正在下载，不提前标记整体完成或清屏
-	if d.hasRemainingTasks(payload.SoftwareID) {
-		return nil
+	subArch := strings.ToLower(strings.TrimSpace(payload.Arch))
+	if subArch == "" {
+		subArch = "default"
 	}
-
-	GlobalProgress.Update(payload.SoftwareID, &TaskProgress{
-		TaskID:          payload.TaskID,
-		SoftwareID:      payload.SoftwareID,
-		SoftwareName:    payload.SoftwareName,
-		Version:         payload.Version,
-		OS:              payload.OS,
-		Arch:            payload.Arch,
+	GlobalProgress.UpdateSubTask(payload.SoftwareID, &TaskProgress{
+		TaskID:       payload.TaskID,
+		SoftwareID:   payload.SoftwareID,
+		SoftwareName: payload.SoftwareName,
+		Version:      payload.Version,
+		OS:           payload.OS,
+		Source:       payload.Source,
+	}, SubTaskProgress{
+		Arch:            subArch,
 		Stage:           "success",
 		DownloadedBytes: payload.SizeBytes,
 		TotalBytes:      payload.SizeBytes,
 		Percent:         100.0,
 	})
 
-	// 3 秒后从全局活跃任务中自动退出（二次校验确保无新任务/未完成架构）
+	// 若同一软件仍有另一架构（如 macOS arm64 + x64）正在下载，不提前清屏
+	if d.hasRemainingTasks(payload.SoftwareID) {
+		return nil
+	}
+
+	// 3 秒后从全局活跃任务中自动退出（仅当所有子架构均成功时清屏，避免抹掉另一架构的失败详情）
 	swID := payload.SoftwareID
 	time.AfterFunc(3*time.Second, func() {
 		if d.hasRemainingTasks(swID) {
@@ -135,13 +131,27 @@ func (d *Downloader) handleDownloadFailedEvent(ctx context.Context, event bus.Ev
 	log.Printf("[Downloader] ❌ 收到失败事件: 软件 [%s (%s)] 在 [%s] 阶段失败: %s",
 		payload.SoftwareName, payload.SoftwareID, payload.Stage, errMsg)
 
-	GlobalProgress.Update(payload.SoftwareID, &TaskProgress{
-		SoftwareID:   payload.SoftwareID,
-		SoftwareName: payload.SoftwareName,
-		Stage:        "failed",
-		ErrorMsg:     errMsg,
-		Percent:      0,
-	})
+	if strings.TrimSpace(payload.Arch) != "" {
+		GlobalProgress.UpdateSubTask(payload.SoftwareID, &TaskProgress{
+			TaskID:       payload.TaskID,
+			SoftwareID:   payload.SoftwareID,
+			SoftwareName: payload.SoftwareName,
+			Version:      payload.Version,
+			OS:           payload.OS,
+		}, SubTaskProgress{
+			Arch:     strings.ToLower(strings.TrimSpace(payload.Arch)),
+			Stage:    "failed",
+			ErrorMsg: errMsg,
+		})
+	} else {
+		GlobalProgress.Update(payload.SoftwareID, &TaskProgress{
+			SoftwareID:   payload.SoftwareID,
+			SoftwareName: payload.SoftwareName,
+			Stage:        "failed",
+			ErrorMsg:     errMsg,
+			Percent:      0,
+		})
+	}
 
 	return nil
 }
@@ -167,27 +177,18 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	downloadCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	var connDL, connTot int64
-	var connPct float64
-	if oldP, ok := GlobalProgress.Get(task.SoftwareID); ok && oldP != nil &&
-		(oldP.Stage == "prepare" || oldP.Stage == "paused" || oldP.Stage == "downloading") {
-		connDL = oldP.DownloadedBytes
-		connTot = oldP.TotalBytes
-		connPct = oldP.Percent
+	parentMeta := &TaskProgress{
+		TaskID:       task.TaskID,
+		SoftwareID:   task.SoftwareID,
+		SoftwareName: task.SoftwareName,
+		Version:      task.Version,
+		OS:           task.OS,
+		Source:       task.Source,
 	}
-	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-		TaskID:          task.TaskID,
-		SoftwareID:      task.SoftwareID,
-		SoftwareName:    task.SoftwareName,
-		Version:         task.Version,
-		OS:              task.OS,
-		Arch:            task.Arch,
-		Source:          task.Source,
-		DownloadURL:     task.DownloadURL,
-		Stage:           "connecting",
-		DownloadedBytes: connDL,
-		TotalBytes:      connTot,
-		Percent:         connPct,
+	GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+		Arch:        archKey,
+		Stage:       "connecting",
+		DownloadURL: task.DownloadURL,
 	})
 
 	// 1. 确定存储临时文件名 (基于软件ID+版本+架构+文件名，支持多架构并发与跨轮次断点续传)
@@ -249,25 +250,12 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	if err != nil {
 		paused, canceled := act.flags()
 		if paused {
-			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s]", task.SoftwareName, task.Version)
-			var currentPct float64 = 0
-			var totBytes int64 = existingBytes
-			if oldP, ok := GlobalProgress.Get(task.SoftwareID); ok && oldP != nil {
-				currentPct = oldP.Percent
-				if oldP.TotalBytes > 0 {
-					totBytes = oldP.TotalBytes
-				}
-			}
-			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-				TaskID:          task.TaskID,
-				SoftwareID:      task.SoftwareID,
-				SoftwareName:    task.SoftwareName,
-				Version:         task.Version,
-				DownloadURL:     task.DownloadURL,
+			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s %s]", task.SoftwareName, task.Version, task.Arch)
+			GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+				Arch:            archKey,
 				Stage:           "paused",
+				DownloadURL:     task.DownloadURL,
 				DownloadedBytes: existingBytes,
-				TotalBytes:      totBytes,
-				Percent:         currentPct,
 			})
 			return
 		}
@@ -371,13 +359,10 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		initialPct = float64(int64((float64(existingBytes)/float64(totalBytes))*1000)) / 10.0
 	}
 
-	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-		TaskID:          task.TaskID,
-		SoftwareID:      task.SoftwareID,
-		SoftwareName:    task.SoftwareName,
-		Version:         task.Version,
-		DownloadURL:     task.DownloadURL,
+	GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+		Arch:            archKey,
 		Stage:           "downloading",
+		DownloadURL:     task.DownloadURL,
 		DownloadedBytes: existingBytes,
 		TotalBytes:      totalBytes,
 		Percent:         initialPct,
@@ -392,12 +377,10 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 			if total > 0 {
 				pct = float64(int64((float64(currentTotalDownloaded)/float64(total))*1000)) / 10.0
 			}
-			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-				TaskID:          task.TaskID,
-				SoftwareID:      task.SoftwareID,
-				SoftwareName:    task.SoftwareName,
-				Version:         task.Version,
+			GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+				Arch:            archKey,
 				Stage:           "downloading",
+				DownloadURL:     task.DownloadURL,
 				DownloadedBytes: currentTotalDownloaded,
 				TotalBytes:      total,
 				Percent:         pct,
@@ -416,13 +399,11 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 			if totalBytes > 0 {
 				pct = float64(int64((float64(currentSaved)/float64(totalBytes))*1000)) / 10.0
 			}
-			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s], 已安全保留分片 %d 字节 (进度: %.1f%%)", task.SoftwareName, task.Version, currentSaved, pct)
-			GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-				TaskID:          task.TaskID,
-				SoftwareID:      task.SoftwareID,
-				SoftwareName:    task.SoftwareName,
-				Version:         task.Version,
+			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s %s], 已安全保留分片 %d 字节 (进度: %.1f%%)", task.SoftwareName, task.Version, task.Arch, currentSaved, pct)
+			GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+				Arch:            archKey,
 				Stage:           "paused",
+				DownloadURL:     task.DownloadURL,
 				DownloadedBytes: currentSaved,
 				TotalBytes:      totalBytes,
 				Percent:         pct,
@@ -452,12 +433,10 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 		d.emitFailed(ctx, task, "download_truncated", fmt.Sprintf("downloaded size mismatch (got %d bytes, expected %d bytes)", finalFileBytes, totalBytes))
 		return
 	}
-	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-		TaskID:          task.TaskID,
-		SoftwareID:      task.SoftwareID,
-		SoftwareName:    task.SoftwareName,
-		Version:         task.Version,
+	GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+		Arch:            archKey,
 		Stage:           "verifying",
+		DownloadURL:     task.DownloadURL,
 		DownloadedBytes: finalFileBytes,
 		TotalBytes:      finalFileBytes,
 		Percent:         99.9,
@@ -470,6 +449,9 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	}
 
 	expectedHash := strings.ToLower(strings.TrimSpace(task.SHA256))
+	if expectedHash == "no_check" {
+		expectedHash = ""
+	}
 
 	if expectedHash != "" && calculatedHash != expectedHash {
 		// 校验不一致，立即物理删除损坏文件
@@ -515,17 +497,21 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 }
 
 func (d *Downloader) emitFailed(ctx context.Context, task *bus.DownloadTaskPayload, stage, errMsg string) {
-	GlobalProgress.Update(task.SoftwareID, &TaskProgress{
-		TaskID:          task.TaskID,
-		SoftwareID:      task.SoftwareID,
-		SoftwareName:    task.SoftwareName,
-		Version:         task.Version,
-		DownloadURL:     task.DownloadURL,
-		Stage:           "failed",
-		DownloadedBytes: 0,
-		TotalBytes:      0,
-		Percent:         0,
-		ErrorMsg:        errMsg,
+	archKey := taskArchKey(task)
+	d.removeTaskPayload(task.SoftwareID, archKey)
+
+	GlobalProgress.UpdateSubTask(task.SoftwareID, &TaskProgress{
+		TaskID:       task.TaskID,
+		SoftwareID:   task.SoftwareID,
+		SoftwareName: task.SoftwareName,
+		Version:      task.Version,
+		OS:           task.OS,
+		Source:       task.Source,
+	}, SubTaskProgress{
+		Arch:        archKey,
+		Stage:       "failed",
+		DownloadURL: task.DownloadURL,
+		ErrorMsg:    errMsg,
 	})
 
 

@@ -57,8 +57,21 @@ type WingetSourceConfig struct {
 
 // BrewCaskSourceConfig Homebrew Cask 镜像配置
 type BrewCaskSourceConfig struct {
-	Enabled bool   `yaml:"enabled"`
-	APIURL  string `yaml:"api_url"`
+	Enabled    bool   `yaml:"enabled"`
+	APIURL     string `yaml:"api_url"`
+	ArchPolicy string `yaml:"arch_policy"` // "both" (默认双架构), "arm64" (仅 Apple Silicon), "x64" (仅 Intel)
+}
+
+// NormalizeBrewArchPolicy 将 Homebrew 架构下载策略归一化为 "both" / "arm64" / "x64"。
+func NormalizeBrewArchPolicy(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "arm64", "apple", "apple_silicon", "m":
+		return "arm64"
+	case "x64", "intel", "amd64", "x86_64":
+		return "x64"
+	default:
+		return "both"
+	}
 }
 
 // QQSoftSourceConfig 腾讯软件中心官方源配置
@@ -203,8 +216,9 @@ func DefaultConfig() *Config {
 				CacheDir: "./storage/cache/winget-pkgs",
 			},
 			BrewCask: BrewCaskSourceConfig{
-				Enabled: true,
-				APIURL:  "https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api/cask.json",
+				Enabled:    true,
+				APIURL:     "https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api/cask.json",
+				ArchPolicy: "both",
 			},
 		},
 		Portal: PortalConfig{
@@ -254,6 +268,16 @@ func (c *Config) GetProxy() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return strings.TrimSpace(c.Sync.Proxy)
+}
+
+// GetBrewArchPolicy 线程安全读取 Homebrew Cask 架构下载策略（"both" / "arm64" / "x64"）。
+func (c *Config) GetBrewArchPolicy() string {
+	if c == nil {
+		return "both"
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return NormalizeBrewArchPolicy(c.Sources.BrewCask.ArchPolicy)
 }
 
 // GetConcurrency 线程安全读取当前并发下载数（最小为 1，默认 3）。
@@ -511,6 +535,10 @@ func LoadConfig(path string) (*Config, error) {
 	if proxy := os.Getenv("SOFTWEB_SYNC_PROXY"); proxy != "" {
 		cfg.Sync.Proxy = proxy
 	}
+	if brewArch := os.Getenv("SOFTWEB_BREW_ARCH_POLICY"); brewArch != "" {
+		cfg.Sources.BrewCask.ArchPolicy = brewArch
+	}
+	cfg.Sources.BrewCask.ArchPolicy = NormalizeBrewArchPolicy(cfg.Sources.BrewCask.ArchPolicy)
 
 	// 自动为缺失或占位默认密钥生成 CSPRNG 32 字节强密钥（Fail-Closed）
 	secretsRotated := false

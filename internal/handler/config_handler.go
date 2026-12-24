@@ -60,7 +60,8 @@ type ConfigDTO struct {
 			APIURL  string `json:"api_url"`
 		} `json:"winget"`
 		BrewCask struct {
-			Enabled bool `json:"enabled"`
+			Enabled    bool   `json:"enabled"`
+			ArchPolicy string `json:"arch_policy"`
 		} `json:"brew_cask"`
 	} `json:"sources"`
 	Portal struct {
@@ -161,6 +162,7 @@ func (h *ConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	dto.Sources.Winget.Enabled = h.cfg.Sources.Winget.Enabled
 	dto.Sources.Winget.APIURL = strings.TrimSpace(h.cfg.Sources.Winget.APIURL)
 	dto.Sources.BrewCask.Enabled = h.cfg.Sources.BrewCask.Enabled
+	dto.Sources.BrewCask.ArchPolicy = config.NormalizeBrewArchPolicy(h.cfg.Sources.BrewCask.ArchPolicy)
 
 	if h.cfg.Portal.VisiblePlatforms != nil {
 		dto.Portal.VisiblePlatforms = append([]string{}, h.cfg.Portal.VisiblePlatforms...)
@@ -294,6 +296,7 @@ func (h *ConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	h.cfg.Sources.Winget.Enabled = req.Sources.Winget.Enabled
 	h.cfg.Sources.Winget.APIURL = wingetAPIURL
 	h.cfg.Sources.BrewCask.Enabled = req.Sources.BrewCask.Enabled
+	h.cfg.Sources.BrewCask.ArchPolicy = config.NormalizeBrewArchPolicy(req.Sources.BrewCask.ArchPolicy)
 
 	if req.Portal.VisiblePlatforms != nil {
 		h.cfg.Portal.VisiblePlatforms = config.NormalizeVisiblePlatforms(req.Portal.VisiblePlatforms)

@@ -95,8 +95,8 @@ func TestConfigHandler_PublicAndAdminPortalPlatforms(t *testing.T) {
 		t.Fatalf("expected 400 for loopback winget.api_url, got %d: %s", ssrfRec.Code, ssrfRec.Body.String())
 	}
 
-	// 6. Accept valid public winget.api_url and persist/return it via GetConfig
-	validBody := `{"sync":{"cron":"0 2 * * *","concurrency":3,"keep_versions_default":3},"sources":{"winget":{"enabled":true,"api_url":"https://1.1.1.1/winget.json.gz"}},"portal":{"visible_platforms":["Windows"],"display_versions_limit":3},"notify":{}}`
+	// 6. Accept valid public winget.api_url and brew_cask.arch_policy, persist and return via GetConfig
+	validBody := `{"sync":{"cron":"0 2 * * *","concurrency":3,"keep_versions_default":3},"sources":{"winget":{"enabled":true,"api_url":"https://1.1.1.1/winget.json.gz"},"brew_cask":{"enabled":true,"arch_policy":"arm64"}},"portal":{"visible_platforms":["Windows"],"display_versions_limit":3},"notify":{}}`
 	validReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", bytes.NewBufferString(validBody))
 	validRec := httptest.NewRecorder()
 	h.UpdateConfig(validRec, validReq)
@@ -118,6 +118,9 @@ func TestConfigHandler_PublicAndAdminPortalPlatforms(t *testing.T) {
 	}
 	if adminResp.Data.Sources.Winget.APIURL != "https://1.1.1.1/winget.json.gz" {
 		t.Fatalf("expected winget.api_url to round-trip, got %q", adminResp.Data.Sources.Winget.APIURL)
+	}
+	if adminResp.Data.Sources.BrewCask.ArchPolicy != "arm64" {
+		t.Fatalf("expected brew_cask.arch_policy=arm64 to round-trip, got %q", adminResp.Data.Sources.BrewCask.ArchPolicy)
 	}
 }
 

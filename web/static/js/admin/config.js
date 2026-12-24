@@ -16,6 +16,7 @@ async function loadSystemConfig() {
     if (document.getElementById('cfgSourceWinget')) document.getElementById('cfgSourceWinget').checked = !!c.sources?.winget?.enabled;
     if (document.getElementById('cfgWingetAPIURL')) document.getElementById('cfgWingetAPIURL').value = c.sources?.winget?.api_url || '';
     if (document.getElementById('cfgSourceBrewCask')) document.getElementById('cfgSourceBrewCask').checked = !!c.sources?.brew_cask?.enabled;
+    if (document.getElementById('cfgBrewArchPolicy')) document.getElementById('cfgBrewArchPolicy').value = c.sources?.brew_cask?.arch_policy || 'both';
 
     const visiblePlats = Array.isArray(c.portal?.visible_platforms) ? c.portal.visible_platforms : ['Windows', 'macOS'];
     if (document.getElementById('cfgPortalWin')) document.getElementById('cfgPortalWin').checked = visiblePlats.includes('Windows');
@@ -229,6 +230,7 @@ async function saveSystemConfig(e) {
   const sourceWinget = document.getElementById('cfgSourceWinget')?.checked || false;
   const wingetAPIURL = document.getElementById('cfgWingetAPIURL')?.value.trim() || '';
   const sourceBrewCask = document.getElementById('cfgSourceBrewCask')?.checked || false;
+  const brewArchPolicy = document.getElementById('cfgBrewArchPolicy')?.value || 'both';
 
   const visiblePlatforms = [];
   if (document.getElementById('cfgPortalWin')?.checked) visiblePlatforms.push('Windows');
@@ -259,7 +261,7 @@ async function saveSystemConfig(e) {
       soft360: { enabled: sourceSoft360 },
       qq_soft: { enabled: sourceQQSoft },
       winget: { enabled: sourceWinget, api_url: wingetAPIURL },
-      brew_cask: { enabled: sourceBrewCask }
+      brew_cask: { enabled: sourceBrewCask, arch_policy: brewArchPolicy }
     },
     portal: {
       visible_platforms: visiblePlatforms,

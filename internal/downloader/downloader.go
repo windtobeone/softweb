@@ -318,14 +318,6 @@ func (d *Downloader) Resume(softwareID string) bool {
 		return false
 	}
 
-	var currentPct float64 = 0
-	var dlBytes, totBytes int64
-	if oldP, ok := GlobalProgress.Get(softwareID); ok && oldP != nil {
-		currentPct = oldP.Percent
-		dlBytes = oldP.DownloadedBytes
-		totBytes = oldP.TotalBytes
-	}
-
 	resumedAny := false
 	for _, task := range tasks {
 		archKey := taskArchKey(task)
@@ -343,18 +335,17 @@ func (d *Downloader) Resume(softwareID string) bool {
 		}
 
 		resumedAny = true
-		GlobalProgress.Update(softwareID, &TaskProgress{
-			TaskID:          task.TaskID,
-			SoftwareID:      task.SoftwareID,
-			SoftwareName:    task.SoftwareName,
-			Version:         task.Version,
-			OS:              task.OS,
-			Arch:            task.Arch,
-			DownloadURL:     task.DownloadURL,
-			Stage:           "downloading",
-			DownloadedBytes: dlBytes,
-			TotalBytes:      totBytes,
-			Percent:         currentPct,
+		GlobalProgress.UpdateSubTask(softwareID, &TaskProgress{
+			TaskID:       task.TaskID,
+			SoftwareID:   task.SoftwareID,
+			SoftwareName: task.SoftwareName,
+			Version:      task.Version,
+			OS:           task.OS,
+			Source:       task.Source,
+		}, SubTaskProgress{
+			Arch:        archKey,
+			Stage:       "downloading",
+			DownloadURL: task.DownloadURL,
 		})
 
 		log.Printf("[Downloader] ⚡ [内存直连续传] 软件 [%s %s %s] 直接拉起 HTTP Range 断点续传流 (0ms)", task.SoftwareName, task.Version, task.Arch)
