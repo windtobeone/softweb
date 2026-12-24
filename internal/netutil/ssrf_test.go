@@ -92,3 +92,22 @@ func TestSanitizeURLForLog(t *testing.T) {
 	}
 }
 
+func TestSafeHTTPClientResponseHeaderTimeout(t *testing.T) {
+	cLong := NewSafeHTTPClient(30*time.Minute, nil)
+	rtLong, ok := cLong.Transport.(*SafeRoundTripper)
+	if !ok {
+		t.Fatalf("expected *SafeRoundTripper")
+	}
+	if rtLong.Direct.ResponseHeaderTimeout != 30*time.Second || rtLong.Proxied.ResponseHeaderTimeout != 30*time.Second {
+		t.Fatalf("expected 30s ResponseHeaderTimeout on both transports, got direct=%v proxied=%v",
+			rtLong.Direct.ResponseHeaderTimeout, rtLong.Proxied.ResponseHeaderTimeout)
+	}
+
+	cShort := NewSafeHTTPClient(5*time.Second, nil)
+	rtShort := cShort.Transport.(*SafeRoundTripper)
+	if rtShort.Direct.ResponseHeaderTimeout != 5*time.Second || rtShort.Proxied.ResponseHeaderTimeout != 5*time.Second {
+		t.Fatalf("expected clamped 5s ResponseHeaderTimeout, got direct=%v proxied=%v",
+			rtShort.Direct.ResponseHeaderTimeout, rtShort.Proxied.ResponseHeaderTimeout)
+	}
+}
+

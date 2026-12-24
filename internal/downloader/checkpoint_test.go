@@ -269,3 +269,120 @@ func TestCheckpoint_PauseRestartResumeAndCancel(t *testing.T) {
 	}
 }
 
+func TestDownloader_StallTimeoutAndAutoRangeResume(t *testing.T) {
+	origStall := defaultStreamStallTimeout
+	origDelays := defaultDownloadRetryDelays
+	defaultStreamStallTimeout = 150 * time.Millisecond
+	defaultDownloadRetryDelays = []time.Duration{25 * time.Millisecond, 25 * time.Millisecond}
+	defer func() {
+		defaultStreamStallTimeout = origStall
+		defaultDownloadRetryDelays = origDelays
+	}()
+
+	tmpIncoming := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Storage.IncomingDir = tmpIncoming
+
+	payload := bytes.Repeat([]byte("NETWORK-SWITCH-AUTO-RESUME-TEST!"), 6*1024) // 192 KB
+	sum := sha256.Sum256(payload)
+	expectedHash := hex.EncodeToString(sum[:])
+
+	var attemptNum atomic.Int32
+	var sawRangeResume atomic.Bool
+	unblockStalled := make(chan struct{})
+	defer close(unblockStalled)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attemptNum.Add(1)
+		// Attempt 1: 模拟瞬时 503 源站抖动
+		if n == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		// Attempt 2: 发送前 64 KB 后静默黑洞挂起，模拟下载途中切换网络
+		if n == 2 {
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload[:64*1024])
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-unblockStalled:
+			}
+			return
+		}
+		// Attempt 3: 收到自动 Range 续传请求，补齐剩余 128 KB
+		rangeHdr := r.Header.Get("Range")
+		if !strings.HasPrefix(rangeHdr, "bytes=") {
+			t.Errorf("attempt 3 expected Range header, got %q", rangeHdr)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		sawRangeResume.Store(true)
+		startStr := strings.TrimSuffix(strings.TrimPrefix(rangeHdr, "bytes="), "-")
+		start, _ := strconv.Atoi(startStr)
+		rem := payload[start:]
+		w.Header().Set("Content-Length", strconv.Itoa(len(rem)))
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(payload)-1, len(payload)))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(rem)
+	}))
+	defer srv.Close()
+
+	eb := bus.NewEventBus(4)
+	defer eb.Close()
+
+	succeedCh := make(chan *bus.DownloadSuccessPayload, 1)
+	failCh := make(chan *bus.DownloadFailedPayload, 1)
+	eb.Subscribe(bus.EventDownloadSucceed, func(ctx context.Context, ev bus.Event) error {
+		if p, ok := ev.Payload.(*bus.DownloadSuccessPayload); ok {
+			succeedCh <- p
+		}
+		return nil
+	})
+	eb.Subscribe(bus.EventDownloadFailed, func(ctx context.Context, ev bus.Event) error {
+		if p, ok := ev.Payload.(*bus.DownloadFailedPayload); ok {
+			failCh <- p
+		}
+		return nil
+	})
+
+	d := NewDownloader(eb, cfg)
+	d.client = srv.Client()
+
+	softID := "SweetScape.010Editor"
+	defer GlobalProgress.Clear(softID)
+
+	eb.Publish(context.Background(), bus.NewEvent(bus.EventDownloadTaskReady, &bus.DownloadTaskPayload{
+		BatchID:      "batch-stall",
+		TaskID:       "task-stall",
+		SoftwareID:   softID,
+		SoftwareName: "010 Editor",
+		Version:      "17.0.3",
+		OS:           "Windows",
+		Arch:         "x64",
+		Source:       "winget",
+		DownloadURL:  srv.URL + "/010EditorWin64Installer17.0.3.exe",
+		SHA256:       expectedHash,
+	}))
+
+	select {
+	case succ := <-succeedCh:
+		if succ.SHA256 != expectedHash || succ.SizeBytes != int64(len(payload)) {
+			t.Fatalf("unexpected auto-resumed download result: size=%d hash=%s", succ.SizeBytes, succ.SHA256)
+		}
+		if !sawRangeResume.Load() {
+			t.Fatalf("expected auto-retry after stall to issue HTTP Range resume")
+		}
+		if attemptNum.Load() != 3 {
+			t.Fatalf("expected exactly 3 attempts (503 -> stall -> range resume), got %d", attemptNum.Load())
+		}
+	case fail := <-failCh:
+		t.Fatalf("expected stall + 503 to auto-recover, got failed: %+v", fail)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for stall auto-resume download to complete")
+	}
+}
+

@@ -1,6 +1,7 @@
 package downloader
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -10,7 +11,95 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 )
+
+var (
+	defaultStreamStallTimeout  = 45 * time.Second
+	defaultDownloadRetryDelays = []time.Duration{2 * time.Second, 5 * time.Second}
+)
+
+type activityWriter struct {
+	dst          io.Writer
+	lastActivity *atomic.Int64
+}
+
+func (w *activityWriter) Write(p []byte) (int, error) {
+	n, err := w.dst.Write(p)
+	if n > 0 {
+		w.lastActivity.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
+// copyWithStallTimeout copies src to dst and aborts the transfer if no bytes arrive for stallTimeout,
+// preventing silent TCP blackholes (e.g. during network or proxy switching) from hanging for 30 minutes.
+func copyWithStallTimeout(ctx context.Context, dst io.Writer, src io.ReadCloser, stallTimeout time.Duration, cancelReq context.CancelFunc) (int64, bool, error) {
+	if stallTimeout <= 0 {
+		n, err := io.Copy(dst, src)
+		return n, false, err
+	}
+
+	var lastActivity atomic.Int64
+	lastActivity.Store(time.Now().UnixNano())
+	var stalled atomic.Bool
+
+	checkInterval := stallTimeout / 3
+	if checkInterval > 5*time.Second {
+		checkInterval = 5 * time.Second
+	}
+	if checkInterval < 20*time.Millisecond {
+		checkInterval = 20 * time.Millisecond
+	}
+
+	done := make(chan struct{})
+	watchdogDone := make(chan struct{})
+	go func() {
+		defer close(watchdogDone)
+		ticker := time.NewTicker(checkInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				last := time.Unix(0, lastActivity.Load())
+				if now.Sub(last) >= stallTimeout {
+					stalled.Store(true)
+					if cancelReq != nil {
+						cancelReq()
+					}
+					_ = src.Close()
+					return
+				}
+			}
+		}
+	}()
+
+	aw := &activityWriter{dst: dst, lastActivity: &lastActivity}
+	written, err := io.Copy(aw, src)
+	close(done)
+	<-watchdogDone
+	return written, stalled.Load(), err
+}
+
+func isRetryableNetworkError(err error) bool {
+	if err == nil {
+		return false
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "ssrf blocked") || strings.Contains(lower, "unsupported scheme") {
+		return false
+	}
+	return true
+}
+
+func isRetryableHTTPStatus(statusCode int) bool {
+	return statusCode == http.StatusTooManyRequests || (statusCode >= 500 && statusCode <= 599)
+}
 func filenameContainsArchHint(name string) bool {
 	lower := strings.ToLower(name)
 	hints := []string{"arm64", "aarch64", "x64", "amd64", "x86_64", "x86-64", "x86", "ia32", "i386", "i686", "intel", "apple", "universal", "win64", "win32"}

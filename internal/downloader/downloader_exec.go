@@ -3,7 +3,6 @@ package downloader
 import (
 	"context"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -224,214 +223,307 @@ func (d *Downloader) executeDownload(ctx context.Context, task *bus.DownloadTask
 	}
 	defer cleanupActive()
 
-	var existingBytes int64 = 0
-	if fi, err := os.Stat(tmpFilePath); err == nil && fi.Size() > 0 {
-		existingBytes = fi.Size()
-	}
-
-	// 2. 发起 HTTP 下载 (支持 Range 断点续传与防盗链 Referer)
-	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, task.DownloadURL, nil)
-	if err != nil {
-		if paused, canceled := act.flags(); paused || canceled {
-			return
-		}
-		d.emitFailed(ctx, task, "download_request", err.Error())
-		return
-	}
-
-	d.setDownloadHeaders(req, task.DownloadURL, task.SoftwareID)
-
-	if existingBytes > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existingBytes))
-		log.Printf("[Downloader] Resuming download for [%s %s] from byte %d (HTTP Range)", task.SoftwareName, task.Version, existingBytes)
-	}
-
-	resp, err := d.client.Do(req)
-	if err != nil {
+	handlePauseOrCancel := func(savedBytes, totBytes int64) bool {
 		paused, canceled := act.flags()
 		if paused {
-			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s %s]", task.SoftwareName, task.Version, task.Arch)
+			var pct float64
+			if totBytes > 0 {
+				pct = float64(int64((float64(savedBytes)/float64(totBytes))*1000)) / 10.0
+			}
+			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s %s], 已安全保留分片 %d 字节 (进度: %.1f%%)", task.SoftwareName, task.Version, task.Arch, savedBytes, pct)
 			GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
 				Arch:            archKey,
 				Stage:           "paused",
+				DownloadURL:     task.DownloadURL,
+				DownloadedBytes: savedBytes,
+				TotalBytes:      totBytes,
+				Percent:         pct,
+			})
+			return true
+		}
+		if canceled {
+			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
+			_ = os.Remove(tmpFilePath)
+			removeDownloadCheckpoint(tmpFilePath)
+			GlobalProgress.Clear(task.SoftwareID)
+			return true
+		}
+		return false
+	}
+
+	retryDelays := defaultDownloadRetryDelays
+	stallTimeout := defaultStreamStallTimeout
+	var finalFileBytes int64
+	var lastKnownTotal int64
+
+	// 2. 发起 HTTP 下载（内置断流检测 + 切网自动 Range 断点续传重试）
+	for attempt := 0; attempt <= len(retryDelays); attempt++ {
+		var existingBytes int64
+		if fi, statErr := os.Stat(tmpFilePath); statErr == nil && fi.Size() > 0 {
+			existingBytes = fi.Size()
+		}
+
+		if attempt > 0 {
+			delay := retryDelays[attempt-1]
+			// 切网或断流后先清掉旧连接池中的僵尸空闲连接，确保重试走新网络/新代理
+			if d.client != nil {
+				d.client.CloseIdleConnections()
+			}
+			var retryPct float64
+			if lastKnownTotal > 0 {
+				retryPct = float64(int64((float64(existingBytes)/float64(lastKnownTotal))*1000)) / 10.0
+			}
+			GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+				Arch:            archKey,
+				Stage:           "connecting",
 				DownloadURL:     task.DownloadURL,
 				DownloadedBytes: existingBytes,
+				TotalBytes:      lastKnownTotal,
+				Percent:         retryPct,
 			})
-			return
-		}
-		if canceled {
-			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
-			_ = os.Remove(tmpFilePath)
-			removeDownloadCheckpoint(tmpFilePath)
-			GlobalProgress.Clear(task.SoftwareID)
-			return
-		}
-		errMsg := fmt.Sprintf("连接官网下载直链失败: %s", netutil.SanitizeError(err))
-		log.Printf("[Downloader] ❌ 下载请求失败 [%s %s]: %s", task.SoftwareName, task.Version, netutil.SanitizeError(err))
-		d.emitFailed(ctx, task, "download_network", errMsg)
-		return
-	}
-	defer resp.Body.Close()
-
-	var outFile *os.File
-	var totalBytes int64
-
-	if resp.StatusCode == http.StatusPartialContent {
-		// 上游支持断点续传 (HTTP 206)
-		if resp.ContentLength > 0 {
-			totalBytes = existingBytes + resp.ContentLength
-		} else {
-			totalBytes = -1
-		}
-		outFile, err = os.OpenFile(tmpFilePath, os.O_WRONLY|os.O_APPEND, 0644)
-		if err != nil {
-			d.emitFailed(ctx, task, "file_open_append", err.Error())
-			return
-		}
-	} else if resp.StatusCode == http.StatusOK {
-		// 上游返回全量包 (HTTP 200)
-		existingBytes = 0
-		totalBytes = resp.ContentLength
-		outFile, err = os.Create(tmpFilePath)
-		if err != nil {
-			d.emitFailed(ctx, task, "file_create", err.Error())
-			return
-		}
-	} else if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
-		// 416 Range 不满足，重置临时文件并重新全量拉取
-		_ = os.Remove(tmpFilePath)
-		removeDownloadCheckpoint(tmpFilePath)
-		existingBytes = 0
-		req2, _ := http.NewRequestWithContext(downloadCtx, http.MethodGet, task.DownloadURL, nil)
-		d.setDownloadHeaders(req2, task.DownloadURL, task.SoftwareID)
-		resp2, err2 := d.client.Do(req2)
-		if err2 != nil || resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
-			if resp2 != nil {
-				resp2.Body.Close()
+			timer := time.NewTimer(delay)
+			select {
+			case <-downloadCtx.Done():
+				timer.Stop()
+				if handlePauseOrCancel(existingBytes, lastKnownTotal) {
+					return
+				}
+				d.emitFailed(ctx, task, "download_canceled", "下载任务已中止")
+				return
+			case <-timer.C:
 			}
-			if paused, canceled := act.flags(); paused || canceled {
+			if handlePauseOrCancel(existingBytes, lastKnownTotal) {
 				return
 			}
-			d.emitFailed(ctx, task, "download_http", fmt.Sprintf("status: %s after 416 retry", resp.Status))
-			return
 		}
-		defer resp2.Body.Close()
-		resp = resp2
-		totalBytes = resp.ContentLength
-		outFile, err = os.Create(tmpFilePath)
+
+		attemptCtx, attemptCancel := context.WithCancel(downloadCtx)
+		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, task.DownloadURL, nil)
 		if err != nil {
-			d.emitFailed(ctx, task, "file_create", err.Error())
+			attemptCancel()
+			if handlePauseOrCancel(existingBytes, lastKnownTotal) {
+				return
+			}
+			d.emitFailed(ctx, task, "download_request", err.Error())
 			return
 		}
-	} else if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusNotFound) && existingBytes > 0 {
-		// 签名 URL/Token 过期，自动向事件总线重新派发刷新直链请求 (优雅降级自愈)
-		log.Printf("[Downloader] 🔄 Live URL token expired (%s) for [%s %s], auto refreshing fresh JIT download URL...", resp.Status, task.SoftwareName, task.Version)
-		go func() {
-			bgCtx := context.Background()
-			d.eb.Publish(bgCtx, bus.NewEvent(bus.EventSyncStart, &bus.SyncStartPayload{
-				BatchID:           fmt.Sprintf("batch-token-refresh-%d", time.Now().UnixMilli()),
-				TriggerType:       "auto_token_refresh",
-				StartTime:         time.Now(),
-				TargetSoftwareIDs: []string{task.SoftwareID},
-			}))
-		}()
-		return
-	} else {
-		d.emitFailed(ctx, task, "download_http", fmt.Sprintf("下载源站响应异常: HTTP %s", resp.Status))
-		return
-	}
 
-	// 轻量落盘 1 次伴随元数据 (.meta.json)，支持重启/断电后精确恢复暂停态与真实进度（流拷贝期 0 额外写盘）
-	saveDownloadCheckpoint(tmpFilePath, &downloadCheckpoint{
-		TaskID:       task.TaskID,
-		SoftwareID:   task.SoftwareID,
-		SoftwareName: task.SoftwareName,
-		Version:      task.Version,
-		OS:           task.OS,
-		Arch:         task.Arch,
-		Source:       task.Source,
-		DownloadURL:  task.DownloadURL,
-		TotalBytes:   totalBytes,
-	})
+		d.setDownloadHeaders(req, task.DownloadURL, task.SoftwareID)
 
-	initialPct := float64(0)
-	if totalBytes > 0 {
-		initialPct = float64(int64((float64(existingBytes)/float64(totalBytes))*1000)) / 10.0
-	}
+		if existingBytes > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existingBytes))
+			log.Printf("[Downloader] Resuming download for [%s %s] from byte %d (HTTP Range, attempt %d)", task.SoftwareName, task.Version, existingBytes, attempt+1)
+		}
 
-	GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
-		Arch:            archKey,
-		Stage:           "downloading",
-		DownloadURL:     task.DownloadURL,
-		DownloadedBytes: existingBytes,
-		TotalBytes:      totalBytes,
-		Percent:         initialPct,
-	})
-
-	pw := &progressWriter{
-		writer: outFile,
-		total:  totalBytes,
-		onProgress: func(copied, total int64) {
-			currentTotalDownloaded := existingBytes + copied
-			var pct float64
-			if total > 0 {
-				pct = float64(int64((float64(currentTotalDownloaded)/float64(total))*1000)) / 10.0
+		resp, err := d.client.Do(req)
+		if err != nil {
+			attemptCancel()
+			if handlePauseOrCancel(existingBytes, lastKnownTotal) {
+				return
 			}
-			GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
-				Arch:            archKey,
-				Stage:           "downloading",
-				DownloadURL:     task.DownloadURL,
-				DownloadedBytes: currentTotalDownloaded,
-				TotalBytes:      total,
-				Percent:         pct,
-			})
-		},
-	}
-
-	copiedStreamBytes, err := io.Copy(pw, resp.Body)
-	outFile.Close()
-
-	if err != nil {
-		paused, canceled := act.flags()
-		if paused {
-			currentSaved := existingBytes + copiedStreamBytes
-			var pct float64
-			if totalBytes > 0 {
-				pct = float64(int64((float64(currentSaved)/float64(totalBytes))*1000)) / 10.0
+			errSummary := netutil.SanitizeError(err)
+			if attempt < len(retryDelays) && isRetryableNetworkError(err) {
+				log.Printf("[Downloader] 🔄 网络波动/连接超时 [%s %s %s] (%s)，%v 后自动第 %d/%d 次断点续传...",
+					task.SoftwareName, task.Version, task.Arch, errSummary, retryDelays[attempt], attempt+1, len(retryDelays))
+				continue
 			}
-			log.Printf("[Downloader] ⏸️ 任务已手动暂停: [%s %s %s], 已安全保留分片 %d 字节 (进度: %.1f%%)", task.SoftwareName, task.Version, task.Arch, currentSaved, pct)
-			GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
-				Arch:            archKey,
-				Stage:           "paused",
-				DownloadURL:     task.DownloadURL,
-				DownloadedBytes: currentSaved,
-				TotalBytes:      totalBytes,
-				Percent:         pct,
-			})
+			errMsg := fmt.Sprintf("连接官网下载直链失败: %s", errSummary)
+			log.Printf("[Downloader] ❌ 下载请求失败 [%s %s]: %s", task.SoftwareName, task.Version, errSummary)
+			d.emitFailed(ctx, task, "download_network", errMsg)
 			return
 		}
-		if canceled {
-			log.Printf("[Downloader] ⏹️ 任务已手动取消并彻底清理临时分片: [%s %s]", task.SoftwareName, task.Version)
+
+		var outFile *os.File
+		var totalBytes int64
+
+		if resp.StatusCode == http.StatusPartialContent {
+			// 上游支持断点续传 (HTTP 206)
+			if resp.ContentLength > 0 {
+				totalBytes = existingBytes + resp.ContentLength
+			} else {
+				totalBytes = -1
+			}
+			outFile, err = os.OpenFile(tmpFilePath, os.O_WRONLY|os.O_APPEND, 0644)
+			if err != nil {
+				resp.Body.Close()
+				attemptCancel()
+				d.emitFailed(ctx, task, "file_open_append", err.Error())
+				return
+			}
+		} else if resp.StatusCode == http.StatusOK {
+			// 上游返回全量包 (HTTP 200)
+			existingBytes = 0
+			totalBytes = resp.ContentLength
+			outFile, err = os.Create(tmpFilePath)
+			if err != nil {
+				resp.Body.Close()
+				attemptCancel()
+				d.emitFailed(ctx, task, "file_create", err.Error())
+				return
+			}
+		} else if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+			// 416 Range 不满足，重置临时文件并重新全量拉取
+			resp.Body.Close()
 			_ = os.Remove(tmpFilePath)
 			removeDownloadCheckpoint(tmpFilePath)
-			GlobalProgress.Clear(task.SoftwareID)
+			existingBytes = 0
+			req2, _ := http.NewRequestWithContext(attemptCtx, http.MethodGet, task.DownloadURL, nil)
+			d.setDownloadHeaders(req2, task.DownloadURL, task.SoftwareID)
+			resp2, err2 := d.client.Do(req2)
+			if err2 != nil || resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
+				statusStr := ""
+				if resp2 != nil {
+					statusStr = resp2.Status
+					resp2.Body.Close()
+				}
+				attemptCancel()
+				if handlePauseOrCancel(0, lastKnownTotal) {
+					return
+				}
+				if attempt < len(retryDelays) && (err2 != nil || (resp2 != nil && isRetryableHTTPStatus(resp2.StatusCode))) {
+					log.Printf("[Downloader] 🔄 416 重置后重试失败 [%s %s]，%v 后自动第 %d/%d 次重试...",
+						task.SoftwareName, task.Version, retryDelays[attempt], attempt+1, len(retryDelays))
+					continue
+				}
+				if statusStr == "" && err2 != nil {
+					statusStr = netutil.SanitizeError(err2)
+				}
+				d.emitFailed(ctx, task, "download_http", fmt.Sprintf("status: %s after 416 retry", statusStr))
+				return
+			}
+			resp = resp2
+			totalBytes = resp.ContentLength
+			outFile, err = os.Create(tmpFilePath)
+			if err != nil {
+				resp.Body.Close()
+				attemptCancel()
+				d.emitFailed(ctx, task, "file_create", err.Error())
+				return
+			}
+		} else if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusNotFound) && existingBytes > 0 {
+			// 签名 URL/Token 过期，自动向事件总线重新派发刷新直链请求 (优雅降级自愈)
+			status := resp.Status
+			resp.Body.Close()
+			attemptCancel()
+			log.Printf("[Downloader] 🔄 Live URL token expired (%s) for [%s %s], auto refreshing fresh JIT download URL...", status, task.SoftwareName, task.Version)
+			go func() {
+				bgCtx := context.Background()
+				d.eb.Publish(bgCtx, bus.NewEvent(bus.EventSyncStart, &bus.SyncStartPayload{
+					BatchID:           fmt.Sprintf("batch-token-refresh-%d", time.Now().UnixMilli()),
+					TriggerType:       "auto_token_refresh",
+					StartTime:         time.Now(),
+					TargetSoftwareIDs: []string{task.SoftwareID},
+				}))
+			}()
+			return
+		} else {
+			statusCode := resp.StatusCode
+			statusStr := resp.Status
+			resp.Body.Close()
+			attemptCancel()
+			if attempt < len(retryDelays) && isRetryableHTTPStatus(statusCode) {
+				log.Printf("[Downloader] 🔄 源站临时响应 HTTP %s [%s %s %s]，%v 后自动第 %d/%d 次断点续传...",
+					statusStr, task.SoftwareName, task.Version, task.Arch, retryDelays[attempt], attempt+1, len(retryDelays))
+				continue
+			}
+			d.emitFailed(ctx, task, "download_http", fmt.Sprintf("下载源站响应异常: HTTP %s", statusStr))
 			return
 		}
 
-		// 遭遇网络波动中断时，保留已下载部分 tmpFilePath，下一次无缝断点续传！
-		d.emitFailed(ctx, task, "download_stream", fmt.Sprintf("stream copy interrupted (saved %d bytes for resume): %v", existingBytes+copiedStreamBytes, err))
-		return
-	}
-
-	// 4. 校验预期长度与 SHA256 强校验
-	finalFileBytes := existingBytes + copiedStreamBytes
-	if totalBytes > 0 && finalFileBytes != totalBytes {
-		if finalFileBytes > totalBytes {
-			_ = os.Remove(tmpFilePath)
-			removeDownloadCheckpoint(tmpFilePath)
+		if totalBytes > 0 {
+			lastKnownTotal = totalBytes
 		}
-		d.emitFailed(ctx, task, "download_truncated", fmt.Sprintf("downloaded size mismatch (got %d bytes, expected %d bytes)", finalFileBytes, totalBytes))
-		return
+
+		// 轻量落盘 1 次伴随元数据 (.meta.json)，支持重启/断电后精确恢复暂停态与真实进度（流拷贝期 0 额外写盘）
+		saveDownloadCheckpoint(tmpFilePath, &downloadCheckpoint{
+			TaskID:       task.TaskID,
+			SoftwareID:   task.SoftwareID,
+			SoftwareName: task.SoftwareName,
+			Version:      task.Version,
+			OS:           task.OS,
+			Arch:         task.Arch,
+			Source:       task.Source,
+			DownloadURL:  task.DownloadURL,
+			TotalBytes:   totalBytes,
+		})
+
+		initialPct := float64(0)
+		if totalBytes > 0 {
+			initialPct = float64(int64((float64(existingBytes)/float64(totalBytes))*1000)) / 10.0
+		}
+
+		GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+			Arch:            archKey,
+			Stage:           "downloading",
+			DownloadURL:     task.DownloadURL,
+			DownloadedBytes: existingBytes,
+			TotalBytes:      totalBytes,
+			Percent:         initialPct,
+		})
+
+		pw := &progressWriter{
+			writer: outFile,
+			total:  totalBytes,
+			onProgress: func(copied, total int64) {
+				currentTotalDownloaded := existingBytes + copied
+				var pct float64
+				if total > 0 {
+					pct = float64(int64((float64(currentTotalDownloaded)/float64(total))*1000)) / 10.0
+				}
+				GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
+					Arch:            archKey,
+					Stage:           "downloading",
+					DownloadURL:     task.DownloadURL,
+					DownloadedBytes: currentTotalDownloaded,
+					TotalBytes:      total,
+					Percent:         pct,
+				})
+			},
+		}
+
+		copiedStreamBytes, stalled, copyErr := copyWithStallTimeout(attemptCtx, pw, resp.Body, stallTimeout, attemptCancel)
+		_ = resp.Body.Close()
+		_ = outFile.Close()
+		attemptCancel()
+
+		currentSaved := existingBytes + copiedStreamBytes
+		if copyErr != nil {
+			if handlePauseOrCancel(currentSaved, totalBytes) {
+				return
+			}
+			reason := netutil.SanitizeError(copyErr)
+			if stalled {
+				reason = fmt.Sprintf("下载流无响应超时 (超过 %v 无新数据，可能已切换网络)", stallTimeout)
+			}
+			if attempt < len(retryDelays) {
+				log.Printf("[Downloader] 🔄 下载流中断 [%s %s %s] (已保存 %d 字节, %s)，%v 后自动第 %d/%d 次断点续传...",
+					task.SoftwareName, task.Version, task.Arch, currentSaved, reason, retryDelays[attempt], attempt+1, len(retryDelays))
+				continue
+			}
+			// 遭遇网络波动中断时，保留已下载部分 tmpFilePath，下一次无缝断点续传！
+			d.emitFailed(ctx, task, "download_stream", fmt.Sprintf("stream copy interrupted (saved %d bytes for resume): %s", currentSaved, reason))
+			return
+		}
+
+		// 4. 校验预期长度（若被上游截断少于预期字节，支持自动 Range 续传补齐尾部）
+		finalFileBytes = currentSaved
+		if totalBytes > 0 && finalFileBytes != totalBytes {
+			if finalFileBytes > totalBytes {
+				_ = os.Remove(tmpFilePath)
+				removeDownloadCheckpoint(tmpFilePath)
+				d.emitFailed(ctx, task, "download_truncated", fmt.Sprintf("downloaded size mismatch (got %d bytes, expected %d bytes)", finalFileBytes, totalBytes))
+				return
+			}
+			if attempt < len(retryDelays) {
+				log.Printf("[Downloader] 🔄 下载流提前结束 [%s %s %s] (已保存 %d/%d 字节)，%v 后自动第 %d/%d 次断点续传...",
+					task.SoftwareName, task.Version, task.Arch, finalFileBytes, totalBytes, retryDelays[attempt], attempt+1, len(retryDelays))
+				continue
+			}
+			d.emitFailed(ctx, task, "download_truncated", fmt.Sprintf("downloaded size mismatch (got %d bytes, expected %d bytes)", finalFileBytes, totalBytes))
+			return
+		}
+
+		break
 	}
 	GlobalProgress.UpdateSubTask(task.SoftwareID, parentMeta, SubTaskProgress{
 		Arch:            archKey,

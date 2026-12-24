@@ -615,9 +615,13 @@ function openSyncErrorModal(softwareId) {
   const hintEl = document.getElementById('syncErrorHint');
   if (hintEl) {
     const errLower = (task.error_msg || '').toLowerCase();
+    const isTimeoutOrNet = /超时|timeout|deadline exceeded|无响应|connection reset|stream copy interrupted|broken pipe/.test(errLower);
+    const isNotFound = /http 404|http 403|http 410|未检索到此软件/.test(errLower);
     if (errLower.includes('sha256') || errLower.includes('checksum mismatch')) {
       hintEl.innerHTML = '💡 <b>排查提示</b>：下载文件哈希与官方清单不一致，通常是因为上游厂商静默替换了安装包或官方源已停止维护该版本，SoftWeb 出于安全已自动拦截。请勿盲目重试；若确认可信且急需使用，可点击上方「浏览器直下」人工核验后，通过「版本包上传与管理」手工上传入库。';
-    } else if (errLower.includes('http 404') || errLower.includes('http 403') || errLower.includes('http 410') || errLower.includes('下架')) {
+    } else if (isTimeoutOrNet) {
+      hintEl.innerHTML = '💡 <b>排查提示</b>：连接源站超时或传输中断（常见于切网、海外线路抖动或代理不通）。已下载的分片已保留，可直接点击「立即重试同步」续传；若持续超时，请在「系统配置中心 → 同步与调度」检查 HTTP/SOCKS5 代理设置。';
+    } else if (isNotFound) {
       hintEl.innerHTML = '💡 <b>排查提示</b>：官方下载链接返回访问拒绝或资源不存在，该版本可能已被上游撤回或变更链接。建议先在「系统配置中心 → 官方数据源」重新抓取官方大盘元数据后再重试，或点击浏览器直下核实。';
     } else {
       hintEl.innerHTML = '💡 <b>排查提示</b>：如果是国外 GitHub/CDN 网络抖动，可稍后点击重试；若为特定企业防火墙/内网隔离，可在「系统配置中心 → 同步与调度」中配置 HTTP/SOCKS5 代理。';

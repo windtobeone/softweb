@@ -217,6 +217,10 @@ func NewSafeHTTPClient(timeout time.Duration, proxyFn func(*http.Request) (*url.
 		Timeout:   10 * time.Second,
 		KeepAlive: 30 * time.Second,
 	}
+	responseHeaderTimeout := 30 * time.Second
+	if timeout > 0 && timeout < responseHeaderTimeout {
+		responseHeaderTimeout = timeout
+	}
 	directTransport := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           SafeDialContext(dialer),
@@ -225,6 +229,7 @@ func NewSafeHTTPClient(timeout time.Duration, proxyFn func(*http.Request) (*url.
 		MaxIdleConnsPerHost:   25,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: responseHeaderTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 	proxiedTransport := &http.Transport{
@@ -235,6 +240,7 @@ func NewSafeHTTPClient(timeout time.Duration, proxyFn func(*http.Request) (*url.
 		MaxIdleConnsPerHost:   15,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: responseHeaderTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 	return &http.Client{

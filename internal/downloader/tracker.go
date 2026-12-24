@@ -523,7 +523,7 @@ func (pt *ProgressTracker) GetAll() []*TaskProgress {
 		// 🛡️ 看门狗超时熔断保护：放宽防假死阈值至 120 秒，避免误杀正常排队和海外弱网握手任务
 		if (t.Stage == "prepare" || t.Stage == "connecting") && !t.UpdatedAt.IsZero() && now.Sub(t.UpdatedAt) > 120*time.Second {
 			t.Stage = "failed"
-			t.ErrorMsg = "连接目标服务器超时 (超过 120 秒无响应，源站无响应或该软件在官方已下架)"
+			t.ErrorMsg = "连接目标服务器超时 (超过 120 秒未收到响应，请检查网络或代理连通性)"
 			t.UpdatedAt = now
 		}
 		// Return deep copy so callers/JSON encoders never race with concurrent Update/UpdateSubTask
